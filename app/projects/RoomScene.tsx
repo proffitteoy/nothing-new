@@ -369,6 +369,12 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       }
     }
 
+    function targetPixelRatio() {
+      return unified && navigationRef.current.progress.current > 0
+        ? quality
+        : Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.75)
+    }
+
     function render(now: number) {
       frame = 0
       if (disposed || document.visibilityState !== "visible") return
@@ -385,6 +391,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const dt = Math.min(elapsed, 0.05)
       lastFrame = now
       lastDraw = now
+      const pixelRatio = targetPixelRatio()
+      if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio)
       const narrative = unified && navigationRef.current.mode !== "free"
       const moved = narrative ? false : controls.update()
       const before = camera.position.clone()
@@ -417,6 +425,9 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             .multiplyScalar(weight),
         )
       }
+      // Native hit areas and picking use the pose before renderer.render does.
+      // Reduced motion may draw only this frame, so no stale view matrix can remain.
+      camera.updateMatrixWorld()
       world?.update(
         navigationRef.current.progress.current,
         visibleTime,
@@ -497,7 +508,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           canvas!.dataset.homeArtwork = "ready"
           canvas!.dataset.riverReveal = (world?.riverReveal ?? 0).toFixed(6)
           const moving = Math.abs(lastProgress - navigationRef.current.progress.current) > 0.00001
-          if (moving && !isReduced()) {
+          if (moving && navigationRef.current.progress.current > 0 && !isReduced()) {
             if (!sampleStart) sampleStart = now
             sampleFrames++
             if (now - sampleStart > 3000) {
@@ -566,9 +577,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       mobile = media.matches
       const width = host!.clientWidth
       const height = host!.clientHeight
-      renderer.setPixelRatio(
-        unified ? quality : Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.75),
-      )
+      renderer.setPixelRatio(targetPixelRatio())
       renderer.setSize(width, height, false)
       const aspect = width / Math.max(height, 1)
       const orientationChanged = camera.aspect < 1 !== aspect < 1
@@ -689,8 +698,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         for (const [mesh, tree] of room.trees) hitTrees.set(mesh, tree)
         scene.add(model)
         if (unified) {
-          renderer.shadowMap.enabled = true
-          renderer.shadowMap.type = THREE.PCFShadowMap
           world = await buildCabinWorld(scene, model, schedule, {
             river: true,
             isCancelled: () => disposed,

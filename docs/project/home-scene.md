@@ -12,11 +12,11 @@
 
 运行主站仍使用 `npm ci`、`npm run dev` / `npm run build`；已选定的压缩资产随仓库提供，构建不调用素材下载或浏览器。重新制作资产时，执行 `npm run prepare:lake-webgpu`，启动独立预览，再用装有 Playwright 的 Python 运行 `python scripts/home-lake-webgpu-check.py --export-assets --output .sync/tmp-home-river-export`，最后执行 `npm run build:river-assets`。处理稿只在此显式步骤写入 `public/home-river/`；原稿保留在忽略缓存。源码许可见[第三方台账](third-party-notices.md)，摄影与新 CC0 模型的许可独立保留。
 
-阴影、三向地表材质、高度雾色和沿程水流在原有渲染循环内更新；静态及减少动态时不持续 RAF，后台暂停，持续移动低帧时降低缓冲与草叶细节。离页、重试及加载中止释放实例、纹理、反射与阴影资源；异步加载失败后迟到的素材也释放。首次完整资产下载仍较大，Safari、真实手机与长期功耗不在本轮桌面检查范围。
+阴影、三向地表材质、高度雾色和沿程水流在原有渲染循环内更新；静态及减少动态时不持续 RAF，后台暂停，室外持续移动低帧时降低缓冲与草叶细节，返回窗前及小屋恢复原分辨率。沿用最新小屋的 PBR 环境光和 VSM 阴影配置。离页、重试及加载中止释放实例、纹理、反射与阴影资源；异步加载失败后迟到的素材也释放。首次完整资产下载仍较大，Safari、真实手机与长期功耗不在本轮桌面检查范围。
 
-本轮基于 `main@24d029f`，使用 Node **22.16.0** 完成 **184 项测试**、ESLint、Prettier 与 **248 页生产构建**，包含 Next 类型检查。生产 Chrome 158 的 **29 组连接检查**、**20 组开场检查**通过，页面异常为 0。连接检查记录渐显值随深入从 0 单调增加到 1，返回窗前恢复 0；原项目机位逐像素对照的最大差与平均差均为 0。开场轮廓与实体窗框共用滚动容器的客户区尺寸，修正有滚动条时的投影偏移，尺寸观察在开场结束时释放。另将阻塞正式构建的 `/api/papers` GET 参数改为 Next 所需的必填 `Request`，对应测试使用真实请求对象。
+本轮基于 `main@c5228b4`（包含 #145 的小屋材质更新），使用 Node **22.16.0** 完成 **187 项测试**、ESLint、Prettier 与 **248 页生产构建**，包含 Next 类型检查。生产 Chrome 158 的 **29 组连接检查**、**45 组导航检查**、**20 组开场检查**通过，页面异常为 0。连接检查记录渐显值随深入从 0 单调增加到 1，返回窗前恢复 0；原项目机位逐像素对照的最大差与平均差均为 0。开场轮廓与实体窗框共用滚动容器的客户区尺寸，修正有滚动条时的投影偏移，尺寸观察在开场结束时释放；原生点击区域在首次绘制前更新相机矩阵，减少动态时也能正确恢复交互。另将阻塞正式构建的 `/api/papers` GET 参数改为 Next 所需的必填 `Request`，对应测试使用真实请求对象。
 
-复验入口为 `npm test`、`npm run build -- --webpack`、`python scripts/projects-preview.py --connection-only` 和 `npm run test:opening`；浏览器命令通过 `--url` 指定本地生产服务。报告分别位于 `.sync/tmp-home-river-production/` 与 `.sync/tmp-home-river-opening/`；音乐、论文和番剧外部接口使用本地夹具。另用真实滚轮录制约 60 秒正常动态往返，同一画布保留，无移动提示，页面及 GPU 错误为 0；减少动态时从上游返回的窗前静帧逐像素差为 0，河谷 GLB 失败时保留静态窗景，重试可恢复共享场景。这组额外证据位于 `.sync/tmp-home-river-motion/`，不代表完整性能基准。PR 静帧来自生产包：[保留的窗前首页](../images/home-river/window.webp) · [林谷中段](../images/home-river/valley.webp) · [上游远山](../images/home-river/upstream.webp)。尚未部署。
+复验入口为 `npm test`、`npm run build -- --webpack`、`python scripts/projects-preview.py --connection-only`、同一脚本的 `--navigation-only` 和 `npm run test:opening`；浏览器命令通过 `--url` 指定本地生产服务。报告分别位于 `.sync/tmp-home-river-final/` 与 `.sync/tmp-home-river-opening-final/`；音乐、论文和番剧外部接口使用本地夹具。另用真实滚轮录制约 60 秒正常动态往返，同一画布保留，无移动提示，页面及 GPU 错误为 0；减少动态时从上游返回的窗前静帧逐像素差为 0，河谷 GLB 失败时保留静态窗景，重试可恢复共享场景。这组额外证据位于 `.sync/tmp-home-river-motion-final/`，不代表完整性能基准。PR 静帧来自生产包：[保留的窗前首页](../images/home-river/window.webp) · [林谷中段](../images/home-river/valley.webp) · [上游远山](../images/home-river/upstream.webp)。尚未部署。
 
 ## 独立 WebGPU 河谷试作（2026-11-28）
 
