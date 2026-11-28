@@ -6,6 +6,15 @@ title: 第三方代码与授权说明
 
 本仓库整体采用 GPL-3.0-only。下列第三方代码继续保留其原始版权声明与许可证文本。
 
+## 研究小屋家具与木纹理（2026-11-28）
+
+- 来源：Poly Haven 的 [Modern Arm Chair 01](https://polyhaven.com/a/modern_arm_chair_01)（Vibrant Nordic）、[Drawer Cabinet](https://polyhaven.com/a/drawer_cabinet)（Ulan Cabanilla）、[Desk Lamp Arm 01](https://polyhaven.com/a/desk_lamp_arm_01)（Kuutti Siitonen / Yann Kervran）和 [American Walnut Veneer](https://polyhaven.com/a/american_walnut_veneer)（Jenelle van Heerden）。
+- 授权：[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)，[官方资产许可](https://polyhaven.com/license)。
+- 可编辑源保存在 `design/projects-room/polyhaven/`，来源、下载校验和及改动说明见该目录的 [NOTICE](../../design/projects-room/polyhaven/NOTICE.md)。
+- 地板：[Laminate Floor 02](https://polyhaven.com/a/laminate_floor_02)，Charlotte Baglioni（摄影）、Dario Barresi（处理），官方尺度 1.7 m × 1.7 m，沿用同一 CC0 许可。
+- 修改：官方 1K glTF 封装为自包含 GLB；家具在离线构建时定比例摆放、冻结姿态，并对台灯与柜体减面。木纹使用官方 2K 色彩图和粗糙度图。最终保留 PBR 材质通道，以 Meshopt / WebP 压缩进项目页 GLB，不在浏览器请求 Poly Haven。
+- 这些家具与纹理不再宣称为本站原创。房间布局、项目映射、其他自制物件及原创屏幕示意继续由本站维护。
+
 ## 观景窗山湖夜景
 
 - 来源：[Convict Lake at night fixed](https://commons.wikimedia.org/wiki/File:Convict_Lake_at_night_fixed.jpg)，原摄影 TheDailyNathan，镜头畸变校正 Hike395。
