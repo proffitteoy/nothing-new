@@ -1,0 +1,60 @@
+Local river prototype assets: Poly Haven, CC0-1.0.
+License: https://polyhaven.com/license
+https://polyhaven.com/a/fir_sapling_medium
+https://polyhaven.com/a/rock_moss_set_01
+https://polyhaven.com/a/boulder_01
+https://polyhaven.com/a/rocky_terrain_02
+https://polyhaven.com/a/forrest_ground_01
+Modified: meshoptimizer simplification; WebP conversion; restored fir twig alpha; runtime model-derived distant tree atlas.
+The distant landscape photo is separately CC BY-SA 3.0: /home-window/NOTICE-day-study.txt
+
+Adapted procedural code: https://github.com/Noniv/abyssal-garden
+MIT License
+
+Copyright (c) 2026 Maksymilian Dendura
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+Distant landscape photograph and derivatives:
+Nothing New daylight observation-window artwork
+
+Original photograph: "Convict Lake at night" by TheDailyNathan, 2011-10-09.
+Lens-distortion correction: Hike395, 2017-12-21.
+Source: https://commons.wikimedia.org/wiki/File:Convict_Lake_at_night_fixed.jpg
+Source revision: https://commons.wikimedia.org/w/index.php?title=File:Convict_Lake_at_night_fixed.jpg&oldid=1091227287
+License: Creative Commons Attribution-ShareAlike 3.0 Unported
+https://creativecommons.org/licenses/by-sa/3.0/
+
+Nothing New adaptation, 2026-11-17: AI-assisted cool-morning reconstruction
+from the licensed original photograph, retaining the recognizable lake,
+mountains and viewpoint. Sky, daylight, vegetation and reflected water were
+re-created; this is a matte-painting interpretation, not a daytime photograph
+or a geometrically surveyed reproduction. The existing midnight adaptation
+was not brightened. No other photographs were composited into this asset.
+The two travel-site references informed lighting only and were not copied.
+Generated 1672 x 941, framed by a 64px top crop, encoded as 1672 x 877 WebP
+(quality 86, sharp 0.34.5); production asset: convict-lake-day-study.webp.
+The image adaptation remains CC BY-SA 3.0. The site's source code has its
+own GPL-3.0-only license. No endorsement by the photographers is implied.
+
+Built-in imagegen edit prompt (2026-11-17):
+Use case: lighting-weather. Asset type: production-bound landscape matte painting candidate for the Nothing New daylight observation window, no UI. Edit target: the supplied licensed Convict Lake original photograph by TheDailyNathan / Hike395. Re-create this SAME lake, mountain geography, relative peak shapes and viewpoint as a clear cool morning, not as a brightened night photograph. Preserve the left snowy triangular mountain and the broad right striated snowy mountain, the valley between them, and the recognisable shore; remove the lens-correction white border. Wide 16:9 framing with enough sky for a sparse mathematical overlay later, shoreline at about 62 percent of image height, lake fills lower 38 percent. This requires reframing and rebuilding the water reflections while keeping mountain proportions plausible. New pale transparent blue sky with a few delicate wispy thin clouds, no stars. Cool gray rock, crisp white snow, dark green shore vegetation, deep cyan-blue lake with naturally corresponding mountain and sky reflections and tiny calm ripples. Morning side light from upper left produces readable cool shadow versus pale sunlit ridges and a restrained glint on water; avoid golden yellow or sunset orange. Realistic refined matte painting from licensed photography, clear luminous natural landscape, rich but controlled blue-green color, believable mountain texture, no heavy blur, no overall tint filter. Preserve source identity and geography aggressively; do not invent new dramatic peaks. Avoid any window, frame, room, people, boats, buildings, UI, text, watermark, light trails, aurora, particles, artificial glow or decorative overlay. Deliver the landscape image only.
+
+Startup contour adaptation, 2026-11-27: data/opening-contours.json derives a selected skyline and mountain contours from this licensed daytime adaptation and its sky-region mask. The contour illustration remains CC BY-SA 3.0 with the same attribution. It is illustrative artwork, not geographical survey data.
