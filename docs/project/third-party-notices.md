@@ -15,6 +15,13 @@ title: 第三方代码与授权说明
 - 修改：官方 1K glTF 封装为自包含 GLB；家具在离线构建时定比例摆放、冻结姿态，并对台灯与柜体减面。木纹使用官方 2K 色彩图和粗糙度图。最终保留 PBR 材质通道，以 Meshopt / WebP 压缩进项目页 GLB，不在浏览器请求 Poly Haven。
 - 这些家具与纹理不再宣称为本站原创。房间布局、项目映射、其他自制物件及原创屏幕示意继续由本站维护。
 
+## 首页连续河谷与独立 WebGPU 作者场景（2026-11-28）
+
+- 代码来源：[Noniv/abyssal-garden](https://github.com/Noniv/abyssal-garden)，固定提交 `a596354eff400d458bc2aeb9bdf5e0a9734b2bcf`，MIT，Copyright (c) 2026 Maksymilian Dendura。`scripts/home-lake-webgpu-scene.mjs` 适配 `source/src/math.js` 的 surface nets 与三线性密度采样；岩体密度、布局与空气雾色参考 `world.js`、`shaders.js`，场景改为地上基岩河谷。完整许可见 [Abyssal-Garden-MIT.txt](../licenses/Abyssal-Garden-MIT.txt)。没有移植其音频。
+- 模型与材质来源：[Poly Haven](https://polyhaven.com/license)，[CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/)：`fir_sapling_medium`、`rock_moss_set_01`、`boulder_01`、`rocky_terrain_02`、`forrest_ground_01`，各来源为 `https://polyhaven.com/a/<id>`。源模型与高模树缓存保留在忽略目录；选定的压缩导出、树冠图集和地表纹理位于 `public/home-river/`，由现有首页渲染器使用。
+- 修改：meshoptimizer 减面、WebP 转码、从单独遮罩恢复枝叶 alpha；完整树模型离线烘焙固定视角远树图集；实例与密度地形导出为压缩 GLB，实际数目通过解码检查。准备脚本保存源文件校验及处理结果的 SHA-256 清单和来源链接。源模型是艺术资产，不代表真实地形测绘。
+- 摄影远山继续沿用下述 TheDailyNathan / Hike395 的 CC BY-SA 3.0 派生图；其许可与新模型的 CC0 独立保留。正式首页及预览页提供两类素材的来源入口，`public/home-river/NOTICE.txt` 保留 MIT 正文、CC0 来源和摄影署名。正式站代码仍采用仓库既有 GPL-3.0-only。
+
 ## 观景窗山湖夜景
 
 - 来源：[Convict Lake at night fixed](https://commons.wikimedia.org/wiki/File:Convict_Lake_at_night_fixed.jpg)，原摄影 TheDailyNathan，镜头畸变校正 Hike395。

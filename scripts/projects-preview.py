@@ -167,7 +167,9 @@ def navigation_checks(browser):
                     expect(link.locator('img')).to_be_visible()
                     link.click()
                 elif method == 'keyboard':
+                    expect(trigger).to_have_js_property('inert', False)
                     trigger.focus()
+                    expect(trigger).to_be_focused()
                     page.keyboard.press('Enter')
                 else:
                     trigger.locator('span').click()
@@ -179,7 +181,7 @@ def navigation_checks(browser):
                     expect(page.locator('dialog[open]')).to_have_count(0)
                 if entry == 'projects':
                     expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'room')
-                    page.get_by_role('button', name='返回窗前', exact=True).click()
+                    return_window(page)
                 else:
                     expect(page.locator('[data-home-project-track]')).to_have_count(0)
                     if entry == 'papers':
@@ -189,7 +191,9 @@ def navigation_checks(browser):
                 page.wait_for_url(args.url + '/')
                 expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'window')
                 page.wait_for_selector('[data-world-canvas][data-home-artwork=ready]', state='attached', timeout=60000)
+                expect(page.locator('[data-home-scene]')).to_have_attribute('data-home-surface', 'material')
                 results.append(f'{"reduced" if reduced else "motion"}/{method}/{entry}')
+                print('PASS', results[-1], flush=True)
         for entry in ['contact']:
             trigger = page.locator(f'[data-edge-trigger="{entry}"]')
             assert trigger.evaluate('el => el.tagName') == 'BUTTON'
@@ -219,7 +223,7 @@ def navigation_checks(browser):
     assert pending, 'The page response must still be pending for this race check'
     page.keyboard.press('Escape')
     page.mouse.move(720, 400)
-    page.mouse.wheel(0, -3000)
+    page.mouse.wheel(0, -8000)
     page.wait_for_timeout(500)
     assert page.url == args.url + '/', page.url
     assert page.locator('#app-scroll-root').evaluate('el => el.scrollTop == 2 * el.clientHeight')
@@ -295,6 +299,13 @@ def at_home_eye(page):
         return c.dataset.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[0,1.92,.5][i])<[.013,.009,.00001][i]);}""")
 
 
+def return_window(page):
+    page.mouse.move(page.viewport_size['width']//2,page.viewport_size['height']//2)
+    distance=page.locator('#app-scroll-root').evaluate('e=>2*e.clientHeight-e.scrollTop')
+    page.mouse.wheel(0,distance)
+    expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage','window')
+
+
 def connection_checks(browser):
     context = browser.new_context(viewport={'width': 1440, 'height': 900}, device_scale_factor=1)
     context.add_init_script("""(() => {
@@ -352,18 +363,31 @@ def connection_checks(browser):
             return range.getBoundingClientRect().top >= parseFloat(css.getPropertyValue('--view-y')) + parseFloat(css.getPropertyValue('--view-height'));
         }"""), 'The track title must be on the sill material, outside the transparent aperture'
     results.append('home/material-hit-areas-resize-with-architecture')
+    reveal_samples = []
     # Small departures exposed the old double-landscape crossfade. Inspect the
     # actual rendered program at these positions, not just the two endpoints.
-    for value in [-.01, -.03, -.06, -.2, -.45, .01, .03, .06, .12, .25, .5, .75, 1, 0]:
-        page.locator('#app-scroll-root').evaluate('(r,p)=>r.scrollTop=(2+2*p)*r.clientHeight', value)
+    for value in [-.01, -.03, -.06, -.2, -.45, .01, .03, .06, .12, .25, .32, .4, .5, .75, 1, 0]:
+        page.locator('#app-scroll-root').evaluate('(r,p)=>r.scrollTop=(2+(p<0?2:12)*p)*r.clientHeight', value)
         page.wait_for_function('(p)=>Math.abs(Number(document.getElementById("app-scroll-root").dataset.homeProjectProgress)-p)<.00001', arg=value)
         assert world.evaluate("c=>c.isConnected&&c===document.querySelector('[data-world-canvas]')")
         if value != 0:
             assert not page.locator('[data-world-canvas]').evaluate("c=>{const g=c.getContext('webgl2'),p=g.getParameter(g.CURRENT_PROGRAM);return g.getAttachedShaders(p).some(s=>g.getShaderSource(s).includes('void shadeHome()'));}")
+        expect(page.locator('[data-return-window], [aria-label="场景快速导航"]')).to_have_count(0)
+        reveal = float(page.locator('[data-world-canvas]').get_attribute('data-river-reveal'))
+        if value <= 0:
+            assert reveal == 0, (value, reveal)
+        else:
+            reveal_samples.append({'progress': value, 'reveal': reveal})
         shot(page, 'path-' + str(value).replace('.', '_'))
+    assert reveal_samples[0]['reveal'] == 0, reveal_samples
+    assert any(0 < sample['reveal'] < 1 for sample in reveal_samples), reveal_samples
+    assert reveal_samples[-1]['reveal'] == 1, reveal_samples
+    assert all(a['reveal'] <= b['reveal'] for a, b in zip(reveal_samples, reveal_samples[1:])), reveal_samples
+    (args.output / 'river-reveal.json').write_text(json.dumps(reveal_samples, indent=2), encoding='utf-8')
+    results.append('river/preserved-opening/gradual-depth-reveal/no-navigation-hints')
     results.append('initial-small-scroll/midpoints/no-full-photo-overlay/reverse')
     for value in [-0.46, 0.35, -0.46, 0]:
-        page.locator('#app-scroll-root').evaluate('(el,p) => el.scrollTop = (2 + 2*p) * el.clientHeight', value)
+        page.locator('#app-scroll-root').evaluate('(el,p) => el.scrollTop = (2 + (p<0?2:12)*p) * el.clientHeight', value)
         page.wait_for_function('(p) => Math.abs(Number(document.getElementById("app-scroll-root").dataset.homeProjectProgress)-p)<0.00001', arg=value)
         page.wait_for_timeout(250)
         if value == -0.46:
@@ -473,9 +497,9 @@ def connection_checks(browser):
     page.wait_for_function("document.querySelector('audio')?.currentTime > 0.1")
     playback_time = audio_element.evaluate('el => el.currentTime')
     page.mouse.move(720, 400)
-    page.mouse.wheel(0, 2400)
+    page.mouse.wheel(0, 12000)
     expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'landscape')
-    page.wait_for_function("document.querySelector('[data-world-canvas]').dataset.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[0,.32,22][i])<.00001)")
+    page.wait_for_function("document.querySelector('[data-world-canvas]').dataset.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[-82,16.9844,1000][i])<.00001)")
     expect(page.locator('canvas')).to_have_count(1)
     assert page.locator('[data-home-ui]').evaluate('el => el.inert')
     shot(page, 'unified-lake')
@@ -483,25 +507,23 @@ def connection_checks(browser):
     assert page.url == args.url + '/'
     page.mouse.wheel(0, -300)
     expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'transition')
-    page.get_by_role('button', name='返回窗前', exact=True).click()
+    page.mouse.wheel(0, -600)
     page.wait_for_timeout(200)
     page.mouse.move(720, 400)
-    page.mouse.wheel(0, -100)
+    page.mouse.wheel(0, 200)
     page.wait_for_timeout(1500)
     stopped = page.locator('#app-scroll-root').get_attribute('data-home-project-progress')
     page.wait_for_timeout(300)
     assert page.locator('#app-scroll-root').get_attribute('data-home-project-progress') == stopped
-    page.get_by_role('button', name='返回窗前', exact=True).click()
-    expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'window')
+    return_window(page)
     assert audio_element.evaluate("el => el === document.querySelector('audio') && !el.paused")
     assert audio_element.evaluate('el => el.currentTime') > playback_time
     assert not page.locator('[data-home-ui]').evaluate('el => el.inert')
     at_home_eye(page)
-    results.append('three-states/reverse/interruptible-return/same-audio')
-    page.locator('#app-scroll-root').evaluate('el => el.scrollTop = 2.5 * el.clientHeight')
+    results.append('three-states/native-wheel-reversal/same-audio')
+    page.locator('#app-scroll-root').evaluate('el => el.scrollTop = 5 * el.clientHeight')
     expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress', '0.25000')
-    page.locator('[data-home-project-controls] summary').click()
-    page.locator('[data-home-project-controls] a[href="/about"]').click()
+    page.goto(args.url + '/about', wait_until='domcontentloaded')
     page.wait_for_url(args.url + '/about')
     expect(page.locator('[data-home-project-track]')).to_have_count(0)
     page.go_back(wait_until='domcontentloaded')
@@ -520,7 +542,7 @@ def connection_checks(browser):
     page.wait_for_function("document.documentElement.classList.contains('splash-seen')", timeout=30000)
     results.append('back-forward/refresh/normalized-checkpoint/resize')
     page.mouse.move(640, 400)
-    page.mouse.wheel(0, -3000)
+    page.mouse.wheel(0, -8000)
     page.wait_for_url(args.url + '/projects')
     ready(page)
     page.locator('[data-room-hotspot="notes"]').click()
@@ -545,15 +567,14 @@ def connection_checks(browser):
         page.wait_for_url(args.url + '/')
         page.wait_for_selector('[data-home-scene]')
         if page.locator('#app-scroll-root').get_attribute('data-home-project-stage') != 'window':
-            page.get_by_role('button', name='返回窗前', exact=True).click()
+            return_window(page)
         expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'window')
         if reduced:
             page.mouse.move(width//2,height//2)
-            page.mouse.wheel(0,3000)
+            page.mouse.wheel(0,12000)
             expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage','landscape')
-            page.wait_for_function("document.querySelector('[data-world-canvas]').dataset.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[0,.32,22][i])<.00001)")
-            page.get_by_role('button',name='返回窗前',exact=True).click()
-            expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage','window')
+            page.wait_for_function("document.querySelector('[data-world-canvas]').dataset.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[-82,16.9844,1000][i])<.00001)")
+            return_window(page)
             results.append('reduced-motion/absolute-camera-sampling')
         page.mouse.move(width//2,height//2)
         page.mouse.wheel(0, -2400)
