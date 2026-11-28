@@ -27,8 +27,9 @@ test("camera endpoints match the home window and original project camera exactly
     assert.equal(camera.fov, progress === 0 ? HOME_FOV : 47)
   }
   directWorldCamera(camera, 1)
-  assert.ok(camera.position.y > 0.1 && camera.position.y < 0.5)
-  assert.ok(camera.position.z > 20)
+  assert.ok(camera.position.y > 16 && camera.position.y < 18)
+  assert.equal(camera.position.z, 1000)
+  assert.equal(camera.far, 6500)
 })
 
 test("both camera branches are continuous and exactly reversible", () => {
@@ -40,7 +41,7 @@ test("both camera branches are continuous and exactly reversible", () => {
       const p = (sign * i) / 2000
       directWorldCamera(camera, p)
       if (previous) {
-        assert.ok(camera.position.distanceTo(previous.position) < 0.2)
+        assert.ok(camera.position.distanceTo(previous.position) < (sign < 0 ? 0.2 : 1.5))
         assert.ok(camera.quaternion.angleTo(previous.quaternion) < 0.035)
       }
       poses.push({ p, position: camera.position.clone(), quaternion: camera.quaternion.clone() })
@@ -57,6 +58,26 @@ test("both camera branches are continuous and exactly reversible", () => {
   directWorldCamera(camera, 1e-9)
   assert.ok(camera.position.distanceTo(junction.position) < 1e-6)
   assert.ok(camera.quaternion.angleTo(junction.quaternion) < 1e-7)
+})
+
+test("wide scenic views stay inside the photographic horizon and return to the project FOV", () => {
+  const camera = new THREE.PerspectiveCamera(47, 3440 / 1440)
+  for (let i = 0; i <= 1000; i++) {
+    directWorldCamera(camera, i / 1000)
+    const forward = camera.getWorldDirection(new THREE.Vector3())
+    const halfView = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect)
+    assert.ok(
+      Math.abs(Math.atan2(forward.x, forward.z)) + halfView < THREE.MathUtils.degToRad(53.1),
+    )
+    assert.ok(camera.position.y >= 1.3)
+  }
+  directWorldCamera(camera, 0)
+  const homeFov = camera.fov
+  directWorldCamera(camera, -1e-9)
+  assert.ok(Math.abs(camera.fov - homeFov) < 1e-8)
+  directWorldCamera(camera, -1)
+  assert.equal(camera.fov, HOME_FOV)
+  assert.equal(camera.far, 35)
 })
 
 test("backtrack leaves the rear window and turns towards the same room's desk", () => {

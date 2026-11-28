@@ -192,6 +192,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     let reportedReady = false
     let frame = 0
     let lastFrame = 0
+    let lastDraw = 0
+    let quality = Math.min(window.devicePixelRatio || 1, 1.25)
+    let sampleStart = 0,
+      sampleFrames = 0,
+      lastProgress = 0
     let animateUntil = 0
     let highlighted: RoomTarget | null = null
     let resetKey = latest.current.resetKey
@@ -367,6 +372,10 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function render(now: number) {
       frame = 0
       if (disposed || document.visibilityState !== "visible") return
+      if (unified && !isReduced() && now - lastDraw < 1000 / 45 - 0.5) {
+        schedule()
+        return
+      }
       // Moving frames target 30Hz on narrow touch layouts; static scenes have no RAF loop.
       if (!unified && mobile && now - lastFrame < 30) {
         schedule()
@@ -375,6 +384,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const elapsed = lastFrame ? Math.max(0, (now - lastFrame) / 1000) : 0
       const dt = Math.min(elapsed, 0.05)
       lastFrame = now
+      lastDraw = now
       const narrative = unified && navigationRef.current.mode !== "free"
       const moved = narrative ? false : controls.update()
       const before = camera.position.clone()
@@ -388,8 +398,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           if (t === 1) returnStarted = 0
         }
       }
-      if (unified && (!narrative || returnStarted) && camera.far !== 700) {
-        camera.far = 700
+      if (unified && (!narrative || returnStarted) && camera.far !== 6500) {
+        camera.far = 6500
         camera.updateProjectionMatrix()
       }
       if (document.documentElement.dataset.startupPhase === "ready" && !isReduced())
@@ -473,6 +483,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         // Standard DOM diagnostics; no global debug API or persistent counters.
         canvas!.dataset.triangles = String(renderer.info.render.triangles)
         canvas!.dataset.drawCalls = String(renderer.info.render.calls)
+        canvas!.dataset.renderScale = renderer.getPixelRatio().toFixed(2)
+        canvas!.dataset.renderFrames = String(Number(canvas!.dataset.renderFrames ?? 0) + 1)
         if (unified) {
           canvas!.dataset.cameraPosition = camera.position
             .toArray()
@@ -483,6 +495,23 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             .map((n) => n.toFixed(6))
             .join(",")
           canvas!.dataset.homeArtwork = "ready"
+          canvas!.dataset.riverReveal = (world?.riverReveal ?? 0).toFixed(6)
+          const moving = Math.abs(lastProgress - navigationRef.current.progress.current) > 0.00001
+          if (moving && !isReduced()) {
+            if (!sampleStart) sampleStart = now
+            sampleFrames++
+            if (now - sampleStart > 3000) {
+              if ((sampleFrames * 1000) / (now - sampleStart) < 27) {
+                if (quality > 0.75) {
+                  quality = Math.max(0.75, quality - 0.25)
+                  resize()
+                } else world?.lowerDetail()
+              }
+              sampleStart = now
+              sampleFrames = 0
+            }
+          } else sampleStart = sampleFrames = 0
+          lastProgress = navigationRef.current.progress.current
         }
       }
       clearTimeout(idleTimer)
@@ -537,7 +566,9 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       mobile = media.matches
       const width = host!.clientWidth
       const height = host!.clientHeight
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.75))
+      renderer.setPixelRatio(
+        unified ? quality : Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.75),
+      )
       renderer.setSize(width, height, false)
       const aspect = width / Math.max(height, 1)
       const orientationChanged = camera.aspect < 1 !== aspect < 1
@@ -545,7 +576,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       camera.updateProjectionMatrix()
       world?.resize(width, height)
       if (world)
-        scene.getObjectByName("home-interior-world")?.traverse((object) => {
+        scene.getObjectByName("rear-floor-window")?.traverse((object) => {
           if (!(object instanceof THREE.Mesh)) return
           object.geometry.computeBoundingBox()
           occluders.set(object, object.geometry.boundingBox!.clone())
@@ -658,7 +689,14 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         for (const [mesh, tree] of room.trees) hitTrees.set(mesh, tree)
         scene.add(model)
         if (unified) {
-          world = await buildCabinWorld(scene, model, schedule)
+          renderer.shadowMap.enabled = true
+          renderer.shadowMap.type = THREE.PCFShadowMap
+          world = await buildCabinWorld(scene, model, schedule, {
+            river: true,
+            isCancelled: () => disposed,
+          })
+          canvas.dataset.riverState = "ready"
+          canvas.dataset.river = JSON.stringify(world.river)
           world.resize(host.clientWidth, host.clientHeight)
           world.update(navigationRef.current.progress.current, visibleTime, homeLook, false, camera)
           worldTime = world.time
@@ -700,7 +738,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           }
         })
         if (unified) {
-          scene.getObjectByName("home-interior-world")?.traverse((object) => {
+          scene.getObjectByName("rear-floor-window")?.traverse((object) => {
             if (!(object instanceof THREE.Mesh)) return
             meshes.push(object)
             object.geometry.computeBoundingBox()

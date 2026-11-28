@@ -312,7 +312,7 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
             </div>
             <a
               className={styles.artCredit}
-              href="/home-window/NOTICE-day-study.txt"
+              href="/home-river/NOTICE.txt"
               target="_blank"
               rel="noopener noreferrer"
               aria-label="景观来源与许可：TheDailyNathan、Hike395，CC BY-SA 3.0，已改编"

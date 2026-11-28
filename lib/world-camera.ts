@@ -22,8 +22,17 @@ const lakePoints = [
   new THREE.Vector3(0, 1.8, 2.5),
   new THREE.Vector3(0, 1.85, 3),
   new THREE.Vector3(0.2, 1.4, 5.5),
-  new THREE.Vector3(0.4, 0.7, 11),
-  new THREE.Vector3(0, 0.32, 22),
+  new THREE.Vector3(0.4, 1.8, 11),
+  new THREE.Vector3(0, 2, 22),
+  new THREE.Vector3(-3, 2.2, 48),
+  new THREE.Vector3(-18, 2.5, 100),
+  new THREE.Vector3(-48, 2.8, 185),
+  new THREE.Vector3(-110, 3.5, 310),
+  new THREE.Vector3(-157, 5, 440),
+  new THREE.Vector3(-194, 7, 570),
+  new THREE.Vector3(-185, 8, 700),
+  new THREE.Vector3(-145, 10, 840),
+  new THREE.Vector3(-82, 11, 1000),
 ]
 const roomCurve = new THREE.CatmullRomCurve3(roomPoints, false, "centripetal")
 const lakeCurve = new THREE.CatmullRomCurve3(lakePoints, false, "centripetal")
@@ -34,7 +43,8 @@ const orientation = (position: THREE.Vector3, target: THREE.Vector3) =>
 const homeDirection = orientation(HOME_POSITION, HOME_TARGET)
 const deskDirection = orientation(DESK_POSITION, DESK_TARGET)
 const portraitDirection = orientation(new THREE.Vector3(-0.75, 2.3, 4.8), DESK_TARGET)
-const lakeDirection = orientation(lakePoints[5], new THREE.Vector3(0, 0.22, 24))
+const riverDirection = new THREE.Vector3(),
+  riverTarget = new THREE.Vector3()
 const ease = (value: number) => {
   const t = THREE.MathUtils.clamp(value, 0, 1)
   return t * t * t * (t * (t * 6 - 15) + 10)
@@ -45,8 +55,12 @@ const ease = (value: number) => {
 export function directWorldCamera(camera: THREE.PerspectiveCamera, progress: number) {
   const room = progress < 0,
     t = Math.min(1, Math.max(0, Math.abs(progress)))
-  const fov = HOME_FOV
-  const far = progress === -1 ? 35 : 700
+  const horizonFov = Math.min(
+    HOME_FOV,
+    THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(48)) / camera.aspect)),
+  )
+  const fov = room ? THREE.MathUtils.lerp(horizonFov, HOME_FOV, ease(t / 0.2)) : horizonFov
+  const far = progress === -1 ? 35 : 6500
   if (camera.fov !== fov || camera.far !== far) {
     camera.fov = fov
     camera.far = far
@@ -54,13 +68,29 @@ export function directWorldCamera(camera: THREE.PerspectiveCamera, progress: num
   }
   const curve = room ? roomCurve : lakeCurve
   curve.getPoint(t, camera.position)
+  if (!room) {
+    camera.position.y += 0.006 * Math.max(0, camera.position.z - 2.6)
+    curve.getTangent(t, riverDirection)
+    const halfView = Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * camera.aspect)
+    const turnLimit = Math.max(0.03, THREE.MathUtils.degToRad(53) - halfView)
+    const yaw = THREE.MathUtils.clamp(
+      Math.atan2(riverDirection.x, riverDirection.z),
+      -turnLimit,
+      turnLimit,
+    )
+    riverTarget
+      .copy(camera.position)
+      .add(new THREE.Vector3(Math.sin(yaw) * 40, -1.75, Math.cos(yaw) * 40))
+    camera.quaternion.slerpQuaternions(
+      homeDirection,
+      orientation(camera.position, riverTarget),
+      THREE.MathUtils.smoothstep(t, 0, 0.08),
+    )
+    return
+  }
   // One turn with continuous angular velocity/acceleration, rather than five
   // independently eased turns which stop at every spline control point.
-  camera.quaternion.slerpQuaternions(
-    homeDirection,
-    room ? deskDirection : lakeDirection,
-    room ? ease((t - 0.28) / 0.62) : ease(t),
-  )
+  camera.quaternion.slerpQuaternions(homeDirection, deskDirection, ease((t - 0.28) / 0.62))
   if (room && camera.aspect < 1) {
     const portrait = THREE.MathUtils.smoothstep(t, 0.8, 1)
     camera.position.x -= 0.13 * portrait

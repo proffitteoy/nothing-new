@@ -59,6 +59,9 @@ async function startup(
   const home = { dataset: { homeArtwork: options.artwork ?? "ready" } }
   const marks: { name: string; at: number }[] = []
   const attributes = new Set<string>()
+  const viewport = { clientWidth: 1430, clientHeight: 900 }
+  let resizeViewport = () => {},
+    observingViewport = false
   const ui = {
     inert: false,
     setAttribute: (name: string) => attributes.add(name),
@@ -83,6 +86,18 @@ async function startup(
     Event,
     innerWidth: 1440,
     innerHeight: 900,
+    ResizeObserver: class {
+      constructor(callback: () => void) {
+        resizeViewport = callback
+      }
+      observe(target: unknown) {
+        assert.equal(target, viewport)
+        observingViewport = true
+      }
+      disconnect() {
+        observingViewport = false
+      }
+    },
     queueMicrotask: (callback: () => void) => callback(),
     setTimeout: setTimer,
     clearTimeout: (key: number) => timers.delete(key),
@@ -108,6 +123,7 @@ async function startup(
       },
     },
     document: {
+      getElementById: (id: string) => (id === "app-scroll-root" ? viewport : null),
       documentElement: {
         dataset,
         classList: {
@@ -188,6 +204,9 @@ async function startup(
     frames,
     listeners,
     states,
+    viewport,
+    resizeViewport: () => resizeViewport(),
+    isObservingViewport: () => observingViewport,
     skip: () => button(tree)!.props.onClick!(),
     route: (next: string) => {
       route = next
@@ -209,6 +228,18 @@ async function startup(
     },
   }
 }
+
+test("opening follows the scroll viewport projection and releases its resize observer", async () => {
+  const h = await startup()
+  assert.deepEqual(Array.from(h.states[2] as number[]), [1430, 900])
+  assert.equal(h.isObservingViewport(), true)
+  h.viewport.clientWidth = 1270
+  h.viewport.clientHeight = 800
+  h.resizeViewport()
+  assert.deepEqual(Array.from(h.states[2] as number[]), [1270, 800])
+  h.cleanup()
+  assert.equal(h.isObservingViewport(), false)
+})
 
 test("home keeps the complete 2.4s presentation even when ready immediately", async () => {
   const h = await startup()

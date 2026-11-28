@@ -85,10 +85,14 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
     let timelineTimer: number | undefined
     let deadlineTimer: number | undefined
     let readinessTimer: number | undefined
-    const resize = () => setSize([innerWidth, innerHeight])
+    const viewport = document.getElementById("app-scroll-root")
+    const resize = () =>
+      setSize([viewport?.clientWidth ?? innerWidth, viewport?.clientHeight ?? innerHeight])
     queueMicrotask(() => {
       if (!signal.aborted) resize()
     })
+    const observer = new ResizeObserver(resize)
+    if (viewport) observer.observe(viewport)
     window.addEventListener("resize", resize)
     const stop = () => {
       controller.abort()
@@ -98,6 +102,7 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
       window.clearTimeout(readinessTimer)
       window.removeEventListener("site-startup-phase", onPhase)
       window.removeEventListener("resize", resize)
+      observer.disconnect()
     }
     const finish = () => {
       if (finished) return
