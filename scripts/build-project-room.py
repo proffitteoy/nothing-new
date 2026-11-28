@@ -1,8 +1,9 @@
-"""Original full-scale study. Blender 4.5 LTS: blender -b --python scripts/build-project-room.py
+"""Full-scale study. Blender 4.5 LTS: blender -b --python scripts/build-project-room.py
 
 Metres, Z-up. Editable geometry and procedural materials remain in study.blend.
-Two Cycles diffuse-light bakes carry window/lamp shadows and bounced light into
-an unlit GLB; no continuous shadow maps or post-processing are needed at runtime.
+Documented CC0 furniture and walnut sources live in design/projects-room/polyhaven.
+Cycles transfers the authored base colour, surface normals, roughness, metalness
+and local occlusion into PBR atlases. Lighting and reflections remain live in WebGL.
 """
 import bpy
 import math
@@ -17,45 +18,19 @@ from collections import defaultdict
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "public" / "projects-room"
 SOURCE = ROOT / "design" / "projects-room"
+FURNITURE = SOURCE / "polyhaven"
 OUT.mkdir(parents=True, exist_ok=True)
 SOURCE.mkdir(parents=True, exist_ok=True)
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.object.delete(use_global=False)
 groups = defaultdict(list)
+native_materials = set()
 current = "room"
 random.seed(24)
 details = json.loads((SOURCE / "study-details.json").read_text(encoding="utf-8"))
 detail_ids = list(details["surfaces"])
 detail_image = bpy.data.images.load(str(SOURCE / "study-details.png"))
 detail_image.pack()
-
-
-def stabilize_key_lighting(pixels):
-    # A key legend can occupy less than one bake texel. Pool the separate
-    # keyboards' receiver samples rather than turning UV padding into dark keys.
-    artwork=np.array(detail_image.pixels[:],dtype=np.float32).reshape(4096,4096,4)
-    for laptop in [False,True]:
-        keys=[key for key in details["keys"] if key["laptop"]==laptop]
-        samples=[]
-        for key in keys:
-            x,y,w,h=details["surfaces"][key["surface"]]
-            source=artwork[4096-y-h:4096-y,x:x+w,:3]
-            tile=pixels[4096-y-h:4096-y,x:x+w,:3]
-            mask=source.min(axis=2)>.12
-            if np.any(mask):
-                light=tile[mask]/np.maximum(source[mask]*(1-.32*tile[mask]),1e-5)
-                samples.append(np.median(light,axis=0))
-        lighting=np.quantile(samples,.85,axis=0)
-        for key in keys:
-            x,y,w,h=details["surfaces"][key["surface"]]
-            rgb=artwork[4096-y-h:4096-y,x:x+w,:3]*lighting
-            tile=pixels[4096-y-h:4096-y,x:x+w,:3]
-            tile[:]=rgb/(1+.32*rgb)
-            # Tiny palette pads sit below the legend UV region. Key skirts use
-            # these pooled, directional tones instead of subpixel bake islands.
-            colour=np.median(tile[8:20,32:48],axis=(0,1))
-            for index,shade in enumerate([.40,.62,.84,1.]):
-                tile[0:8,index*16:(index+1)*16]=colour*shade
 
 
 def material(name, color, roughness=.6):
@@ -83,6 +58,10 @@ gold = material("Brushed aluminium", (.28, .30, .33), .45)
 graphite = material("Whiteboard marker", (.06, .085, .12), .8)
 screen_white = material("LCD white", (.52, .59, .64), .45)
 screen_dark = material("LCD charcoal", (.008, .014, .023), .45)
+coffee = material("Fresh coffee", (.018, .010, .006), .24)
+ceramic = material("Glazed porcelain", (.73, .79, .82), .26)
+gold.node_tree.nodes.get("Principled BSDF").inputs["Metallic"].default_value = 1
+ink.node_tree.nodes.get("Principled BSDF").inputs["Metallic"].default_value = .65
 
 key_ivory = material("Chalk grey PBT", (.75, .78, .80), .72)
 key_dark = material("Laptop key ABS", (.0144, .0212, .0296), .68)
@@ -157,6 +136,49 @@ for mat, scale, strength in [(wood, (2, 95, 5), .42), (oak, (3, 100, 6), .19),
     l.new(tex.outputs["Fac"], mix.inputs[2])
     l.new(mix.outputs[0], n.get("Principled BSDF").inputs["Base Color"])
 
+# Real walnut colour and roughness retain their documented metre scale.
+n, l = wood.node_tree.nodes, wood.node_tree.links
+coords = n.new("ShaderNodeTexCoord")
+for channel, filename in [("Base Color", "diff"), ("Roughness", "rough")]:
+    image = bpy.data.images.load(str(FURNITURE / ("american_walnut_veneer_"+filename+"_2k.jpg")))
+    image.pack()
+    if channel != "Base Color": image.colorspace_settings.name = "Non-Color"
+    tex = n.new("ShaderNodeTexImage")
+    tex.image, tex.projection, tex.projection_blend = image, "BOX", .12
+    l.new(coords.outputs["Object"], tex.inputs["Vector"])
+    l.new(tex.outputs["Color"], n.get("Principled BSDF").inputs[channel])
+    if channel == "Roughness":
+        bump = n.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = .18
+        bump.inputs["Distance"].default_value = .0002
+        l.new(tex.outputs["Color"], bump.inputs["Height"])
+        l.new(bump.outputs["Normal"], n.get("Principled BSDF").inputs["Normal"])
+
+# Photographed floor at its documented 1.7 m tile scale, with matching surface data.
+n, l = oak.node_tree.nodes, oak.node_tree.links
+coords = n.new("ShaderNodeTexCoord")
+mapping = n.new("ShaderNodeVectorMath")
+mapping.operation = "SCALE"
+mapping.inputs[3].default_value = 1/1.7
+l.new(coords.outputs["Object"], mapping.inputs[0])
+for channel, filename in [("Base Color","diff"),("Roughness","rough"),("Normal","nor_gl")]:
+    image = bpy.data.images.load(str(FURNITURE/("laminate_floor_02_"+filename+"_2k.jpg")))
+    image.pack()
+    if channel != "Base Color": image.colorspace_settings.name = "Non-Color"
+    texture = n.new("ShaderNodeTexImage")
+    texture.image = image
+    l.new(mapping.outputs[0], texture.inputs["Vector"])
+    if channel == "Normal":
+        normal = n.new("ShaderNodeNormalMap")
+        normal.uv_map = "SourceUV"
+        l.new(texture.outputs["Color"], normal.inputs["Color"])
+        l.new(normal.outputs["Normal"], n.get("Principled BSDF").inputs["Normal"])
+    else: l.new(texture.outputs["Color"], n.get("Principled BSDF").inputs[channel])
+    uv = n.get("Floor tile UV") or n.new("ShaderNodeUVMap")
+    uv.name, uv.uv_map = "Floor tile UV", "SourceUV"
+    l.new(uv.outputs["UV"], texture.inputs["Vector"])
+native_materials.add(oak)
+
 def finish(obj, name, mat):
     obj.name = name
     obj.data.materials.append(mat)
@@ -171,7 +193,7 @@ def box(name, pos, size, mat, bevel=.003, rot=None):
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     if bevel:
         b = o.modifiers.new("Soft manufactured edges", "BEVEL")
-        b.width, b.segments = bevel, 2
+        b.width, b.segments = bevel, 5 if bevel >= .004 else 2
         bpy.ops.object.modifier_apply(modifier=b.name)
         o.modifiers.new("Weighted normals", "WEIGHTED_NORMAL")
         bpy.ops.object.modifier_apply(modifier="Weighted normals")
@@ -186,16 +208,84 @@ def cylinder(name, pos, radius, depth, mat, vertices=24, rot=None):
     if rot:
         o.rotation_euler = rot
     for p in o.data.polygons:
-        p.use_smooth = True
+        p.use_smooth = len(p.vertices) == 4
     return finish(o, name, mat)
 
 
-def ball(name, pos, radius, mat):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=radius, location=pos)
+def ball(name, pos, radius, mat, segments=24, rings=12):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=rings, radius=radius, location=pos)
     o = bpy.context.object
     for p in o.data.polygons:
         p.use_smooth = True
     return finish(o, name, mat)
+
+
+def lathe(name, pos, profile, mat, segments=40, rot=None):
+    vertices, rings, faces = [], [], []
+    for radius, height in profile:
+        ring = []
+        for i in range(segments if radius else 1):
+            angle = i*math.tau/segments
+            ring.append(len(vertices))
+            vertices.append((radius*math.cos(angle), radius*math.sin(angle), height))
+        rings.append(ring)
+    for a, b in zip(rings, rings[1:]):
+        for i in range(segments):
+            j = (i+1) % segments
+            faces.append((a[0], b[j], b[i]) if len(a) == 1 else
+                         (a[i], a[j], b[0]) if len(b) == 1 else (a[i], a[j], b[j], b[i]))
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.location = pos
+    if rot: obj.rotation_euler = rot
+    for face in mesh.polygons: face.use_smooth = True
+    return finish(obj, name, mat)
+
+
+def furniture(asset, pos, height, yaw=0, ratio=1):
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(FURNITURE / (asset+".glb")))
+    imported = set(bpy.data.objects)-before
+    meshes = [obj for obj in imported if obj.type == "MESH"]
+    bpy.context.view_layer.update()
+    points = [obj.matrix_world @ Vector(corner) for obj in meshes for corner in obj.bound_box]
+    lower = Vector(tuple(min(point[i] for point in points) for i in range(3)))
+    upper = Vector(tuple(max(point[i] for point in points) for i in range(3)))
+    origin = Vector(((lower.x+upper.x)/2, (lower.y+upper.y)/2, lower.z))
+    transform = Matrix.Translation(Vector(pos)) @ Matrix.Rotation(yaw, 4, "Z") @ Matrix.Scale(height/(upper.z-lower.z), 4) @ Matrix.Translation(-origin)
+    matrices = {obj: obj.matrix_world.copy() for obj in meshes}
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    for obj in meshes:
+        # Freeze the shipped pose, then keep the source UV independent of BakeUV.
+        obj.data = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph), preserve_all_data_layers=True, depsgraph=depsgraph)
+        obj.modifiers.clear()
+        obj.parent = None
+        obj.matrix_world = transform @ matrices[obj]
+        obj.data.uv_layers[0].name = "SourceUV"
+        for mat in obj.data.materials:
+            if not mat or not mat.use_nodes: continue
+            native_materials.add(mat)
+            uv = mat.node_tree.nodes.get("Furniture source UV") or mat.node_tree.nodes.new("ShaderNodeUVMap")
+            uv.name = "Furniture source UV"
+            uv.uv_map = "SourceUV"
+            for node in list(mat.node_tree.nodes):
+                if node.type == "UVMAP": node.uv_map = "SourceUV"
+                if node.type == "NORMAL_MAP": node.uv_map = "SourceUV"
+                if node.type == "TEX_IMAGE" and not node.inputs["Vector"].is_linked:
+                    mat.node_tree.links.new(uv.outputs["UV"], node.inputs["Vector"])
+        bpy.context.view_layer.objects.active = obj
+        if ratio < 1:
+            modifier = obj.modifiers.new("Web mesh reduction", "DECIMATE")
+            modifier.ratio, modifier.use_collapse_triangulate = ratio, True
+            bpy.ops.object.modifier_apply(modifier=modifier.name)
+        groups[current].append(obj)
+    for obj in imported-set(meshes): bpy.data.objects.remove(obj, do_unlink=True)
+    for image in bpy.data.images:
+        if image.source == "FILE" and not image.packed_file: image.pack()
+    return meshes
 
 
 def line(name, points, mat, radius=.009):
@@ -336,7 +426,11 @@ def monitor(name, pos, width, height, surface, tilt):
 
 
 # Staggered board joints are baked into one continuous floor, without thin edge meshes.
-box("Pale oak floor", (0, -.15, -.022), (4.5, 4.5, .04), oak, 0)
+floor = box("Pale oak floor", (0, -.15, -.022), (4.5, 4.5, .04), oak, 0)
+uv = floor.data.uv_layers.new(name="SourceUV")
+for loop in floor.data.loops:
+    point = floor.matrix_world @ floor.data.vertices[loop.vertex_index].co
+    uv.data[loop.index].uv = (point.x/1.7, point.y/1.7)
 current = "wall_back"
 # A single manifold wall around the existing opening: no bevels between wall panels.
 outline = [(-3.5, 0), (3.5, 0), (3.5, 3.25), (-3.5, 3.25),
@@ -382,6 +476,9 @@ for x in [-1.16, .70]:
         box("Adjustable rubber foot", (x,y,.013), (.039,.039,.026), rubber, .002)
 box("Underdesk cable tray", (-.15,.80,.645), (1.32,.12,.045), ink, .003)
 box("Desk rear brace", (-.22,.82,.665), (1.87,.028,.035), ink, .002)
+box("Steel front bearer", (-.22,.18,.695), (1.90,.035,.025), ink, .003)
+for x in [-1.16,.70]:
+    box("Steel end bearer", (x,.50,.695), (.035,.68,.025), ink, .003)
 box("Felt desk mat", (-.12,.39,.744), (1.05,.46,.004), rubber, .005)
 box("Laptop riser top", (-.12,.65,.892), (.39,.28,.014), ink, .004)
 for x in [-.285,.045]:
@@ -410,13 +507,15 @@ for side in [-1,1]:
 anchor("iris",(-.12,.64,1.18))
 
 current="topp"
-box("Portrait foot", (.40,.68,.75), (.23,.17,.015), ink)
+o=lathe("Portrait weighted base", (.40,.68,.741), [(0,0),(.102,0),(.114,.003),(.115,.008),(.105,.013),(.04,.016),(0,.016)], ink)
+o.scale.y=.72
 box("Portrait stand", (.40,.79,.944), (.024,.026,.39), ink)
 monitor("Portrait monitor",(.40,.74,1.105),.303,.527,"topp",-5)
 anchor("topp",(.40,.71,1.40))
 
 current="competitions"
-box("Landscape foot",(-.79,.60,.75),(.23,.17,.015),ink)
+o=lathe("Landscape weighted base",(-.79,.60,.741),[(0,0),(.102,0),(.114,.003),(.115,.008),(.105,.013),(.04,.016),(0,.016)],ink)
+o.scale.y=.72
 box("Landscape stand",(-.79,.69,.93),(.028,.028,.36),ink)
 monitor("Landscape monitor",(-.79,.64,1.048),.61,.356,"campus",-6)
 anchor("competitions",(-.79,.62,1.255))
@@ -424,11 +523,7 @@ anchor("competitions",(-.79,.62,1.255))
 current="rumor"
 for i in range(5):
     box("A4 working manuscript",(-.45+i*.002,.145-i*.002,.747+i*.0007),(.297,.210,.00065),paper,.0002,rot=(0,0,-.10+i*.023))
-text("Manuscript heading","EARLY PROPAGATION",(-.578,.216,.751),.011,graphite,(0,0,0))
-nodes=[(-.45,.09),(-.50,.14),(-.40,.14),(-.535,.18),(-.475,.18),(-.425,.18),(-.365,.18)]
-for a,b in [(0,1),(0,2),(1,3),(1,4),(2,5),(2,6)]:
-    line("Propagation edge",[(nodes[a][0],nodes[a][1],.752),(nodes[b][0],nodes[b][1],.752)],graphite,.0008)
-for x,y in nodes: cylinder("Propagation node",(x,y,.753),.003,.001,blue,10)
+detail_plane("Propagation research manuscript",(-.442,.137,.7502),(.289,.202),"manuscript",rot=(0,0,0))
 anchor("rumor",(-.45,.12,.79))
 current="room"
 line("Mechanical pencil",[(-.247,.07,.751),(-.205,.205,.751)],ink,.0035)
@@ -448,40 +543,27 @@ for key in details["keys"]:
 for x in [.050,.061,.072]:
     cylinder("Keyboard status LED",(x,.404,.766),.0011,.0006,blue_light,8)
 box("Keyboard USB socket",(-.16,.456,.758),(.009,.001,.0038),ink,.001)
-o=ball("Mouse",(.247,.35,.764),.047,cream)
-o.scale=(.70,1.25,.42)
-line("Mouse seam",[(.247,.352,.784),(.247,.393,.778)],ink,.0008)
+o=ball("Contoured mouse shell",(.247,.35,.767),1,cream,40,20)
+for vertex in o.data.vertices:
+    vertex.co.x *= 1-.12*max(vertex.co.y,0)
+    vertex.co.z = max(vertex.co.z,-.82)
+o.scale=(.031,.055,.019)
+line("Mouse button split",[(.247,.365,.785),(.247,.389,.780)],ink,.00045)
+cylinder("Mouse scroll wheel",(.247,.373,.785),.0055,.006,rubber,24,(0,math.pi/2,0))
 for x in [-.12,.40,-.79]:
     line("Monitor cable",[(x,.77,1.00),(x+.05,.84,.76),(x+.07,.83,.64),(x+.14,.79,.63)],rubber,.003)
 line("Keyboard cable",[(-.16,.456,.758),(-.16,.51,.756),(-.23,.53,.752),(-.36,.79,.746)],rubber,.002)
 
-# Articulated task lamp, with hardware-scale seams and a broad light diffuser.
-cylinder("Lamp foot",(-1.06,.84,.752),.080,.018,ink,32)
-line("Lamp lower arm",[(-1.06,.84,.765),(-1.10,.84,1.055)],ink,.008)
-line("Lamp upper arm",[(-1.10,.84,1.055),(-.89,.80,1.31)],ink,.008)
-ball("Lamp hinge",(-1.10,.84,1.055),.017,ink)
-box("Lamp head",(-.81,.77,1.30),(.26,.055,.026),ink,.005)
-box("Lamp diffuser",(-.81,.77,1.282),(.22,.040,.003),paper,.002)
-
-# Pull the chair beside the desk; its back no longer dominates the foreground.
-cx,cy=-1.46,-.18
-cylinder("Chair lift",(cx,cy,.29),.025,.35,ink)
-for i in range(5):
-    a=i*math.tau/5
-    end=(cx+math.cos(a)*.30,cy+math.sin(a)*.30,.07)
-    line("Chair leg",[(cx,cy,.15),end],ink,.012)
-    cylinder("Chair caster",end,.031,.041,rubber,16,(math.pi/2,0,a))
-box("Chair cushion",(cx,cy,.455),(.46,.44,.065),blue,.025)
-box("Chair back frame",(cx,cy-.20,.665),(.44,.028,.37),ink,.018,rot=(.13,0,-.15))
-box("Chair upholstered back",(cx,cy-.18,.665),(.404,.030,.34),blue,.025,rot=(.13,0,-.15))
-for x in [cx-.25,cx+.25]:
-    line("Chair arm support",[(x,cy,.45),(x,cy,.635)],ink,.01)
-    box("Chair armrest",(x,cy+.01,.64),(.048,.24,.024),rubber,.008)
+# CC0 furniture carries actual joinery, upholstery folds, springs and hinges.
+# The authored clamp extends 6.3 cm below its desktop mounting plane.
+furniture("desk_lamp_arm_01", (-1.02,.78,.678), .64, math.pi/2, .48)
+furniture("modern_arm_chair_01", (-1.46,-.18,0), .88, math.pi)
 
 # Open archive at the right, whiteboard above it: an active research wall.
-for x in [1.07,1.81]: box("Archive upright",(x,1.18,.57),(.026,.43,1.14),wood)
-for z in [.10,.45,.82,1.14]: box("Archive shelf",(1.44,1.18,z),(.77,.43,.026),wood)
-box("Archive back",(1.44,1.395,.57),(.77,.014,1.13),wood)
+for x in [1.07,1.81]: box("Archive upright",(x,1.18,.57),(.018,.43,1.14),wood,.0015)
+for z in [.10,.45,.82,1.14]: box("Archive shelf",(1.44,1.18,z),(.758,.418,.018),wood,.0015)
+box("Recessed archive back",(1.44,1.386,.57),(.722,.009,1.10),wood,.001)
+box("Archive toe plinth",(1.44,1.21,.058),(.68,.33,.074),ink,.002)
 current="gudhi"
 for x in [1.224,1.296]:
     box("Algorithm binder cloth cover",(x,1.17,.624),(.003,.295,.316),blue,.0008)
@@ -527,36 +609,64 @@ current="wall_back"
 box("Whiteboard aluminium frame",(1.12,1.563,1.88),(1.50,.028,.88),cream,.005)
 box("Whiteboard enamel",(1.12,1.543,1.88),(1.463,.008,.841),paper,.003)
 box("Marker tray",(1.12,1.505,1.428),(1.18,.08,.018),cream,.002)
-text("Whiteboard title","QUESTIONS / IN PROGRESS",(.47,1.535,2.185),.040,graphite)
-text("Whiteboard formula","d_B(D, E) = inf  sup ||x - g(x)||",(.49,1.534,2.062),.036,graphite)
-text("Whiteboard footnote","structure -> distance -> evidence",(.49,1.534,1.524),.030,blue)
-wn=[(.59,1.74),(.78,1.86),(.98,1.71),(1.06,1.95),(1.28,1.83),(1.48,1.94),(1.63,1.69)]
-for a,b in [(0,1),(1,2),(1,3),(2,4),(3,4),(4,5),(4,6),(5,6)]:
-    line("Whiteboard topology",[(wn[a][0],1.532,wn[a][1]),(wn[b][0],1.532,wn[b][1])],blue,.0014)
-for x,z in wn:
-    cylinder("Whiteboard node",(x,1.529,z),.007,.002,graphite,12,(math.pi/2,0,0))
+detail_plane("Homology operator working board",(1.12,1.5385,1.88),(1.438,.817),"whiteboard")
 for i,m in enumerate([graphite,blue,pink]):
     line("Whiteboard marker",[(.70+i*.20,1.482,1.44),(.83+i*.20,1.482,1.44)],m,.006)
 box("Whiteboard eraser",(1.52,1.477,1.447),(.105,.048,.026),ink,.003)
 current="notes"
-box("Open notebook cloth cover",(.48,.20,.748),(.29,.21,.007),blue,.002,rot=(0,0,-.10))
+box("Open notebook cloth cover",(.48,.20,.748),(.29,.21,.007),blue,.002)
 for side in [-1,1]:
-    box("Notebook paper block",(.48+side*.071,.20,.755),(.137,.193,.008),paper,.002)
-    for j in range(8): box("Notebook ruled line",(.48+side*.071,.121+j*.021,.760),(.112,.0007,.0003),graphite,0)
+    samples=17
+    vertices=[]
+    for i in range(samples):
+        t=i/(samples-1)
+        x=.48+side*(.003+.137*t)
+        z=.755+.010*math.sin(math.pi*t)
+        vertices.extend([(x,.103,z),(x,.297,z),(x,.103,.752),(x,.297,.752)])
+    faces=[(4*i,4*i+4,4*i+5,4*i+1) for i in range(samples-1)]
+    for i in range(samples-1):
+        a,b=4*i,4*i+4
+        faces.extend([(a+2,a+3,b+3,b+2),(a+2,b+2,b,a),(a+1,b+1,b+3,a+3)])
+    faces.extend([(0,1,3,2),(4*samples-2,4*samples-1,4*samples-3,4*samples-4)])
+    if side<0: faces=[tuple(reversed(face)) for face in faces]
+    mesh=bpy.data.meshes.new("Arched notebook pages")
+    mesh.from_pydata(vertices,[],faces)
+    obj=bpy.data.objects.new("Arched notebook pages",mesh)
+    bpy.context.collection.objects.link(obj)
+    finish(obj,"Arched notebook pages",paper)
+    mesh.materials.append(page_edge)
+    mesh.materials.append(printed)
+    detail_uv = mesh.uv_layers.new(name="DetailUV")
+    detail_attr = mesh.attributes.new("detail_surface", "INT", "FACE")
+    surface = "notes-left" if side < 0 else "notes-right"
+    tx,ty,tw,th = details["surfaces"][surface]
+    for face in mesh.polygons:
+        top = face.index < samples-1
+        face.material_index=2 if top else 1
+        face.use_smooth=face.index<samples-1
+        if top:
+            detail_attr.data[face.index].value = detail_ids.index(surface)+1
+            for loop in face.loop_indices:
+                point = mesh.vertices[mesh.loops[loop].vertex_index].co
+                u = (point.x-(.48-.140))/.137 if side<0 else (point.x-.483)/.137
+                v = (point.y-.103)/.194
+                detail_uv.data[loop].uv = ((tx+tw*u)/4096, 1-(ty+th*(1-v))/4096)
 line("Notebook ribbon",[(.48,.29,.759),(.48,.10,.758),(.50,.07,.747)],pink,.0013)
 anchor("notes",(.49,.15,.79))
+transform_objects(groups[current]+[bpy.data.objects["anchor_notes"]],(.48,.20,.748),-6)
 
 # Headphones on a desk-side stand, rather than oversized on the keyboard area.
 current="headphones"
-cylinder("Headphone stand base",(.71,.49,.755),.068,.017,ink,24)
+lathe("Headphone weighted base",(.71,.49,.741),[(0,0),(.058,0),(.068,.003),(.068,.009),(.060,.015),(.015,.017),(0,.017)],ink)
 line("Headphone stand",[(.71,.49,.765),(.71,.49,1.075)],gold,.009)
 box("Headphone saddle",(.71,.49,1.079),(.10,.038,.021),rubber,.007)
 line("Headphone spring band",[(.616,.475,.949),(.612,.475,1.03),(.71,.475,1.112),(.808,.475,1.03),(.804,.475,.949)],ink,.012)
-for x in [.62,.80]:
-    o=ball("Ear cushion",(x,.475,.945),.053,rubber)
-    o.scale=(.43,.76,1)
-    o=ball("Ear cup shell",(x+(-.015 if x<.7 else .015),.475,.945),.050,ink)
-    o.scale=(.32,.78,1)
+for x,side in [(.62,-1),(.80,1)]:
+    profile=[(.035+.011*math.cos(i*math.tau/16),.012*math.sin(i*math.tau/16)) for i in range(17)]
+    o=lathe("Open memory foam ear pad",(x,.475,.945),profile,rubber,40,(0,side*math.pi/2,0))
+    o.scale.x,o.scale.y=1.24,.88
+    o=lathe("Moulded ear cup shell",(x+side*.013,.475,.945),[(0,-.008),(.037,-.008),(.043,-.003),(.045,.003),(.039,.010),(.024,.014),(0,.015)],ink,40,(0,side*math.pi/2,0))
+    o.scale.x,o.scale.y=1.24,.88
 anchor("headphones",(.71,.46,1.15))
 current="anime"
 box("Picture frame",(1.67,1.22,1.311),(.23,.020,.29),wood,.003)
@@ -567,10 +677,10 @@ line("Picture ridge",[(1.59,1.198,1.24),(1.64,1.198,1.35),(1.69,1.198,1.27),(1.7
 cylinder("Picture moon",(1.71,1.198,1.38),.015,.002,paper,24,(math.pi/2,0,0))
 anchor("anime",(1.67,1.195,1.50))
 current="room"
-# A glass of water and a restrained stack of loose research pages.
-cylinder("Ceramic mug",(-.89,.23,.80),.035,.11,cream,32)
-cylinder("Coffee surface",(-.89,.23,.857),.030,.002,wood,32)
-line("Mug handle",[(-.923,.23,.839),(-.95,.23,.832),(-.95,.23,.793),(-.923,.23,.783)],cream,.006)
+# A hollow glazed mug with a rolled rim, recessed drink and a rounded D handle.
+lathe("Hollow ceramic mug",(-.89,.23,.740),[(0,.003),(.025,.003),(.027,0),(.031,0),(.033,.005),(.034,.02),(.036,.102),(.0355,.109),(.034,.111),(.032,.110),(.0315,.103),(.029,.019),(.026,.012),(0,.012)],ceramic,56)
+lathe("Recessed coffee meniscus",(-.89,.23,.840),[(.031,.0015),(.0305,0),(0,0)],coffee,48)
+line("Rounded mug handle",[(-.923,.23,.826),(-.954,.23,.829),(-.967,.23,.810),(-.959,.23,.783),(-.923,.23,.778)],ceramic,.0055)
 for i in range(7):
     box("Research printout",(-.98,.43,.744+i*.001),(.18,.13,.0008),paper,.0002,rot=(0,0,.03*i))
 
@@ -593,14 +703,10 @@ for row in range(3):
             volume(17+row*6+i,(-1.96,cursor+thickness/2,.093+row*.40),thickness,.242,.255+(i%3)*.026,angle=90,lean=-7 if i==5 else 0)
             cursor+=thickness+.003
 # Right-hand drawers and corkboard, visible from oblique and rear angles.
-box("Side cabinet body",(1.73,.33,.405),(.62,.64,.79),cream,.005)
-box("Side cabinet top",(1.73,.33,.810),(.65,.67,.027),wood,.004)
-for z in [.20,.44,.68]:
-    box("Drawer front",(1.73,.002,z),(.575,.012,.219),cream,.003)
-    line("Drawer pull",[(1.65,-.015,z+.022),(1.81,-.015,z+.022)],ink,.005)
-volume(35,(1.70,.34,.824),.034,.24,.29,angle=7,stacked=True)
+furniture("drawer_cabinet", (1.73,.33,0), .82, 0, .52)
+volume(35,(1.70,.34,.766),.034,.24,.29,angle=7,stacked=True)
 for i in range(3):
-    box("Loose reading paper",(1.69,.34,.860+i*.0008),(.26,.20,.00065),paper,.0002,rot=(0,0,.10))
+    box("Loose reading paper",(1.69,.34,.802+i*.0008),(.26,.20,.00065),paper,.0002,rot=(0,0,.10))
 current="wall_right"
 # A low side partition keeps the opening view light; the near side fades on orbit.
 box("Right wall",(2.22,-.12,1.5),(.12,3.54,3),wall,.002)
@@ -662,6 +768,22 @@ bpy.ops.object.mode_set(mode="EDIT")
 bpy.ops.mesh.select_all(action="SELECT")
 bpy.ops.uv.smart_project(angle_limit=1.15,island_margin=.003)
 bpy.ops.object.mode_set(mode="OBJECT")
+# Broad, almost uniform architecture needs fewer texels than furniture surfaces.
+for obj in meshes:
+    uv = obj.data.uv_layers["BakeUV"].data
+    if obj.name.startswith("wall_"):
+        for corner in uv: corner.uv *= .70
+    else:
+        for face in obj.data.polygons:
+            if obj.data.materials[face.material_index] == oak and face.area > 1:
+                centre = sum((uv[i].uv for i in face.loop_indices), Vector((0,0)))/len(face.loop_indices)
+                for i in face.loop_indices: uv[i].uv = centre+(uv[i].uv-centre)*.55
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.ops.mesh.select_all(action="SELECT")
+bpy.context.scene.tool_settings.use_uv_select_sync=False
+bpy.ops.uv.select_all(action="SELECT")
+bpy.ops.uv.pack_islands(rotate=True,scale=True,merge_overlap=False,margin_method="FRACTION",margin=.0025)
+bpy.ops.object.mode_set(mode="OBJECT")
 
 
 def area(name,pos,power,color,size,target):
@@ -710,169 +832,203 @@ bpy.context.preferences.filepaths.save_version=0
 # Save the source before replacing any procedural materials with the baked maps.
 bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE/"study.blend"),compress=True)
 
-# Bake printed patches as white receivers, then multiply the original high-resolution
-# artwork by that local illumination. The LCD keeps its own emitted colours.
-bsdf = printed.node_tree.nodes.get("Principled BSDF")
-for link in list(bsdf.inputs["Base Color"].links): printed.node_tree.links.remove(link)
-bsdf.inputs["Base Color"].default_value = (1,1,1,1)
+if os.environ.get("ROOM_PREVIEW_ONLY"):
+    scene.cycles.samples = 24
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.render.filepath = str(ROOT / os.environ["ROOM_PREVIEW_ONLY"])
+    bpy.ops.render.render(write_still=True)
+    raise SystemExit(0)
 
-# Bake a joined duplicate once per lighting state. Original interaction meshes retain
-# their global UV layout and names; hiding them avoids coincident shadow geometry.
+# Transfer surface properties, without baking a view-dependent highlight into colour.
 bpy.ops.object.select_all(action="DESELECT")
-for o in meshes: o.select_set(True)
-bpy.context.view_layer.objects.active=meshes[0]
+for obj in meshes: obj.select_set(True)
+bpy.context.view_layer.objects.active = meshes[0]
 bpy.ops.object.duplicate()
 bpy.ops.object.join()
-bake_proxy=bpy.context.object
-bake_proxy.name="Lighting bake proxy"
-for o in meshes: o.hide_render=True
-originals=list(bpy.data.materials)
-atlases={}
-for name,night in [("day",False),("night",True)]:
-    key.data.energy=14 if night else 140
-    key.data.color=(.44,.59,1) if night else (1,.98,.94)
-    fill.data.energy=6 if night else 90
-    lamp.data.energy=8 if night else 1
-    screen.data.energy=1.5 if night else .35
-    world.inputs["Strength"].default_value=.025 if night else .30
-    atlas=bpy.data.images.new("Study "+name+" light bake",width=3072,height=3072)
+bake_proxy = bpy.context.object
+bake_proxy.name = "Surface transfer proxy"
+for obj in meshes: obj.hide_render = True
+originals = list(bake_proxy.data.materials)
+surfaces = {mat: mat.node_tree.nodes.get("Material Output").inputs["Surface"].links[0].from_socket for mat in originals}
+scene.render.bake.margin = 10
+scene.cycles.samples = 16
+artwork = np.array(detail_image.pixels[:], dtype=np.float32).reshape(4096,4096,4)
+# Byte-backed Image.pixels expose encoded sRGB, while the float transfer targets
+# store linear values. Decode once before copying print into the colour atlases.
+artwork[:,:,:3] = np.where(artwork[:,:,:3] <= .04045, artwork[:,:,:3]/12.92,
+    ((artwork[:,:,:3]+.055)/1.055)**2.4)
+
+
+def transfer(channel, size):
+    image = bpy.data.images.new("Transfer "+channel, width=size, height=size, float_buffer=True)
+    image.colorspace_settings.name = "sRGB" if channel in {"colour", "emission"} else "Non-Color"
     for mat in originals:
-        if not mat.use_nodes: continue
-        node=mat.node_tree.nodes.get("Bake target") or mat.node_tree.nodes.new("ShaderNodeTexImage")
-        node.name="Bake target"
-        node.image=atlas
-        mat.node_tree.nodes.active=node
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        output = nodes.get("Material Output")
+        links.new(surfaces[mat], output.inputs["Surface"])
+        target = nodes.get("Bake target") or nodes.new("ShaderNodeTexImage")
+        target.name, target.image = "Bake target", image
+        nodes.active = target
+        bsdf = nodes.get("Principled BSDF")
+        if channel == "normal": continue
+        emission = nodes.get("Transfer emission") or nodes.new("ShaderNodeEmission")
+        emission.name = "Transfer emission"
+        colour = emission.inputs["Color"]
+        for link in list(colour.links): links.remove(link)
+        colour.default_value = (0,0,0,1)
+        if channel == "colour" and bsdf:
+            source = bsdf.inputs["Base Color"]
+            if source.is_linked: links.new(source.links[0].from_socket, colour)
+            else: colour.default_value = source.default_value
+        elif channel == "emission":
+            if mat == lcd: links.new(surfaces[mat], colour)
+            elif bsdf and bsdf.inputs["Emission Strength"].default_value > 0:
+                source = bsdf.inputs["Emission Color"]
+                colour.default_value = source.default_value
+        elif channel == "orm":
+            combine = nodes.get("Transfer ORM") or nodes.new("ShaderNodeCombineXYZ")
+            combine.name = "Transfer ORM"
+            # Local creases retain contact, without broad dirty patches on walls.
+            ao = nodes.get("Local occlusion") or nodes.new("ShaderNodeAmbientOcclusion")
+            ao.name, ao.samples = "Local occlusion", 16
+            ao.inputs["Distance"].default_value = .16
+            soften = nodes.get("Restrained occlusion") or nodes.new("ShaderNodeMath")
+            soften.name, soften.operation = "Restrained occlusion", "MULTIPLY_ADD"
+            soften.inputs[1].default_value, soften.inputs[2].default_value = .45, .55
+            links.new(ao.outputs["AO"], soften.inputs[0])
+            links.new(soften.outputs[0], combine.inputs[0])
+            for index, name, fallback in [(1,"Roughness",.75),(2,"Metallic",0)]:
+                value = combine.inputs[index]
+                for link in list(value.links): links.remove(link)
+                value.default_value = fallback
+                if bsdf:
+                    source = bsdf.inputs[name]
+                    if source.is_linked: links.new(source.links[0].from_socket, value)
+                    else: value.default_value = source.default_value
+            links.new(combine.outputs[0], colour)
+        links.new(emission.outputs[0], output.inputs["Surface"])
     bpy.ops.object.select_all(action="DESELECT")
     bake_proxy.select_set(True)
-    bpy.context.view_layer.objects.active=bake_proxy
-    print("Baking physically lit "+name,flush=True)
-    bpy.ops.object.bake(type="COMBINED")
-    raw=np.array(atlas.pixels[:],dtype=np.float32).reshape(3072,3072,4)
-    # Preserve 3072-square room lighting; reserve the right/bottom bands of a
-    # 4096-square atlas for screen pixels, key legends and printed book spines.
-    # Small text must not be denoised along with diffuse room lighting.
-    illuminants={}
-    for obj in meshes:
-        attr=obj.data.attributes.get("detail_surface")
-        if not attr: continue
-        uvs=obj.data.uv_layers["BakeUV"].data
-        for face in obj.data.polygons:
-            index=attr.data[face.index].value
-            if not index: continue
-            surface=detail_ids[index-1]
-            uv=sum((uvs[i].uv for i in face.loop_indices),Vector((0,0)))/len(face.loop_indices)
-            px,py=np.clip(np.array(uv)*3072,2,3069).astype(int)
-            illuminants[surface]=np.median(raw[py-1:py+2,px-1:px+2,:3].reshape(-1,3),axis=0)
-    pixels=raw.reshape(-1,4)
-    pixels[:,:3]=pixels[:,:3]/(1+pixels[:,:3]*.32)
-    atlas.pixels.foreach_set(pixels.ravel())
-    atlas.filepath_raw=str(SOURCE/("study-atlas.png" if name=="day" else "study-night.png"))
-    atlas.file_format="PNG"
-    if name=="day": atlas.save()
-    # Embedded day JPG and separate night JPG keep the total delivery below 4 MiB.
-    scene.render.image_settings.file_format="JPEG"
-    scene.render.image_settings.quality=88
-    # Color-only OpenImageDenoise removes path-tracing noise from the static lightmap.
-    # This runs offline; runtime has no denoising or screen-space effect.
-    denoise_scene=bpy.data.scenes.new("Atlas denoise")
-    denoise_scene.collection.objects.link(cam)
-    denoise_scene.camera=cam
-    denoise_scene.render.engine="CYCLES"
-    denoise_scene.cycles.samples=1
-    denoise_scene.render.resolution_x=3072
-    denoise_scene.render.resolution_y=3072
-    denoise_scene.render.resolution_percentage=100
-    denoise_scene.view_settings.view_transform="Standard"
-    denoise_scene.view_settings.look="None"
-    denoise_scene.use_nodes=True
-    compositor=denoise_scene.node_tree.nodes
-    compositor.clear()
-    image_node=compositor.new("CompositorNodeImage")
-    image_node.image=atlas
-    denoise=compositor.new("CompositorNodeDenoise")
-    composite=compositor.new("CompositorNodeComposite")
-    denoise_scene.node_tree.links.new(image_node.outputs["Image"],denoise.inputs["Image"])
-    denoise_scene.node_tree.links.new(denoise.outputs["Image"],composite.inputs["Image"])
-    denoise_scene.render.image_settings.file_format="JPEG"
-    denoise_scene.render.image_settings.quality=86
-    denoise_scene.render.filepath=str(OUT/("study-"+name+".jpg"))
-    bpy.ops.render.render(write_still=True,scene=denoise_scene.name)
-    bpy.data.scenes.remove(denoise_scene)
-    denoised=bpy.data.images.load(str(OUT/("study-"+name+".jpg")),check_existing=False)
-    composite_pixels=np.array(detail_image.pixels[:],dtype=np.float32).reshape(4096,4096,4).copy()
-    for surface,light in illuminants.items():
-        x,y,w,h=details["surfaces"][surface]
-        tile=composite_pixels[4096-y-h:4096-y,x:x+w,:3]
-        if surface in ["campus","iris","topp"]:
-            tile *= .92 if night else .86
-        else:
-            tile *= light
-            tile /= 1+tile*.32
-    composite_pixels[1024:,:3072]=np.array(denoised.pixels[:],dtype=np.float32).reshape(3072,3072,4)
-    composite_pixels[:,:,3]=1
-    stabilize_key_lighting(composite_pixels)
-    combined=bpy.data.images.new("Study "+name+" detailed atlas",width=4096,height=4096)
-    combined.pixels.foreach_set(composite_pixels.ravel())
-    scene.render.image_settings.file_format="JPEG"
-    scene.render.image_settings.color_mode="RGB"
-    scene.render.image_settings.quality=88
-    combined.save_render(str(OUT/("study-"+name+".jpg")),scene=scene)
-    if name=="day":
-        combined.filepath_raw=str(SOURCE/"study-atlas.png")
-        combined.file_format="PNG"
-        combined.save()
-    atlases[name]=bpy.data.images.load(str(OUT/("study-"+name+".jpg")),check_existing=False)
-    bpy.data.images.remove(denoised)
-    bpy.data.images.remove(combined)
-    bpy.data.images.remove(atlas)
+    bpy.context.view_layer.objects.active = bake_proxy
+    print("Transferring "+channel, flush=True)
+    bpy.ops.object.bake(type="NORMAL" if channel == "normal" else "EMIT")
+    pixels = np.array(image.pixels[:], dtype=np.float32).reshape(size,size,4)
+    bpy.data.images.remove(image)
+    return pixels
 
-# Reuse a single unlit material and texture at runtime. High-resolution faces keep
-# their explicit artwork UVs; ordinary geometry uses the upper-left light bake.
+
+def atlas_image(label, pixels, colour=False):
+    image = bpy.data.images.new(label, width=len(pixels), height=len(pixels), float_buffer=True)
+    image.colorspace_settings.name = "sRGB" if colour else "Non-Color"
+    image.pixels.foreach_set(pixels.ravel())
+    image.filepath_raw = str(OUT/(label+".png"))
+    image.file_format = "PNG"
+    image.save()
+    return image
+
+
+maps = {}
+for channel in ["normal", "orm", "colour", "emission"]:
+    colour = channel in {"colour", "emission"}
+    size = 3072 if colour else 1536
+    raw = transfer(channel, size)
+    canvas_size, offset = (4096,1024) if colour else (2048,512)
+    pixels = np.zeros((canvas_size,canvas_size,4), dtype=np.float32)
+    pixels[:,:,3] = 1
+    if channel == "normal": pixels[:,:,:3] = (.5,.5,1)
+    elif channel == "orm": pixels[:,:,:3] = (1,.85,0)
+    elif channel == "colour": pixels[:] = artwork
+    pixels[offset:,:size] = raw
+    for surface,(x,y,w,h) in details["surfaces"].items():
+        display = surface in {"campus", "iris", "topp"}
+        factor = 1 if colour else 2
+        left, bottom, width, height = x//factor, (4096-y-h)//factor, w//factor, h//factor
+        tile = pixels[bottom:bottom+height,left:left+width,:3]
+        if channel == "colour" and display: tile[:] = 0
+        elif channel == "emission" and display: tile[:] = artwork[4096-y-h:4096-y,x:x+w,:3]
+        elif channel == "orm":
+            roughness = .26 if display else .42 if surface == "whiteboard" else .72 if surface.startswith("key-") else .9
+            tile[:] = (1,roughness,0)
+    maps[channel] = atlas_image("study-"+channel, pixels, colour)
+    if channel == "colour":
+        maps[channel].filepath_raw = str(SOURCE/"study-atlas.png")
+        maps[channel].save()
+    del raw, pixels
+
+# Authored props share an atlas; source furniture retains native PBR materials.
+# LCD faces use self-lit pixels so reflections cannot wash out code and diagrams.
 for obj in meshes:
-    bake_uv=obj.data.uv_layers["BakeUV"]
-    detail_uv=obj.data.uv_layers.get("DetailUV")
-    attr=obj.data.attributes.get("detail_surface")
+    bake_uv = obj.data.uv_layers["BakeUV"]
+    detail_uv = obj.data.uv_layers.get("DetailUV")
+    attr = obj.data.attributes.get("detail_surface")
     for face in obj.data.polygons:
-        is_detail=attr and attr.data[face.index].value>0
+        is_detail = attr and attr.data[face.index].value > 0
         for i in face.loop_indices:
-            bake_uv.data[i].uv=detail_uv.data[i].uv if is_detail else bake_uv.data[i].uv*.75+Vector((0,.25))
-    # Copy names, not RNA layer handles: removing a layer shifts their indices.
+            bake_uv.data[i].uv = detail_uv.data[i].uv if is_detail else bake_uv.data[i].uv*.75+Vector((0,.25))
     for name in [uv.name for uv in obj.data.uv_layers]:
-        if name!="BakeUV": obj.data.uv_layers.remove(obj.data.uv_layers[name])
-    obj.data.uv_layers.active=obj.data.uv_layers["BakeUV"]
-    obj.data.uv_layers["BakeUV"].active_render=True
+        if name not in {"BakeUV", "SourceUV"}: obj.data.uv_layers.remove(obj.data.uv_layers[name])
+    # BakeUV stays texcoord 0; source furniture and tiled floor keep texcoord 1.
+    if obj.data.uv_layers.find("BakeUV") != 0:
+        source_uv = obj.data.uv_layers.get("SourceUV")
+        if source_uv:
+            source_values = [corner.uv.copy() for corner in source_uv.data]
+            baked_values = [corner.uv.copy() for corner in obj.data.uv_layers["BakeUV"].data]
+            for i, corner in enumerate(source_uv.data): corner.uv = baked_values[i]
+            for i, corner in enumerate(obj.data.uv_layers["BakeUV"].data): corner.uv = source_values[i]
+            source_uv.name = "Atlas first"
+            obj.data.uv_layers["BakeUV"].name = "SourceUV"
+            source_uv.name = "BakeUV"
+    obj.data.uv_layers.active = obj.data.uv_layers["BakeUV"]
+    obj.data.uv_layers["BakeUV"].active_render = True
 
-bpy.data.objects.remove(bake_proxy,do_unlink=True)
-for o in meshes: o.hide_render=False
-baked=bpy.data.materials.new("Baked interior light")
-baked.use_nodes=True
-n=baked.node_tree.nodes
-n.clear()
-tex=n.new("ShaderNodeTexImage")
-tex.image=atlases["day"]
-output=n.new("ShaderNodeOutputMaterial")
-# Blender's exporter recognizes a direct color-to-surface link as KHR_materials_unlit.
-baked.node_tree.links.new(tex.outputs["Color"],output.inputs["Surface"])
+bpy.data.objects.remove(bake_proxy, do_unlink=True)
+for obj in meshes: obj.hide_render = False
+for mat in originals:
+    mat.node_tree.links.new(surfaces[mat], mat.node_tree.nodes.get("Material Output").inputs["Surface"])
+pbr = material("Interior PBR surfaces", (1,1,1), 1)
+nodes, links = pbr.node_tree.nodes, pbr.node_tree.links
+bsdf = nodes.get("Principled BSDF")
+textures = {}
+for channel, image in maps.items():
+    texture = nodes.new("ShaderNodeTexImage")
+    texture.image = image
+    textures[channel] = texture
+links.new(textures["colour"].outputs["Color"], bsdf.inputs["Base Color"])
+links.new(textures["emission"].outputs["Color"], bsdf.inputs["Emission Color"])
+bsdf.inputs["Emission Strength"].default_value = 1
+split = nodes.new("ShaderNodeSeparateColor")
+links.new(textures["orm"].outputs["Color"], split.inputs["Color"])
+links.new(split.outputs["Green"], bsdf.inputs["Roughness"])
+links.new(split.outputs["Blue"], bsdf.inputs["Metallic"])
+normal = nodes.new("ShaderNodeNormalMap")
+links.new(textures["normal"].outputs["Color"], normal.inputs["Color"])
+links.new(normal.outputs["Normal"], bsdf.inputs["Normal"])
+group = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
+group.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+occlusion = nodes.new("ShaderNodeGroup")
+occlusion.node_tree = group
+links.new(split.outputs["Red"], occlusion.inputs["Occlusion"])
+display = bpy.data.materials.new("Self-lit display pixels")
+display.use_nodes = True
+display.node_tree.nodes.clear()
+display_texture = display.node_tree.nodes.new("ShaderNodeTexImage")
+display_texture.image = maps["emission"]
+display_output = display.node_tree.nodes.new("ShaderNodeOutputMaterial")
+display.node_tree.links.new(display_texture.outputs["Color"], display_output.inputs["Surface"])
 for obj in meshes:
+    face_materials = [obj.data.materials[face.material_index] for face in obj.data.polygons]
+    used = [pbr]
+    if lcd in face_materials: used.append(display)
+    used.extend(mat for mat in obj.data.materials if mat in native_materials and mat not in used)
     obj.data.materials.clear()
-    obj.data.materials.append(baked)
-    for face in obj.data.polygons: face.material_index=0
+    for mat in used: obj.data.materials.append(mat)
+    for face, mat in zip(obj.data.polygons, face_materials):
+        face.material_index = used.index(display if mat == lcd else mat if mat in native_materials else pbr)
 bpy.ops.object.select_all(action="DESELECT")
-for o in scene.objects:
-    if o.type in {"MESH","EMPTY"}: o.select_set(True)
-bpy.ops.export_scene.gltf(filepath=str(OUT/"study.glb"),export_format="GLB",use_selection=True,export_yup=True,export_materials="EXPORT",export_extras=False,export_normals=False)
-# Same baked surface and perspective in posters and WebGL.
-scene.cycles.samples=16
-scene.render.image_settings.file_format="PNG"
-scene.render.image_settings.color_mode="RGBA"
-bpy.data.objects["wall_left"].hide_render=False
-for name,night,mobile,detail in [("day",False,False,False),("night",True,False,False),("detail",False,False,True),("mobile",False,True,False),("mobile-night",True,True,False)]:
-    tex.image=atlases["night" if night else "day"]
-    scene.render.resolution_x=750 if mobile else 1440
-    scene.render.resolution_y=1100 if mobile else 1000
-    cam.location=(-.75,-4.8,2.30) if mobile else (-.62,-2.72,1.90)
-    cam_data.shift_x=.12 if detail else 0
-    cam.rotation_euler=(target-cam.location).to_track_quat('-Z','Y').to_euler()
-    scene.render.filepath=str(OUT/(name+".png"))
-    bpy.ops.render.render(write_still=True)
-print("Full-scale study source, light bakes and responsive views complete",flush=True)
+for obj in scene.objects:
+    if obj.type in {"MESH","EMPTY"}: obj.select_set(True)
+bpy.ops.export_scene.gltf(filepath=str(OUT/"study.glb"), export_format="GLB", use_selection=True,
+    export_yup=True, export_materials="EXPORT", export_extras=False, export_normals=True,
+    export_texcoords=True)
+print("PBR surface export complete; encode the GLB, then capture posters in WebGL.", flush=True)

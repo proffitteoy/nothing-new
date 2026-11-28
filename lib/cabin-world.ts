@@ -9,30 +9,32 @@ import { SPECTRAL_PLAYBACK_RATE } from "../components/field/spectralField"
 // chair and standing lamp in front of the rear opening; keep the floor and desk.
 export function clearRearWindow(model: THREE.Group) {
   model.updateMatrixWorld(true)
-  const room = model.getObjectByName("room") as THREE.Mesh
-  const geometry = room.geometry,
-    positions = geometry.getAttribute("position"),
-    index = geometry.index!
-  const remove = new Uint8Array(positions.count),
-    point = new THREE.Vector3()
-  for (let i = 0; i < positions.count; i++) {
-    point.fromBufferAttribute(positions, i).applyMatrix4(room.matrixWorld)
-    if (point.y < 0 || point.y > 1.7) continue
-    const chair =
-      point.x >= 0.66 && point.x <= 1.2 && point.z >= 1.25 && point.z <= 1.84 && point.y <= 1.05
-    const lamp = point.x >= 1.38 && point.x <= 1.74 && point.z >= 1.47 && point.z <= 1.84
-    if (chair || lamp) remove[i] = 1
-  }
-  const keep: number[] = []
-  for (let i = 0; i < index.count; i += 3) {
-    const a = index.getX(i),
-      b = index.getX(i + 1),
-      c = index.getX(i + 2)
-    if (!(remove[a] && remove[b] && remove[c])) keep.push(a, b, c)
-  }
-  geometry.setIndex(keep)
-  geometry.computeBoundingBox()
-  geometry.computeBoundingSphere()
+  model.getObjectByName("room")!.traverse((room) => {
+    if (!(room instanceof THREE.Mesh)) return
+    const geometry = room.geometry,
+      positions = geometry.getAttribute("position"),
+      index = geometry.index!
+    const remove = new Uint8Array(positions.count),
+      point = new THREE.Vector3()
+    for (let i = 0; i < positions.count; i++) {
+      point.fromBufferAttribute(positions, i).applyMatrix4(room.matrixWorld)
+      if (point.y < 0 || point.y > 1.7) continue
+      const chair =
+        point.x >= 0.66 && point.x <= 1.2 && point.z >= 1.25 && point.z <= 1.84 && point.y <= 1.05
+      const lamp = point.x >= 1.38 && point.x <= 1.74 && point.z >= 1.47 && point.z <= 1.84
+      if (chair || lamp) remove[i] = 1
+    }
+    const keep: number[] = []
+    for (let i = 0; i < index.count; i += 3) {
+      const a = index.getX(i),
+        b = index.getX(i + 1),
+        c = index.getX(i + 2)
+      if (!(remove[a] && remove[b] && remove[c])) keep.push(a, b, c)
+    }
+    geometry.setIndex(keep)
+    geometry.computeBoundingBox()
+    geometry.computeBoundingSphere()
+  })
 }
 
 // Draw the existing accessible controls into the architectural material. There
