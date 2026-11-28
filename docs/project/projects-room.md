@@ -95,7 +95,37 @@ python scripts/projects-preview.py --connection-only --url http://127.0.0.1:3211
 页面移除独立的大圆角舞台，以共享背景、宋体、靛蓝控件和半透明阅读层接入全站。初始视角从桌前自然俯看工作面；外围背景适度虚化，减少图案与文字对场景的干扰。
 获奖案例、奖项层级与制作方法的原始证据仍在 [3D 研究文档](projects-3d-research.md)。本文记录实现结果，研究文档中的历史研究状态不代表当前实现状态。
 
-## 2026-11-28 建模与光色修订
+## 2026-11-28 物件、物理材质与真实工作内容
+
+研究椅、侧柜和台灯采用 Poly Haven 的 CC0 模型，保留木构架、皮革褶皱、抽屉、支臂、弹簧与铰链，按真实尺寸摆放并对柜体与台灯减面。自制小物补齐杯子内壁与杯唇、鼠标曲面与滚轮、中空耳垫、曲面页束、承托桌架和书柜板件；柜顶书本按实际顶面高度放置。来源与校验和见 [NOTICE](../../design/projects-room/polyhaven/NOTICE.md)。
+
+参考实际加载的 [Three.js Sheen Chair](https://threejs.org/examples/webgl_loader_gltf_sheen.html) 与 [Khronos 木／皮革／织物沙发](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SheenWoodLeatherSofa)，把物体颜色与光照分开。基础色、法线、粗糙度、金属度、局部遮蔽和自发光分别保留。胡桃木与地板采用有实际尺度的照片纹理；陶瓷、纸张、皮革和金属具有不同表面响应。三个 LCD 单独显示自发光像素，避免环境反射冲淡代码。
+
+网页使用 `RoomEnvironment` / PMREM 环境照明、方向窗光与 VSM 软阴影。环境属于通用室内近似，不是本房间的实时光线追踪；没有增加全屏后处理。阴影与纹理增加 GPU 占用，真机性能仍需人工验收。Blender 源材质审阅图与最终网页截图分别留存，静态回退海报由实际 WebGL 渲染器抓取。
+
+白板、屏幕与草稿纸使用真实工作资料摘录，不伪造运行结果：
+
+| 位置               | 内容与来源                                                                                                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 白板、打开的笔记本 | `homology-operator-lab` README 与 `formalization/HomologyProjections/Construction.lean` 中的 F₂ 构造：`AD = 0`、`AGA = A`、`R = I + GA`、`DUD = D`、`P = (I + DU)R` 及投影关系 |
+| Iris 工作区        | 同一 Lean 文件的 `cycleRetraction` 定义；逐命题核对论文假设的工作项，保留“整篇形式化尚未完成”的状态                                                                            |
+| Topp 竖屏          | [README Quick start](https://github.com/proffitteoy/Topp#quick-start) 的真实数组与批量距离 API；README blob `9b5df3751d91f33f3978c8e7f57bb48c8cd92194`                         |
+| 竞赛平台横屏       | Web README 中的图片预算、分页、缓存和缩略图开发计划，保留“待实现”状态                                                                                                          |
+| 桌前草稿纸         | 传播树仓库 `topology/README.md` 的点云、复形、持续同调流程和实际 Python 文件名                                                                                                 |
+
+这些是重新排版的资料摘录，不宣称为应用实时截图。出处记录在 [细节清单](../../design/projects-room/study-details.json)；曲面页上的文字随页形弯曲，白板、屏幕、纸张与书脊使用独立高清区域。颜色回归直接比较最终纹理与原稿，防止重复 sRGB 转换冲淡字迹。
+
+UV 重打包显式选择全部网格和 UV，避免墙面与地板串色。回归读取实际压缩 GLB，先解码，再检查三角形内部重叠、屏幕坐标及 BVH 拾取，不绕开压缩资产验证。前一错误资产在重叠测试中检出 982 个采样点，修复后为零。
+
+本轮 Node 22 本地验证：183 项测试通过，改动文件 ESLint 通过。真实 GLB 检查包含自包含资源、重复地板 UV、材质通道、屏幕坐标、印刷颜色、零重叠图块与所有 primitive 的 BVH 对照。桌面六项目详情、仓库链接、Esc／焦点恢复、环绕与失败目录回退通过；窄屏仿真保留既有 7 个可见入口，无页面异常。
+
+共享场景回归的核心转场、同一画布、返回／历史、六项目与 8 组桌面尺寸通过，项目机位独立画布像素差为零；完整矩阵后续被开发模式的 PageTransition hydration 浮层挡住，未宣称全矩阵通过。生产 webpack 编译通过，类型阶段被既有 `/api/papers` 可选 `Request` 参数错误阻塞；该文件与本分支 HEAD 的 blob 均为 `c9a1dd76ac61c5e0e26b36433d0c4a625bb3c8ac`。本轮没有修改论文接口，没有合并或部署；真实感仍待人工看图确认。
+
+![实际浏览器画面](../images/projects-room-pbr/desktop.webp)
+
+![实际浏览器环绕近景](../images/projects-room-pbr/closeup.webp)
+
+## 上一轮：2026-11-28 建模与光色修订（#144）
 
 保留工作台布局、九个物件入口与现有项目内容，调整几何和烘焙材质：
 
@@ -156,26 +186,26 @@ PR 交付以 `main@abb8059` 为基线，独立工作树中 180 项完整测试�
 
 ## 可编辑资产与重建
 
-模型、材质、示意屏幕与小幅植物插画由本项目制作，没有复制获奖作品的模型、图片、声音或代码。资产遵循本仓库许可证。保留 [Blender 源文件](../../design/projects-room/study.blend)、[烘焙图集](../../design/projects-room/study-atlas.png)、[细节原图](../../design/projects-room/study-details.png)、[键位与图集坐标](../../design/projects-room/study-details.json) 与 [建模脚本](../../scripts/build-project-room.py)。
+房间布局、项目映射、资料排版、小幅插画与多数小物由本项目制作；研究椅、侧柜、台灯、胡桃木和地板纹理使用上述 CC0 资产。参考案例的模型没有复制进小屋。外部许可见 [NOTICE](../../design/projects-room/polyhaven/NOTICE.md)。保留 [Blender 源文件](../../design/projects-room/study.blend)、[基础色图集](../../design/projects-room/study-atlas.png)、[细节原图](../../design/projects-room/study-details.png)、[内容与坐标](../../design/projects-room/study-details.json) 及 [建模脚本](../../scripts/build-project-room.py)。
 
-当前默认烘焙为 32 samples，可通过 `ROOM_BAKE_SAMPLES` 调整；细节文字不依赖增加采样数量来保持清晰。
-
-工具版本：Blender **4.5.9 LTS**，Node **22.23.3**；Blender 来自官方便携发行包，并核对官方 SHA-256。依赖由本仓库 lockfile 安装。
+工具版本：Blender **4.5.9 LTS**，Node **22.23.3**，可选 Python Playwright 与本机 Chrome。依赖按 lockfile 安装。表面属性转移使用 16 samples，局部 AO 半径 16 cm，不再生成日夜漫反射光照图。`ROOM_PREVIEW_ONLY` 可只生成 Blender 源材质图，文字清晰度不靠提高采样。
 
 ```powershell
-# 在仓库根目录；blender 指向本机 Blender 4.5 LTS 可执行文件。
 node scripts/encode-project-room.mjs --surfaces
 blender -b --python scripts/build-project-room.py
+node scripts/encode-project-room.mjs --model
+# 启动本地开发服务器后：
+python scripts/projects-preview.py --url http://127.0.0.1:3168 --posters --output public/projects-room --browser "C:\Program Files\Google\Chrome\Application\chrome.exe"
 node scripts/encode-project-room.mjs
 ```
 
-脚本生成真实尺度工作间、完整家具背面、九个交互物件及对应 `anchor_*`。统一 UV 后在 Cycles 中分别烘焙日间窗光与夜间台灯的直接光、间接光、表面色及屏幕自发光，离线降噪后导出 GLB 和夜间 JPG，随后用同一个场景渲染日间、夜间、详情及手机日夜构图；最后一条命令编码为 WebP。第一条命令以 SVG/Sharp 重建原创屏幕、键帽字印和书脊，不请求外部素材。每次重建后运行资产测试，保证 React 目录与模型命名没有漂移。
+脚本生成真实尺度的工作间、完整家具背面、九个交互组及 `anchor_*`，统一 UV 后转移表面属性。自制物件的基础色与自发光图为 4096²，法线为 2048²，局部 ORM 为 768²。家具保留原始 UV 与独立 PBR 材质；地板按 1.7 m 重复铺贴，颜色贴图至多 1024²，小家具的数值贴图为 512²，地板法线为 768²。显示器保留实体外壳与 LCD 两个 primitive，房间也按材质导出多个子网格，窗前清理、悬停、拾取和资源释放均遍历子网格。
 
-交互按组保留，日夜各用一张 4096² 图集：左上角保留经 OpenImageDenoise 离线降噪的 3072² 房间光照；右侧和底部保留高分辨率屏幕、键帽字印与书脊。印刷表面乘以烘焙的局部光照，LCD 保留自发光；小键帽合并同一键盘的光照采样，并为顶面、斜裙和侧面保留稳定色阶，避免亚像素 UV 岛形成脏色块；文字区域不经过降噪，以免被抹成色块。所有物件仍使用同一张图集和无光照材质，不增加运行时字体或屏幕绘制。GLB 内嵌日间贴图并声明 `KHR_materials_unlit`，夜间图由同一路由资源单独加载；Three.js 直接显示烘焙结果，避免重复照明。默认视角与预览图使用相同表面与近似相机参数。运行时没有实时阴影或后处理。无光照模型导出时省去不用的法线属性，Blender 源文件保留材质与建模法线。图集边长由 3072 增至 4096，GPU 纹理占用因此增加；下载体积、三角形与 draw call 预算继续由资产测试约束。
+`--model` 使用 Meshopt 无损压缩几何，逐字节核对所有缓冲的往返，保留坐标、法线与 UV 精度。基础色和自发光使用 WebP，法线与 ORM 使用无损 WebP。解码器随客户端代码打包，无解码 CDN。浏览器只下载自包含 `study.glb`，不请求 Poly Haven 或内容来源仓库。
 
-仅压缩源文件由 `preloadRoomAssets` 在标签页内复用；场景挂载后解析模型、解码贴图，并为各组建立局部坐标的静态 BVH。每次投影或点击只变换射线，保持物件微动后的命中与遮挡正确；挂载后的模型、贴图、BVH、ImageBitmap 和监听器随路由卸载释放。2026-11-12 已删除无调用者的 CPU 预解析/60 秒待用缓存；启动阶段不再承诺预先解析模型。历史加载测量见 [全站启动与导航](site-startup.md)。
+`--posters` 从实际网页生成日间、近景、移动构图，最后一条命令编码为 WebP。旧夜间文件只作历史保留；当前页面仍是固定日间。源文件由 `preloadRoomAssets` 在标签页内复用；每次场景挂载独立解析模型、贴图与 BVH，并在卸载时释放模型、ImageBitmap、环境贴图、阴影图与监听器。
 
-资产测试将 **GLB 与夜间贴图之和**限制在 4 MiB 内，全部几何少于 100k 三角形、primitive 少于 80；这些是资源规模检查，不等于网络或帧率验收。
+PBR 资源预算为 **8 MiB**，几何少于 **100k** 三角形，primitive 少于 **80**。原 4 MiB 预算因保留法线、独立家具材质与重复铺贴纹理而提高，本轮 GLB 约 **7.50 MiB**；该预算不等于网络或帧率验收。每次重建后核对真实资产、颜色、UV、拾取、六项目入口、环绕和失败回退。
 
 ## 首版历史验证（PR #37）
 
