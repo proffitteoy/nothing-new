@@ -3,19 +3,21 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import * as THREE from "three"
 import { Reflector } from "three/addons/objects/Reflector.js"
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { buildCabinWorld, clearRearWindow } from "./cabin-world"
 import { directWorldCamera, HOME_POSITION } from "./world-camera"
+import { decodeProjectRoom } from "../scripts/project-room-test-utils"
 
 test("home and projects share one physical room and one set of workstation objects", async () => {
   const bytes = readFileSync(new URL("../public/projects-room/study.glb", import.meta.url))
-  const length = bytes.readUInt32LE(12)
-  const asset = JSON.parse(bytes.subarray(20, 20 + length).toString("utf8")) as {
+  const decoded = await decodeProjectRoom(bytes)
+  const asset = decoded.asset as {
     nodes: { name: string; mesh?: number; translation?: number[]; rotation?: number[] }[]
     meshes: { primitives: { attributes: { POSITION: number }; indices: number }[] }[]
     accessors: { bufferView: number; byteOffset?: number; count: number; componentType: number }[]
     bufferViews: { byteOffset?: number; byteStride?: number }[]
   }
-  const binary = bytes.subarray(28 + length)
+  const binary = decoded.binary
   const attribute = (id: number, size: number) => {
     const accessor = asset.accessors[id],
       view = asset.bufferViews[accessor.bufferView]
@@ -40,13 +42,17 @@ test("home and projects share one physical room and one set of workstation objec
   const model = new THREE.Group()
   for (const node of asset.nodes) {
     if (node.mesh === undefined) continue
-    const primitive = asset.meshes[node.mesh].primitives[0]
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute(
-      "position",
-      new THREE.BufferAttribute(attribute(primitive.attributes.POSITION, 3), 3),
-    )
-    geometry.setIndex(Array.from(attribute(primitive.indices, 1)))
+    const geometry = mergeGeometries(
+      asset.meshes[node.mesh].primitives.map((primitive) => {
+        const part = new THREE.BufferGeometry()
+        part.setAttribute(
+          "position",
+          new THREE.BufferAttribute(attribute(primitive.attributes.POSITION, 3), 3),
+        )
+        part.setIndex(Array.from(attribute(primitive.indices, 1)))
+        return part
+      }),
+    )!
     const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
     mesh.name = node.name
     if (node.translation) mesh.position.fromArray(node.translation)

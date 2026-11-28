@@ -5,14 +5,23 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import sharp from "sharp"
 import { projects, roomTargets } from "./projects"
+import { decodeProjectRoom } from "../../scripts/project-room-test-utils"
 
 const bytes = readFileSync(new URL("../../public/projects-room/study.glb", import.meta.url))
-const jsonLength = bytes.readUInt32LE(12)
-const gltf = JSON.parse(bytes.subarray(20, 20 + jsonLength).toString("utf8")) as {
+const { asset, binary } = await decodeProjectRoom(bytes)
+const gltf = asset as {
   nodes: { name?: string; mesh?: number; translation?: number[] }[]
-  meshes: { primitives: { indices?: number; attributes: { POSITION: number } }[] }[]
+  meshes: {
+    primitives: { indices?: number; attributes: { POSITION: number; NORMAL?: number } }[]
+  }[]
   accessors: { count: number }[]
-  materials: { extensions?: { KHR_materials_unlit?: object } }[]
+  materials: {
+    extensions?: { KHR_materials_unlit?: object }
+    normalTexture?: object
+    occlusionTexture?: object
+    emissiveTexture?: object
+    pbrMetallicRoughness?: { baseColorTexture?: object; metallicRoughnessTexture?: object }
+  }[]
   buffers: { uri?: string }[]
   images: { uri?: string; bufferView?: number }[]
 }
@@ -21,13 +30,17 @@ test("the shipped GLB is self-contained and within the agreed scene budget", () 
   assert.equal(bytes.toString("ascii", 0, 4), "glTF")
   assert.equal(bytes.readUInt32LE(4), 2)
   assert.equal(bytes.readUInt32LE(8), bytes.length)
+  assert.ok(bytes.length < 8 * 1024 * 1024, "the complete PBR model must remain below 8 MiB")
   assert.ok(
-    bytes.length < 4 * 1024 * 1024,
-    "the self-contained model must remain below 4 MiB",
-  )
-  assert.ok(
-    gltf.materials.every((mat) => mat.extensions?.KHR_materials_unlit),
-    "physically baked lighting must not be lit a second time at runtime",
+    gltf.materials.filter((mat) => !mat.extensions?.KHR_materials_unlit).length >= 3 &&
+      gltf.materials.some(
+        (mat) =>
+          mat.pbrMetallicRoughness?.metallicRoughnessTexture &&
+          mat.normalTexture &&
+          mat.occlusionTexture &&
+          mat.emissiveTexture,
+      ),
+    "retain material response and independent screen emission instead of flattening the room into unlit colour",
   )
   assert.ok(
     gltf.buffers.every((buffer) => !buffer.uri),
@@ -38,6 +51,10 @@ test("the shipped GLB is self-contained and within the agreed scene budget", () 
     "textures are embedded",
   )
   const primitives = gltf.meshes.flatMap((mesh) => mesh.primitives)
+  assert.ok(
+    primitives.every((primitive) => primitive.attributes.NORMAL !== undefined),
+    "PBR lighting needs the authored surface normals",
+  )
   const triangles = primitives.reduce(
     (total, primitive) =>
       total + gltf.accessors[primitive.indices ?? primitive.attributes.POSITION].count / 3,
@@ -57,6 +74,62 @@ test("every accessible entry has both real geometry and a projection anchor in t
     assert.ok(named.get(wall)?.mesh !== undefined)
 })
 
+test("surface charts do not overlap and contaminate other room materials", () => {
+  const resolution = 512
+  const owners = new Int32Array(resolution * resolution).fill(-1)
+  let triangle = 0
+  let covered = 0
+  let overlaps = 0
+  for (const mesh of asset.meshes) {
+    for (const primitive of mesh.primitives) {
+      const accessor = asset.accessors[primitive.attributes.TEXCOORD_0]
+      const view = asset.bufferViews[accessor.bufferView]
+      const indices = asset.accessors[primitive.indices]
+      const indexView = asset.bufferViews[indices.bufferView]
+      const indexBytes = indices.componentType === 5123 ? 2 : 4
+      const uvAt = (index: number) => {
+        const offset = (indexView.byteOffset ?? 0) + (indices.byteOffset ?? 0) + index * indexBytes
+        const vertex = indexBytes === 2 ? binary.readUInt16LE(offset) : binary.readUInt32LE(offset)
+        const uvOffset =
+          (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0) + vertex * (view.byteStride ?? 8)
+        return [binary.readFloatLE(uvOffset), binary.readFloatLE(uvOffset + 4)]
+      }
+      for (let i = 0; i < indices.count; i += 3) {
+        triangle++
+        const uv = [uvAt(i), uvAt(i + 1), uvAt(i + 2)]
+        // Screens, print and pooled key colours intentionally use the other bands.
+        if (uv.some(([u, v]) => u < 0 || u > 0.75 || v < 0.25 || v > 1)) continue
+        const [a, b, c] = uv.map(([u, v]) => [
+          (u / 0.75) * resolution,
+          ((v - 0.25) / 0.75) * resolution,
+        ])
+        const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        if (Math.abs(area) < 0.01) continue
+        const left = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0])))
+        const right = Math.min(resolution - 1, Math.ceil(Math.max(a[0], b[0], c[0])))
+        const top = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1])))
+        const bottom = Math.min(resolution - 1, Math.ceil(Math.max(a[1], b[1], c[1])))
+        for (let y = top; y <= bottom; y++) {
+          for (let x = left; x <= right; x++) {
+            const px = x + 0.5 - a[0],
+              py = y + 0.5 - a[1]
+            const u = (px * (c[1] - a[1]) - py * (c[0] - a[0])) / area
+            const v = ((b[0] - a[0]) * py - (b[1] - a[1]) * px) / area
+            // Ignore shared edges; only intersecting triangle interiors are defects.
+            if (u <= 0.025 || v <= 0.025 || u + v >= 0.975) continue
+            const pixel = y * resolution + x
+            if (owners[pixel] !== -1) overlaps++
+            else covered++
+            owners[pixel] = triangle
+          }
+        }
+      }
+    }
+  }
+  assert.ok(covered > 10000, "exercise actual baked surfaces, rather than only print patches")
+  assert.equal(overlaps, 0, `overlapping lightmap interiors: ${overlaps} sampled texels`)
+})
+
 test("project migration preserves destinations, research status, and upstream attribution", () => {
   assert.equal(new Set(projects.map((project) => project.id)).size, 6)
   assert.deepEqual(
@@ -71,9 +144,11 @@ test("project migration preserves destinations, research status, and upstream at
 })
 
 test("screen artwork survives export at its dedicated atlas resolution", async () => {
-  const asset = JSON.parse(bytes.subarray(20, 20 + jsonLength).toString("utf8"))
-  const binary = bytes.subarray(28 + jsonLength)
-  const image = asset.bufferViews[asset.images[0].bufferView]
+  const texture = asset.materials.find(
+    (mat: { name: string }) => mat.name === "Interior PBR surfaces",
+  ).emissiveTexture.index
+  const imageIndex = asset.textures[texture].extensions.EXT_texture_webp.source
+  const image = asset.bufferViews[asset.images[imageIndex].bufferView]
   const metadata = await sharp(
     binary.subarray(image.byteOffset, image.byteOffset + image.byteLength),
   ).metadata()
@@ -86,13 +161,17 @@ test("screen artwork survives export at its dedicated atlas resolution", async (
   }
   for (const [name, [x, y, w, h]] of Object.entries(regions)) {
     const node = asset.nodes.find((node: { name: string }) => node.name === name)
-    const uvAccessor = asset.accessors[asset.meshes[node.mesh].primitives[0].attributes.TEXCOORD_0]
-    const view = asset.bufferViews[uvAccessor.bufferView]
-    const uv = Array.from({ length: uvAccessor.count }, (_, i) => {
-      const offset =
-        (view.byteOffset ?? 0) + (uvAccessor.byteOffset ?? 0) + i * (view.byteStride ?? 8)
-      return [binary.readFloatLE(offset), binary.readFloatLE(offset + 4)]
-    })
+    const uv: number[][] = asset.meshes[node.mesh].primitives.flatMap(
+      (primitive: { attributes: { TEXCOORD_0: number } }) => {
+        const uvAccessor = asset.accessors[primitive.attributes.TEXCOORD_0]
+        const view = asset.bufferViews[uvAccessor.bufferView]
+        return Array.from({ length: uvAccessor.count }, (_, i) => {
+          const offset =
+            (view.byteOffset ?? 0) + (uvAccessor.byteOffset ?? 0) + i * (view.byteStride ?? 8)
+          return [binary.readFloatLE(offset), binary.readFloatLE(offset + 4)]
+        })
+      },
+    )
     const housingUVs = uv.filter(([u, v]) => u < 0.75 && v < 0.75)
     assert.ok(
       new Set(housingUVs.map(([u, v]) => `${u},${v}`)).size > 100,
@@ -109,6 +188,62 @@ test("screen artwork survives export at its dedicated atlas resolution", async (
         `${name} keeps its screen corners outside the room light bake`,
       )
   }
+})
+
+test("research writing and display pixels retain their source colours through float transfer and compression", async () => {
+  const original = readFileSync(
+    new URL("../../design/projects-room/study-details.png", import.meta.url),
+  )
+  const material = asset.materials.find(
+    (mat: { name: string }) => mat.name === "Interior PBR surfaces",
+  )
+  for (const [texture, region] of [
+    [
+      material.pbrMetallicRoughness.baseColorTexture.index,
+      { left: 3072, top: 2608, width: 1024, height: 576 },
+    ],
+    [material.emissiveTexture.index, { left: 3072, top: 592, width: 1024, height: 640 }],
+  ] as const) {
+    const imageIndex = asset.textures[texture].extensions.EXT_texture_webp.source
+    const view = asset.bufferViews[asset.images[imageIndex].bufferView]
+    const encoded = binary.subarray(view.byteOffset, view.byteOffset + view.byteLength)
+    const sourcePixels = await sharp(original).extract(region).removeAlpha().raw().toBuffer()
+    const actual = await sharp(encoded).extract(region).removeAlpha().raw().toBuffer()
+    const difference =
+      actual.reduce((sum, value, index) => sum + Math.abs(value - sourcePixels[index]), 0) /
+      actual.length
+    assert.ok(
+      difference < 5,
+      `print/emission must not receive a second sRGB transform: mean channel error ${difference}`,
+    )
+  }
+})
+
+test("the photographed floor retains repeating source UVs instead of a stretched atlas patch", async () => {
+  const materialIndex = asset.materials.findIndex(
+    (mat: { name: string }) => mat.name === "Pale oak floor",
+  )
+  assert.ok(materialIndex >= 0)
+  const material = asset.materials[materialIndex]
+  assert.equal(material.pbrMetallicRoughness.baseColorTexture.texCoord, 1)
+  assert.equal(material.normalTexture.texCoord, 1)
+  const primitive = asset.meshes
+    .flatMap(
+      (mesh: { primitives: { material: number; attributes: { TEXCOORD_1?: number } }[] }) =>
+        mesh.primitives,
+    )
+    .find((part: { material: number }) => part.material === materialIndex)
+  const accessor = asset.accessors[primitive.attributes.TEXCOORD_1]
+  const view = asset.bufferViews[accessor.bufferView]
+  const u = Array.from({ length: accessor.count }, (_, i) =>
+    binary.readFloatLE(
+      (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0) + i * (view.byteStride ?? 8),
+    ),
+  )
+  assert.ok(
+    Math.max(...u) - Math.min(...u) > 2.5,
+    "the 1.7 m photographic tile repeats over the 4.5 m floor",
+  )
 })
 
 test("the authored keyboard uses an ANSI layout with a populated reference library", () => {
@@ -131,8 +266,6 @@ test("the authored keyboard uses an ANSI layout with a populated reference libra
 })
 
 test("BVH selection agrees with independent triangle raycasts on the shipped room", () => {
-  const asset = JSON.parse(bytes.subarray(20, 20 + jsonLength).toString("utf8"))
-  const binary = bytes.subarray(28 + jsonLength)
   function attribute(index: number, size: number) {
     const accessor = asset.accessors[index]
     const view = asset.bufferViews[accessor.bufferView]
@@ -156,8 +289,10 @@ test("BVH selection agrees with independent triangle raycasts on the shipped roo
     return data
   }
   let hits = 0
-  for (const mesh of asset.meshes) {
-    const primitive = mesh.primitives[0]
+  for (const primitive of asset.meshes.flatMap(
+    (mesh: { primitives: { indices?: number; attributes: { POSITION: number } }[] }) =>
+      mesh.primitives,
+  )) {
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute(
       "position",

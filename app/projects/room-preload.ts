@@ -3,7 +3,9 @@
 let pending: Promise<ArrayBuffer> | null = null
 export function preloadRoomAssets(): Promise<ArrayBuffer> {
   if (!pending) {
-    const signal = AbortSignal.timeout(20000)
+    // The PBR model can need more than 20 seconds on a cold, slow connection.
+    // Keep the readable poster/directory available while the download completes.
+    const signal = AbortSignal.timeout(60000)
     pending = fetch("/projects-room/study.glb", { signal })
       .then((response) => {
         if (!response.ok) throw new Error("Room asset unavailable")

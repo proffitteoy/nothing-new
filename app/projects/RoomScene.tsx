@@ -4,6 +4,8 @@ import { memo, useEffect, useLayoutEffect, useRef } from "react"
 import * as THREE from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
 import { Reflector } from "three/addons/objects/Reflector.js"
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
 import { MeshBVH } from "three-mesh-bvh"
 import { preloadRoomAssets } from "./room-preload"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
@@ -55,7 +57,9 @@ function disposeModel(root: THREE.Object3D, extraTextures: Iterable<THREE.Textur
 }
 async function prepareRoom(unified: boolean): Promise<PreparedRoom> {
   const data = await preloadRoomAssets()
-  const { scene: model } = await new GLTFLoader().parseAsync(data, "/projects-room/")
+  const { scene: model } = await new GLTFLoader()
+    .setMeshoptDecoder(MeshoptDecoder)
+    .parseAsync(data, "/projects-room/")
   try {
     if (unified) clearRearWindow(model)
     const meshes: THREE.Mesh[] = []
@@ -114,7 +118,34 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     renderer.setClearColor(0x000000, 0)
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.VSMShadowMap
     const scene = new THREE.Scene()
+    const environmentScene = new RoomEnvironment()
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    const environment = pmrem.fromScene(environmentScene, 0.04)
+    environmentScene.dispose()
+    pmrem.dispose()
+    scene.environment = environment.texture
+    scene.environmentIntensity = 0.7
+    const daylight = new THREE.DirectionalLight(0xfff8ee, 2.4)
+    daylight.position.set(-1.6, 4, -0.7)
+    daylight.target.position.set(0, 0.5, -0.2)
+    daylight.castShadow = true
+    daylight.shadow.mapSize.set(2048, 2048)
+    Object.assign(daylight.shadow.camera, {
+      left: -3.6,
+      right: 3.6,
+      top: 3.6,
+      bottom: -3.6,
+      near: 0.2,
+      far: 10,
+    })
+    daylight.shadow.normalBias = 0.012
+    daylight.shadow.bias = -0.00015
+    daylight.shadow.radius = 4
+    daylight.shadow.blurSamples = 8
+    scene.add(daylight, daylight.target)
     const camera = new THREE.PerspectiveCamera(47, 1, 0.05, unified ? 700 : 35)
     const controls = new OrbitControls(camera, canvas)
     controls.enablePan = false
@@ -125,7 +156,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     controls.rotateSpeed = 0.65
     controls.zoomSpeed = 0.65
     controls.target.set(0, 1.1, 0)
-    // Window lighting is baked in Cycles: shadow detail without per-frame lights.
+    // Surface maps preserve material differences; daylight and IBL provide live shading.
     const nodeGeometry = new THREE.SphereGeometry(0.004, 8, 6)
     const nodeMaterial = new THREE.MeshBasicMaterial({ color: 0xafd9e9, toneMapped: false })
     const signalNodes = new THREE.InstancedMesh(nodeGeometry, nodeMaterial, 7)
@@ -183,7 +214,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     const buttons = new Map<RoomTarget, HTMLElement>()
     const walls: {
       object: THREE.Mesh
-      material: THREE.MeshBasicMaterial
+      material: THREE.MeshStandardMaterial
       axis: "x" | "z"
       sign: number
     }[] = []
@@ -227,7 +258,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         if (mesh.name === "home-compositor") return false
         for (let node: THREE.Object3D | null = mesh; node; node = node.parent)
           if (!node.visible) return false
-        return !(mesh.material instanceof THREE.MeshBasicMaterial) || mesh.material.opacity > 0.5
+        return !Array.isArray(mesh.material) && mesh.material.opacity > 0.5
       })
     }
 
@@ -415,10 +446,14 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           active && ["rumor", "gudhi", "animeko"].includes(id) && !isReduced() ? 0.008 : 0
         object.position.y = base.y + (id === "rumor" ? lift : 0)
         object.position.z = base.z + (["gudhi", "animeko"].includes(id) ? lift * 2 : 0)
-        const mesh = object as THREE.Mesh
-        if (mesh.material instanceof THREE.MeshBasicMaterial) {
-          mesh.material.color.set(active ? 0xc7dcff : 0xffffff)
-        }
+        object.traverse((child) => {
+          if (
+            child instanceof THREE.Mesh &&
+            (child.material instanceof THREE.MeshStandardMaterial ||
+              child.material instanceof THREE.MeshBasicMaterial)
+          )
+            child.material.color.set(active ? 0xc7dcff : 0xffffff)
+        })
       }
       signalNodes.visible = highlighted === "rumor" && !latest.current.paused
       if (signalNodes.visible) {
@@ -638,20 +673,26 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         model.traverse((object) => {
           if (object instanceof THREE.Mesh) {
             meshes.push(object)
-            // Independent feedback/opacity; a single physically lit texture for the room.
+            // Independent feedback/opacity, while retaining all authored PBR channels.
             sourceMaterials.add(object.material as THREE.Material)
-            object.material = (object.material as THREE.MeshBasicMaterial).clone()
-            const mat = object.material as THREE.MeshBasicMaterial
+            object.material = (object.material as THREE.Material).clone()
+            const mat = object.material as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial
             mat.side = THREE.DoubleSide
-            mat.toneMapped = false
-            if (mat.map) bakedTextures.add(mat.map)
+            mat.toneMapped = mat instanceof THREE.MeshStandardMaterial
+            for (const texture of Object.values(mat)) {
+              if (!(texture instanceof THREE.Texture)) continue
+              texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+              bakedTextures.add(texture)
+            }
+            object.castShadow = mat instanceof THREE.MeshStandardMaterial
+            object.receiveShadow = true
             object.geometry.computeBoundingBox()
             occluders.set(object, object.geometry.boundingBox!.clone())
 
             if (object.name.startsWith("wall_")) {
               walls.push({
                 object,
-                material: mat,
+                material: mat as THREE.MeshStandardMaterial,
                 axis: object.name === "wall_back" ? "z" : "x",
                 sign: object.name === "wall_right" ? 1 : -1,
               })
@@ -717,6 +758,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       occluders.clear()
       nodeGeometry.dispose()
       nodeMaterial.dispose()
+      daylight.shadow.dispose()
+      environment.dispose()
       renderer.dispose()
       // Strict Mode reuses the connected canvas immediately after effect cleanup.
       // Losing that context asynchronously would also kill the replacement renderer.

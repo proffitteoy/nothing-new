@@ -17,8 +17,36 @@ parser.add_argument('--case', help='Run a single WIDTHxHEIGHT case')
 parser.add_argument('--browser', help='Existing Chromium executable; otherwise Playwright Chromium')
 parser.add_argument('--connection-only', action='store_true', help='Check the persistent world, reversible camera, and home/project interactions')
 parser.add_argument('--navigation-only', action='store_true', help='Check home text/preview links, keyboard access, and pending page navigation')
+parser.add_argument('--posters', action='store_true', help='Capture day/detail/mobile posters from the actual WebGL renderer')
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
+if args.posters:
+    with sync_playwright() as p:
+        options = {'headless': True}
+        if args.browser: options['executable_path'] = args.browser
+        browser = p.chromium.launch(**options)
+        for name, width, height in [('day',1440,1000),('detail',1440,1000),('mobile',750,1100)]:
+            page = browser.new_page(viewport={'width':width,'height':height}, device_scale_factor=1)
+            page_errors = []
+            page.on('pageerror', lambda error: page_errors.append(str(error)))
+            page.goto(args.url+'/projects', wait_until='domcontentloaded', timeout=60000)
+            expect(page.locator('[data-room-status]')).to_have_attribute('data-room-status','ready',timeout=60000)
+            page.wait_for_function("document.documentElement.classList.contains('splash-seen')",timeout=45000)
+            if name == 'detail':
+                page.get_by_role('button',name='自由查看',exact=True).click()
+                page.mouse.move(width/2,height/2)
+                page.mouse.wheel(0,-650)
+            page.mouse.move(0,0)
+            page.wait_for_timeout(1200)
+            # Element screenshots include overlapping DOM. Hide those controls so
+            # a fallback image cannot contain a second header or hotspot layer.
+            page.add_style_tag(content='body * { visibility: hidden !important; } body canvas[data-world-canvas] { visibility: visible !important; }')
+            page.locator('[data-world-canvas]').screenshot(path=str(args.output/(name+'.png')), omit_background=True)
+            assert not page_errors, page_errors
+            print('POSTER',name,flush=True)
+            page.close()
+        browser.close()
+    raise SystemExit(0)
 ids = ['rumor', 'topp', 'iris', 'competitions', 'gudhi', 'animeko']
 names = ['early-rumor-propagation-tda', 'topp', 'Iris-Terminal',
          'ai-data-competitions-ui', 'GUDHI/gudhi-devel', 'open-ani/animeko']
