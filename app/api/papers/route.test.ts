@@ -14,6 +14,7 @@ const serverSource = ts.transpileModule(
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
 ).outputText
 const payload = (markdown = "revision A") => [{ path: "reports/2026-11-12.md", markdown }]
+const readRequest = new Request("https://nothing-new.cn/api/papers")
 const report = (introduction: string): PaperReport[] => [
   { date: "2026-11-12", introduction, conclusion: "", papers: [] },
 ]
@@ -138,8 +139,8 @@ test("concurrent GETs share compilation but each reads the latest site content a
     finish = resolve
   })
   const api = route(() => pending)
-  const first = api.GET()
-  const second = api.GET()
+  const first = api.GET(readRequest)
+  const second = api.GET(readRequest)
   await new Promise(setImmediate)
   assert.deepEqual(api.counts(), { compiles: 1, reads: 2, writes: 0 })
   finish(report("revision A"))
@@ -152,15 +153,15 @@ test("concurrent GETs share compilation but each reads the latest site content a
 
 test("a same-period Markdown correction is visible immediately and only one version is retained", async () => {
   const api = route()
-  await api.GET()
-  await api.GET()
+  await api.GET(readRequest)
+  await api.GET(readRequest)
   assert.equal(api.counts().compiles, 1)
   api.setSource(payload("revision B"))
-  assert.equal((await (await api.GET()).json()).reports[0].introduction, "revision B")
-  await api.GET()
+  assert.equal((await (await api.GET(readRequest)).json()).reports[0].introduction, "revision B")
+  await api.GET(readRequest)
   assert.equal(api.counts().compiles, 2)
   api.setSource(payload())
-  await api.GET()
+  await api.GET(readRequest)
   assert.deepEqual(api.counts(), { compiles: 3, reads: 5, writes: 0 })
 })
 
@@ -170,10 +171,10 @@ test("a failed compilation is evicted and an unchanged source can retry", async 
     if (++attempts === 1) throw new Error("temporary compile failure")
     return report("recovered")
   })
-  const failed = await api.GET()
+  const failed = await api.GET(readRequest)
   assert.equal(failed.status, 502)
   assert.equal(failed.headers.get("Cache-Control"), "no-store")
-  assert.equal((await (await api.GET()).json()).reports[0].introduction, "recovered")
+  assert.equal((await (await api.GET(readRequest)).json()).reports[0].introduction, "recovered")
   assert.equal(api.counts().compiles, 2)
 })
 
@@ -185,20 +186,23 @@ test("an older failed compilation cannot evict the current successful version", 
   const api = route(async (value) =>
     (value as ReturnType<typeof payload>)[0].markdown === "revision A" ? old : report("revision B"),
   )
-  const first = api.GET()
+  const first = api.GET(readRequest)
   await new Promise(setImmediate)
   api.setSource(payload("revision B"))
-  assert.equal((await api.GET()).status, 200)
+  assert.equal((await api.GET(readRequest)).status, 200)
   reject(new Error("old version failed"))
   assert.equal((await first).status, 502)
-  assert.equal((await (await api.GET()).json()).reports[0].introduction, "revision B")
+  assert.equal((await (await api.GET(readRequest)).json()).reports[0].introduction, "revision B")
   assert.equal(api.counts().compiles, 2)
 })
 
 test("POST validation compilation is reused by GET only after reading matching stored source", async () => {
   const api = route()
   assert.equal((await api.POST(post(payload("published revision")))).status, 200)
-  assert.equal((await (await api.GET()).json()).reports[0].introduction, "published revision")
+  assert.equal(
+    (await (await api.GET(readRequest)).json()).reports[0].introduction,
+    "published revision",
+  )
   assert.deepEqual(api.counts(), { compiles: 2, reads: 2, writes: 1 })
   assert.deepEqual(api.revalidated, ["paper-reports", "/papers"])
 })
@@ -207,7 +211,7 @@ test("a failed POST write cannot make GET serve an unpublished compiled revision
   const api = route()
   api.failWrite()
   assert.equal((await api.POST(post(payload("unpublished")))).status, 502)
-  assert.equal((await (await api.GET()).json()).reports[0].introduction, "revision A")
+  assert.equal((await (await api.GET(readRequest)).json()).reports[0].introduction, "revision A")
   assert.deepEqual(api.counts(), { compiles: 2, reads: 1, writes: 1 })
   assert.deepEqual(api.revalidated, [], "failed publication must not invalidate the readable pages")
 })
