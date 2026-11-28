@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "world": "river-1d3572e00e25.glb",
+  "textures": {
+    "rockColor": "rockColor-3a1933bf6c69.webp",
+    "soilColor": "soilColor-1e6ce29d7d41.webp",
+    "rockHeight": "rockHeight-6f7259661f48.webp",
+    "soilHeight": "soilHeight-9ae5d39feb22.webp"
+  },
+  "files": [
+    {
+      "file": "river-1d3572e00e25.glb",
+      "bytes": 12999688,
+      "sha256": "1d3572e00e25ce41b52d1793d3ad6a5365aa042bee27353b19ad0ff4d9101717"
+    },
+    {
+      "file": "rockColor-3a1933bf6c69.webp",
+      "bytes": 299832,
+      "sha256": "3a1933bf6c69b6a43ae307a38a4b639fd68cdfd4f5a9b1be81820eca9ecd6338"
+    },
+    {
+      "file": "soilColor-1e6ce29d7d41.webp",
+      "bytes": 459918,
+      "sha256": "1e6ce29d7d41008ac4bd6da261eb0e35803478fe9b18ce097f04f1c25726d233"
+    },
+    {
+      "file": "rockHeight-6f7259661f48.webp",
+      "bytes": 34706,
+      "sha256": "6f7259661f487cce999089c17c51a207da928591d9343bddc095169f7a763083"
+    },
+    {
+      "file": "soilHeight-9ae5d39feb22.webp",
+      "bytes": 174192,
+      "sha256": "9ae5d39feb22d6ba5d119c5d0a44f3391a2caf09f3bb1016b182bfeed433698b"
+    }
+  ],
+  "sourceSha256": "09ff0c892dae169127e5f4f14c461395e14199133f527ab74a5d2b90bf0efad4",
+  "upstream": "Noniv/abyssal-garden@a596354eff400d458bc2aeb9bdf5e0a9734b2bcf",
+  "license": "CC0-1.0 (models/textures); MIT (adapted procedural code)"
+}

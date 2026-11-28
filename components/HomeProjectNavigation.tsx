@@ -56,7 +56,6 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
   const progress = useRef(pathname === "/projects" ? -1 : 0)
   const modeRef = useRef<Mode>("narrative")
   const [mode, updateMode] = useState<Mode>("narrative")
-  const [atWindow, setAtWindow] = useState(true)
   const [roomProps, setRoomProps] = useState<RoomSceneProps | null>(null)
   const [sceneStatus, setSceneStatus] = useState<"loading" | "ready" | "error">("loading")
   const statusRef = useRef(sceneStatus)
@@ -250,7 +249,6 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       root.style.setProperty("--home-navigation-opacity", String(1 - outside))
       const controls = root.querySelector<HTMLElement>("[data-home-ui]")
       if (controls) controls.inert = outside === 1
-      setAtWindow(Math.abs(p) < 0.002)
       root.dispatchEvent(new Event("home-project-frame"))
       if (p === target && location.pathname === currentPath.current && automatic.current === null)
         history.replaceState(
@@ -421,7 +419,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       {active ? (
         <div
           data-home-project-track
-          style={{ height: "500dvh", position: "relative", flexShrink: 0 }}
+          style={{ height: "1500dvh", position: "relative", flexShrink: 0 }}
         >
           <div
             style={{
@@ -462,53 +460,6 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
               </div>
             )}
           </div>
-          {!atWindow && (
-            <div
-              data-home-project-controls
-              style={{
-                position: "fixed",
-                left: 24,
-                bottom: 24,
-                zIndex: 30,
-                display: "flex",
-                gap: 16,
-              }}
-            >
-              <button
-                type="button"
-                data-return-window
-                hidden={mode === "free"}
-                onClick={() => returnWindow()}
-              >
-                返回窗前
-              </button>
-              <details>
-                <summary>快速导航</summary>
-                <nav
-                  style={{
-                    display: "grid",
-                    gap: 8,
-                    padding: 12,
-                    background: "var(--site-surface)",
-                  }}
-                  aria-label="场景快速导航"
-                >
-                  {[
-                    ["项目", "/projects"],
-                    ["笔记", "/blog"],
-                    ["番剧", "/anime"],
-                    ["杂谈", "/chatter"],
-                    ["友链", "/friends"],
-                    ["关于", "/about"],
-                  ].map(([name, href]) => (
-                    <Link key={href} href={href}>
-                      {name}
-                    </Link>
-                  ))}
-                </nav>
-              </details>
-            </div>
-          )}
         </div>
       ) : (
         children

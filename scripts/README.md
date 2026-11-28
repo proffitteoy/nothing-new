@@ -8,7 +8,7 @@
 - `celestial-preview.py`：已退役的 #49 入口，旧选项明确报停，不再生成或清理 Next 路由；历史来源与当前替代检查见[日月记录](../docs/project/home-mode-panels.md)。
 - `profile-preview.py`：#47 首页个人信息退场与联系操作测试，详见[个人区调整](../docs/project/profile-renewal.md)。
 - `home-music-preview.py`：#48 音乐控制与舞台歌词测试，详见[音乐](../docs/project/home-music-renewal.md)。
-- `projects-preview.py`：#52 研究小屋与六项目交互测试；`--connection-only` 检查窗前／房间／湖景状态、窗框材质中的控件墨迹及其投影点击区域、自由查看返程、输入归属、音乐、历史／刷新／resize、八种桌面尺寸及退化，不运行依赖旧工具栏的历史矩阵，不生成画面或修改资产。详见[项目页](../docs/project/projects-room.md)。
+- `projects-preview.py`：#52 研究小屋与六项目交互测试；`--connection-only` 检查窗前／房间／河谷状态、随深度渐显与返回、无移动提示、窗框材质中的控件墨迹及其投影点击区域、自由查看返程、输入归属、音乐、历史／刷新／resize、八种桌面尺寸及退化。不运行依赖旧工具栏的历史矩阵；报告和截图只写入指定证据目录，不修改生产资产。详见[项目页](../docs/project/projects-room.md)。
 - `about-preview.py`：关于页三章节、索引与滚动定位的响应式检查，详见[关于页结构](../docs/project/about-restructure.md)。
 - `chatter-preview.py`：#55 杂谈图版、搜索和跳转测试；`npm run test:chatter`，详见[杂谈](../docs/project/chatter-magazine.md)。
 
@@ -26,6 +26,16 @@
 - `../上传.bat`：旧的一键提交/推送入口，会执行 `git add .`、`git commit`、`git push origin main`，使用前先检查变更。
 
 ## npm 入口
+
+正式首页已接入连续河谷：首屏保留原窗景，穿窗深入后逐渐展开三维树林与基岩河道，无移动提示浮层。主站加载已入库的 `public/home-river/` 压缩资产，正常 `dev` / `build` 不运行作者工具或下载高模。
+
+`npm run build:river-assets` 将 `.sync/tmp-home-river-export/river.raw.glb` 压缩为正式 GLB 与 WebP，写入 `public/home-river/` 及哈希／许可清单。原稿来自运行独立预览后的 `python scripts/home-lake-webgpu-check.py --export-assets --output .sync/tmp-home-river-export`；需要可选 Playwright / Chrome，作者预览本身先用以下 prepare 命令准备。提交前只保留清单引用的生成文件，原始 GLB 与高模不入库。
+
+`npm run prepare:lake-webgpu` 下载并处理 CC0 Poly Haven 树木、扫描岩石及 PBR 地表材质，只写入忽略的 `.sync/tmp-home-river-assets/` 和 `.sync/tmp-home-lake-webgpu/nature/`；首次需要联网，使用 `sharp` 与开发依赖 `meshoptimizer`。完整源树只用于初始化烘焙，随后释放，本地试作仍有较大的首次载荷。许可及哈希保存在缓存清单。
+
+`npm run preview:lake-webgpu` 构建独立的窗前—基岩河谷—高山上游 WebGPU 试作，在 `http://127.0.0.1:3187` 预览；`-- --port 3188` 更换端口，`-- --build-only` 只构建，`-- --help` 查看说明。Three/TSL 场景适配 Abyssal Garden 的 surface nets、密度采样与布局方法，保留 MIT 许可；没有移植其音频或整个原生 WebGPU 渲染器。不改变正式首页、内容或线上状态。`?backend=webgl` 使用同景 WebGL 2 对照，默认回退也会明确标注。运行与验证边界见[河谷试作](../docs/project/home-scene.md#独立-webgpu-河谷试作2026-11-28)。
+
+预览服务运行后，使用安装了 Playwright 和 Pillow 的 Python 执行 `python scripts/home-lake-webgpu-check.py`（或在相同 Python 环境下执行 `npm run test:lake-webgpu`）。`--url`、`--browser`、`--output` 可指定服务、Chrome 和证据路径。检查真实 WebGPU 后端、一公里路线与远景差异、60 秒往返、同景 WebGL 对照、减少动态、resize、合成可见性暂停、素材失败、无图形后端及设备丢失；截图、连续 WebM 和 JSON 默认仅写入 `.sync/tmp-home-lake-webgpu-evidence/`。需要本机 Chrome 及 Playwright 的视频依赖；不自动安装依赖、不修改生产素材，不代表 Safari、真机或系统最小化验收。
 
 ```bash
 npm run sync:obsidian

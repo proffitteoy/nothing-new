@@ -16,7 +16,7 @@ test("window, room and landscape checkpoints round-trip through the native track
   for (const height of [480, 600, 768, 800, 900, 928, 1080]) {
     assert.equal(homeProjectProgress(0, height), -1)
     assert.equal(homeProjectProgress(2 * height, height), 0)
-    assert.equal(homeProjectProgress(4 * height, height), 1)
+    assert.equal(homeProjectProgress(14 * height, height), 1)
     for (const progress of [-1, -0.9, -0.35, 0, 0.35, 0.9, 1])
       assert.ok(
         Math.abs(homeProjectProgress(homeProjectScroll(progress, height), height) - progress) <

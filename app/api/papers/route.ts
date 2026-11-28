@@ -13,7 +13,7 @@ export const runtime = "nodejs"
 export const maxDuration = 60
 const MAX_BYTES = 2_000_000
 
-export async function GET(request?: Request) {
+export async function GET(request: Request) {
   try {
     const scope =
       request && new URL(request.url).searchParams.get("latest") === "1" ? "latest" : "all"
