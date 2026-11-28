@@ -119,7 +119,9 @@ UV 重打包显式选择全部网格和 UV，避免墙面与地板串色。回�
 
 本轮 Node 22 本地验证：183 项测试通过，改动文件 ESLint 通过。真实 GLB 检查包含自包含资源、重复地板 UV、材质通道、屏幕坐标、印刷颜色、零重叠图块与所有 primitive 的 BVH 对照。桌面六项目详情、仓库链接、Esc／焦点恢复、环绕与失败目录回退通过；窄屏仿真保留既有 7 个可见入口，无页面异常。
 
-共享场景回归的核心转场、同一画布、返回／历史、六项目与 8 组桌面尺寸通过，项目机位独立画布像素差为零；完整矩阵后续被开发模式的 PageTransition hydration 浮层挡住，未宣称全矩阵通过。生产 webpack 编译通过，类型阶段被既有 `/api/papers` 可选 `Request` 参数错误阻塞；该文件与本分支 HEAD 的 blob 均为 `c9a1dd76ac61c5e0e26b36433d0c4a625bb3c8ac`。本轮没有修改论文接口，没有合并或部署；真实感仍待人工看图确认。
+共享场景回归的核心转场、同一画布、返回／历史、六项目与 8 组桌面尺寸通过，项目机位独立画布像素差为零；完整矩阵后续被开发模式的 PageTransition hydration 浮层挡住，未宣称全矩阵通过。本地生产 webpack 编译通过，类型阶段被既有 `/api/papers` 可选 `Request` 参数错误阻塞；该文件与基线的 blob 均为 `c9a1dd76ac61c5e0e26b36433d0c4a625bb3c8ac`。本轮没有修改论文接口，未合并主分支；真实感仍待人工看图确认。
+
+Cloudflare 分支预览已构建并部署；在线复查能打开 3D 和项目详情。首次冷加载还复现了慢网故障：禁用浏览器缓存、限制下载为 350,000 bytes/s 时，原 20 秒上限会产生 `TimeoutError: signal timed out` 并回退静态图。下载窗口改为 60 秒，保留期间可读的海报与项目目录。[分支预览](https://feat-projects-room-realism-20261128-nothing-new.84025375.workers.dev/projects)随 PR 更新，不代表主站已发布。
 
 ![实际浏览器画面](../images/projects-room-pbr/desktop.webp)
 
