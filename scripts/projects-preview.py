@@ -551,7 +551,12 @@ def connection_checks(browser):
     page.wait_for_timeout(200)
     page.mouse.move(720, 400)
     page.mouse.wheel(0, 200)
-    page.wait_for_timeout(1500)
+    page.wait_for_function("""() => {
+        const root=document.getElementById('app-scroll-root');
+        const distance=root.scrollTop/root.clientHeight-2;
+        const target=Math.max(-1,Math.min(1,distance/(distance<0?2:12)));
+        return root.dataset.homeProjectProgress===target.toFixed(5);
+    }""", timeout=5000)
     stopped = page.locator('#app-scroll-root').get_attribute('data-home-project-progress')
     page.wait_for_timeout(300)
     assert page.locator('#app-scroll-root').get_attribute('data-home-project-progress') == stopped
@@ -614,6 +619,7 @@ def connection_checks(browser):
             return_window(page)
         expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'window')
         if reduced:
+            page.wait_for_selector('[data-world-canvas][data-river-state=ready]', state='attached', timeout=60000)
             page.mouse.move(width//2,height//2)
             page.mouse.wheel(0,12000)
             expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage','landscape')
