@@ -332,6 +332,9 @@ def connection_checks(browser):
     world = page.locator('[data-world-canvas]').element_handle()
     expect(page.locator('canvas')).to_have_count(1)
     results.append('single-shared-webgl-scene')
+    river = json.loads(page.locator('[data-world-canvas]').get_attribute('data-river'))
+    assert river['farTreeBatches'] == 3 and river['trees'] == 12480, river
+    results.append('river/three-atlas-batches/preserved-tree-count')
     at_home_eye(page)
     check_world_materials(page)
     results.append('home/world-geometry/depth/planar-reflection')
@@ -541,6 +544,7 @@ def connection_checks(browser):
     expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress', '0.25000', timeout=30000)
     page.wait_for_function("document.documentElement.classList.contains('splash-seen')", timeout=30000)
     results.append('back-forward/refresh/normalized-checkpoint/resize')
+    page.wait_for_selector('[data-world-canvas][data-home-artwork=ready]', state='attached', timeout=60000)
     page.mouse.move(640, 400)
     page.mouse.wheel(0, -8000)
     page.wait_for_url(args.url + '/projects')
