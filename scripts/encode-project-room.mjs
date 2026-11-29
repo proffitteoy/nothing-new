@@ -349,6 +349,25 @@ if (process.argv.includes("--surfaces")) {
     body += text(36, 727, footer, 15, "#738590")
     place(id, body)
   }
+  // Short working notes use the same verified sources as the larger surfaces.
+  for (const [i, [title, first, second]] of [
+    ["同调算子", "AD = 0", "R = I + GA"],
+    ["Lean 核对", "Construction.lean", "假设 ↔ 论文"],
+    ["Topp", "prepare_diagram", "批量距离比较"],
+    ["传播树", "点云 → 复形", "持续同调"],
+    ["竞赛平台", "图片预算 · 分页", "缓存 · 缩略图"],
+  ].entries()) {
+    const id = `pin-${i}`
+    surfaces[id] = [3584 + (i % 2) * 256, 3328 + Math.floor(i / 2) * 256, 256, 256]
+    place(
+      id,
+      rect(0, 0, 256, 256, "#e6e9e6") +
+        text(22, 65, title, 29, "#315369") +
+        line(22, 87, 231, 87, "#c1ced3") +
+        text(22, 139, first, 20) +
+        text(22, 185, second, 23, "#4b6f80"),
+    )
+  }
   // Individually allocated print patches keep illumination distinct per physical object.
   const allKeys = [
     ...keys.map((k) => ({ ...k, laptop: false })),
@@ -407,7 +426,7 @@ if (process.argv.includes("--surfaces")) {
           books: volumes,
           sources: [
             {
-              surfaces: ["whiteboard", "iris", "notes-left", "notes-right"],
+              surfaces: ["whiteboard", "iris", "notes-left", "notes-right", "pin-0", "pin-1"],
               repository: "proffitteoy/homology-operator-lab",
               paths: [
                 "README.md",
@@ -416,18 +435,18 @@ if (process.argv.includes("--surfaces")) {
               ],
             },
             {
-              surfaces: ["topp"],
+              surfaces: ["topp", "pin-2"],
               repository: "proffitteoy/Topp",
               path: "README.md",
               blob: "9b5df3751d91f33f3978c8e7f57bb48c8cd92194",
             },
             {
-              surfaces: ["manuscript"],
+              surfaces: ["manuscript", "pin-3"],
               repository: "proffitteoy/early-rumor-propagation-tda",
               path: "topology/README.md",
             },
             {
-              surfaces: ["campus"],
+              surfaces: ["campus", "pin-4"],
               repository: "gduf-community/ai-data-competitions-ui",
               paths: ["README.md", "docs/荣誉展示图片加载与分页计划.md"],
             },
@@ -495,7 +514,9 @@ if (process.argv.includes("--surfaces")) {
     const limit = atlas
       ? image.name === "study-orm"
         ? 768
-        : 4096
+        : image.name === "study-normal"
+          ? 1792
+          : 4096
       : surfaceData.has(imageIndex)
         ? normalImages.has(imageIndex) && image.name.startsWith("laminate_floor_02")
           ? 768
@@ -510,7 +531,7 @@ if (process.argv.includes("--surfaces")) {
             .webp(
               surfaceData.has(imageIndex)
                 ? { lossless: true, effort: 6 }
-                : { quality: 92, effort: 6 },
+                : { quality: atlas ? 92 : 90, effort: 6 },
             )
             .toBuffer()
     view.buffer = 0

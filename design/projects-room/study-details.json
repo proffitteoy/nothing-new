@@ -7,6 +7,11 @@
     "manuscript": [1792, 3328, 768, 768],
     "notes-left": [2560, 3328, 512, 768],
     "notes-right": [3072, 3328, 512, 768],
+    "pin-0": [3584, 3328, 256, 256],
+    "pin-1": [3840, 3328, 256, 256],
+    "pin-2": [3584, 3584, 256, 256],
+    "pin-3": [3840, 3584, 256, 256],
+    "pin-4": [3584, 3840, 256, 256],
     "key-0": [0, 3072, 64, 64],
     "key-1": [64, 3072, 64, 64],
     "key-2": [128, 3072, 64, 64],
@@ -1679,7 +1684,7 @@
   ],
   "sources": [
     {
-      "surfaces": ["whiteboard", "iris", "notes-left", "notes-right"],
+      "surfaces": ["whiteboard", "iris", "notes-left", "notes-right", "pin-0", "pin-1"],
       "repository": "proffitteoy/homology-operator-lab",
       "paths": [
         "README.md",
@@ -1688,18 +1693,18 @@
       ]
     },
     {
-      "surfaces": ["topp"],
+      "surfaces": ["topp", "pin-2"],
       "repository": "proffitteoy/Topp",
       "path": "README.md",
       "blob": "9b5df3751d91f33f3978c8e7f57bb48c8cd92194"
     },
     {
-      "surfaces": ["manuscript"],
+      "surfaces": ["manuscript", "pin-3"],
       "repository": "proffitteoy/early-rumor-propagation-tda",
       "path": "topology/README.md"
     },
     {
-      "surfaces": ["campus"],
+      "surfaces": ["campus", "pin-4"],
       "repository": "gduf-community/ai-data-competitions-ui",
       "paths": ["README.md", "docs/荣誉展示图片加载与分页计划.md"]
     }
