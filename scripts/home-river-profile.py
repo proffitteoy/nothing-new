@@ -11,6 +11,7 @@ parser.add_argument('--label', default='current')
 parser.add_argument('--url', default='http://127.0.0.1:3191')
 parser.add_argument('--valley-only', action='store_true', help='Profile only the fully entered river, excluding the longer lake approach')
 parser.add_argument('--no-gpu-timers', action='store_true', help='Measure frame cadence without synchronous GPU-query diagnostics')
+parser.add_argument('--no-snapshots', action='store_true', help='Exclude screenshot readback and encoding from the timing run')
 args = parser.parse_args()
 output = Path('.sync/tmp-home-river-profile') / args.label
 output.mkdir(parents=True, exist_ok=True)
@@ -94,7 +95,7 @@ with sync_playwright() as p:
         if args.valley_only: progress=.83+.17*progress
         delta=page.locator('#app-scroll-root').evaluate('(e,p)=>(2+12*p)*e.clientHeight-e.scrollTop',progress)
         page.mouse.wheel(0,delta)
-        if elapsed<=20:
+        if elapsed<=20 and not args.no_snapshots:
             for target in ([.83,.88,.93,1] if args.valley_only else [0,.2,.3,.4,.5,.6,.75,1]):
                 if progress>=target and target not in shots:
                     page.screenshot(path=str(output/(str(target)+'.png')))
@@ -103,7 +104,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(35)
     page.wait_for_timeout(1000)
     data=page.evaluate('window.riverProfile')
-    data.update({'begin':begin,'browser':browser.version,'errors':errors,'valleyOnly':args.valley_only,'gpuTimers':not args.no_gpu_timers})
+    data.update({'begin':begin,'browser':browser.version,'errors':errors,'valleyOnly':args.valley_only,'gpuTimers':not args.no_gpu_timers,'snapshots':not args.no_snapshots})
     (output/'raw.json').write_text(json.dumps(data),encoding='utf-8')
     frames=[f for f in data['frames'] if f['at']>=begin and f.get('progress',0)>.23]
     gaps=[b['at']-a['at'] for a,b in zip(frames,frames[1:])]
@@ -112,7 +113,7 @@ with sync_playwright() as p:
       'cpuMsP95':pct([f['cpuMs'] for f in frames],.95),'drawCallsP50':pct([f['calls'] for f in frames],.5),
       'trianglesP50':pct([f['triangles'] for f in frames],.5),'gpuMsP95':pct([f['ms'] for f in data['gpu'] if f['at']>=begin],.95),
       'longFramesOver100ms':sum(g>100 for g in gaps),'maxFrameMs':max(gaps),'programLinksDuringMotion':sum(at>=begin for at in data['programLinks']),
-      'renderer':data.get('renderer'),'errors':errors,'valleyOnly':args.valley_only,'gpuTimers':not args.no_gpu_timers}
+      'renderer':data.get('renderer'),'errors':errors,'valleyOnly':args.valley_only,'gpuTimers':not args.no_gpu_timers,'snapshots':not args.no_snapshots}
     (output/'report.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
     print(json.dumps(report),flush=True)
     context.close();browser.close()

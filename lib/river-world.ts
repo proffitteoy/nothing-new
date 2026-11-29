@@ -386,7 +386,9 @@ export async function buildRiverWorld(
       const count = batch.sources.reduce((sum, mesh) => sum + mesh.count, 0)
       const geometry = own(batch.sources[0].geometry.clone())
       geometry.setDrawRange(0, 6)
-      const detailed = new THREE.InstancedBufferAttribute(new Float32Array(count), 1)
+      const detailed = new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(
+        THREE.DynamicDrawUsage,
+      )
       geometry.setAttribute("riverDetailed", detailed)
       const material = batch.sources[0].material as THREE.MeshBasicMaterial
       material.alphaTest = 0.5
@@ -409,6 +411,7 @@ export async function buildRiverWorld(
         }
       const near = batch.parts.map((part) => {
         const mesh = own(new THREE.InstancedMesh(part.geometry, part.material, 128))
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
         mesh.count = 0
         mesh.frustumCulled = false
         mesh.name = "river-near-tree-pool"

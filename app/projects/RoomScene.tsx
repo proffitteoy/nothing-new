@@ -382,7 +382,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
 
     function render(now: number) {
       frame = 0
-      if (disposed || document.visibilityState !== "visible") return
+      if (disposed || !ready || document.visibilityState !== "visible") return
       if (unified && !isReduced() && now - lastDraw < 1000 / 60 - 0.5) {
         schedule()
         return
@@ -452,11 +452,12 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         const outside = wallCamera[wall.axis] * wall.sign > (wall.axis === "x" ? 1.95 : 1.5)
         const goal = outside ? 0 : 1
         const difference = goal - wall.material.opacity
-        wall.material.opacity = isReduced()
-          ? goal
-          : Math.abs(difference) < 0.015
+        wall.material.opacity =
+          isReduced() || !reportedReady
             ? goal
-            : wall.material.opacity + difference * Math.min(dt * 12, 1)
+            : Math.abs(difference) < 0.015
+              ? goal
+              : wall.material.opacity + difference * Math.min(dt * 12, 1)
         const transparent = wall.material.opacity < 0.995
         if (wall.material.transparent !== transparent) {
           wall.material.transparent = transparent
@@ -491,6 +492,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       }
       if (model && ready) {
         model.updateMatrixWorld(true)
+        // The room is behind the eye here. Its studio environment and second sun
+        // must not light every leaf in the valley, or differ from the baked atlas.
+        const outdoors = unified && camera.position.z > 12
+        scene.environment = outdoors ? null : environment.texture
+        daylight.visible = !outdoors
         renderer.render(scene, camera)
         if (!reportedReady) {
           reportedReady = true
@@ -774,7 +780,17 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           basePositions.set(object, object.position.clone())
           anchors.set(id, anchor)
         }
-        await world?.prepare(renderer, camera)
+        if (world) {
+          // Warm the exterior with its own sky/daylight, without the room's IBL.
+          scene.environment = null
+          daylight.visible = false
+          try {
+            await world.prepare(renderer, camera)
+          } finally {
+            scene.environment = environment.texture
+            daylight.visible = true
+          }
+        }
         if (disposed) return
         await renderer.compileAsync(scene, camera)
         if (disposed) return

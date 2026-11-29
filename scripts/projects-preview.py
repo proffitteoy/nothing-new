@@ -404,11 +404,12 @@ def connection_checks(browser):
     page.locator('#app-scroll-root').evaluate('r=>r.scrollTop=14*r.clientHeight')
     page.wait_for_function("document.querySelector('[data-world-canvas]').dataset.riverReveal==='1.000000'")
     check_world_materials_outdoor = page.evaluate("""()=>new Promise(resolve=>{
-      const g=document.querySelector('[data-world-canvas]').getContext('webgl2'), original=g.drawElements;let found=null;
+      const g=document.querySelector('[data-world-canvas]').getContext('webgl2'), original=g.drawElements;let found={normal:null,morph:null,terrainSeen:false,roomEnvironment:false,daylights:[]};
       g.drawElements=function(...args){
         if(!g.getParameter(g.DRAW_FRAMEBUFFER_BINDING)){
           const p=g.getParameter(g.CURRENT_PROGRAM), source=g.getAttachedShaders(p).map(s=>g.getShaderSource(s)).join(' ');
-          if(source.includes('waterPoint')) found={normal:Array.from(g.getUniform(p,g.getUniformLocation(p,'modelMatrix'))).slice(8,11), morph:source.includes('mix(position,riverWaterPosition')};
+          if(source.includes('waterPoint')) {found.normal=Array.from(g.getUniform(p,g.getUniformLocation(p,'modelMatrix'))).slice(8,11);found.morph=source.includes('mix(position,riverWaterPosition');}
+          if(source.includes('riverRock')) {found.terrainSeen=true;found.roomEnvironment ||= source.includes('#define USE_ENVMAP');found.daylights=[0,1].map(i=>g.getUniformLocation(p,'directionalLights['+i+'].direction')!==null);}
         }
         return original.apply(this,args);
       };
@@ -416,6 +417,8 @@ def connection_checks(browser):
       let frames=0;const sample=()=>{if(++frames<10)requestAnimationFrame(sample);else{g.drawElements=original;resolve(found);}};requestAnimationFrame(sample);
     })""")
     assert check_world_materials_outdoor and not check_world_materials_outdoor['morph'],check_world_materials_outdoor
+    assert check_world_materials_outdoor['terrainSeen'] and not check_world_materials_outdoor['roomEnvironment'],check_world_materials_outdoor
+    assert check_world_materials_outdoor['daylights']==[True,False],check_world_materials_outdoor
     x,y,z=check_world_materials_outdoor['normal']
     assert abs(x)+abs(z)<1e-8 and y>0,check_world_materials_outdoor
     page.locator('#app-scroll-root').evaluate('r=>r.scrollTop=2*r.clientHeight')
