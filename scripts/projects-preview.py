@@ -17,6 +17,7 @@ parser.add_argument('--case', help='Run a single WIDTHxHEIGHT case')
 parser.add_argument('--browser', help='Existing Chromium executable; otherwise Playwright Chromium')
 parser.add_argument('--connection-only', action='store_true', help='Check the persistent world, reversible camera, and home/project interactions')
 parser.add_argument('--navigation-only', action='store_true', help='Check home text/preview links, keyboard access, and pending page navigation')
+parser.add_argument('--loading-only', action='store_true', help='Hold outdoor assets while exercising the live cabin, then check recovery and cancellation')
 parser.add_argument('--posters', action='store_true', help='Capture day/detail/mobile posters from the actual WebGL renderer')
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
@@ -330,6 +331,7 @@ def connection_checks(browser):
     expect(page.locator('[data-home-project-track]')).to_have_count(1)
     page.wait_for_function("document.querySelector('[data-world-canvas]')?.dataset.homeArtwork === 'ready'", timeout=30000)
     world = page.locator('[data-world-canvas]').element_handle()
+    page.wait_for_selector('[data-world-canvas][data-river-state=ready]', state='attached', timeout=60000)
     expect(page.locator('canvas')).to_have_count(1)
     results.append('single-shared-webgl-scene')
     river = json.loads(page.locator('[data-world-canvas]').get_attribute('data-river'))
@@ -531,6 +533,7 @@ def connection_checks(browser):
     expect(page.locator('[data-home-project-track]')).to_have_count(0)
     page.go_back(wait_until='domcontentloaded')
     page.wait_for_url(args.url + '/')
+    page.wait_for_selector('[data-world-canvas][data-river-state=ready]', state='attached', timeout=60000)
     expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress', '0.25000')
     page.set_viewport_size({'width': 1280, 'height': 800})
     expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress', '0.25000')
@@ -538,9 +541,11 @@ def connection_checks(browser):
     page.wait_for_url(args.url + '/about')
     page.go_back(wait_until='domcontentloaded')
     page.wait_for_url(args.url + '/')
+    page.wait_for_selector('[data-world-canvas][data-river-state=ready]', state='attached', timeout=60000)
     expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress', '0.25000')
 
     page.reload(wait_until='domcontentloaded')
+    page.wait_for_selector('[data-world-canvas][data-river-state=ready]', state='attached', timeout=60000)
     expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress', '0.25000', timeout=30000)
     page.wait_for_function("document.documentElement.classList.contains('splash-seen')", timeout=30000)
     results.append('back-forward/refresh/normalized-checkpoint/resize')
@@ -610,8 +615,160 @@ def connection_checks(browser):
     results.append('mobile-home-redirect')
 
 
+def loading_checks(browser):
+    from PIL import Image, ImageChops
+    def watch(page):
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.on('console', lambda msg: errors.append(msg.text) if msg.type=='error' and re.search(r'WebGL|Shader Error|GL_INVALID|VALIDATE_STATUS',msg.text) else None)
+    for path in ['/', '/projects']:
+        for asset in ['*.glb', '*.webp']:
+            print('Checking loading: ' + path + ' ' + asset, flush=True)
+            context = browser.new_context(viewport={'width':1440, 'height':900}, reduced_motion='reduce')
+            context.route('**/api/music?*', music_route)
+            context.route('**/projects-check.wav', audio_route)
+            context.route('**/api/papers**', lambda route: route.fulfill(json={'reports':[], 'latest':None, 'issues':[]}))
+            held = []
+            pattern = '**/home-river/' + asset
+            context.route(pattern, lambda route: held.append(route))
+            page = context.new_page()
+            watch(page)
+            page.goto(args.url + path, wait_until='domcontentloaded')
+            canvas = page.locator('[data-world-canvas]')
+            expect(canvas).to_have_attribute('data-home-artwork', 'ready', timeout=45000)
+            page.wait_for_function("document.documentElement.dataset.startupPhase==='ready'")
+            page.wait_for_function("document.querySelector('[data-world-canvas]')?.dataset.riverState==='loading'")
+            page.wait_for_timeout(300)
+            assert held, 'Outdoor work did not start after cabin readiness'
+            identity = canvas.element_handle()
+            expect(page.locator('canvas')).to_have_count(1)
+            name = ('home' if path == '/' else 'projects') + ('-model' if asset == '*.glb' else '-texture')
+            before = args.output / (name + '-before.png')
+            if path == '/projects':
+                page.locator('[data-room-hotspot="rumor"]').click()
+                expect(page.get_by_role('dialog')).to_be_visible()
+                page.keyboard.press('Escape')
+                page.get_by_role('button', name='自由查看', exact=True).click()
+                page.get_by_role('button', name='结束自由查看', exact=True).click()
+                page.wait_for_url(args.url + '/')
+                page.mouse.move(720,450)
+                page.mouse.wheel(0,-5000)
+                page.wait_for_url(args.url + '/projects')
+                ready(page)
+            else:
+                page.mouse.move(720,450)
+                page.mouse.wheel(0,10000)
+                expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress','0.00000')
+                page.mouse.wheel(0,-5000)
+                page.wait_for_url(args.url + '/projects')
+                ready(page)
+                page.mouse.wheel(0,5000)
+                page.wait_for_url(args.url + '/')
+                page.mouse.wheel(0,10000)
+                expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress','0.00000')
+            page.mouse.move(1,1)
+            page.wait_for_timeout(200)
+            canvas.screenshot(path=str(before))
+            context.unroute(pattern)
+            for route in held: route.continue_()
+            expect(canvas).to_have_attribute('data-river-state', 'ready', timeout=60000)
+            assert canvas.evaluate('(c,old)=>c===old', identity)
+            page.mouse.move(1,1)
+            page.wait_for_timeout(200)
+            after = args.output / (name + '-after.png')
+            canvas.screenshot(path=str(after))
+            difference = ImageChops.difference(Image.open(before).convert('RGB'),Image.open(after).convert('RGB'))
+            assert difference.getbbox() is None, (name, difference.getextrema())
+            page.mouse.move(720,450)
+            page.mouse.wheel(0,40000)
+            expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress','1.00000',timeout=30000)
+            results.append(name + '/interactive-before-outdoor/same-canvas/pixel-identical/enter-river')
+            context.close()
+
+    for path in ['/', '/projects']:
+        context = browser.new_context(viewport={'width':1440, 'height':900})
+        context.route('**/api/music?*', music_route)
+        context.route('**/projects-check.wav', audio_route)
+        context.route('**/home-river/*.glb', lambda route: route.abort())
+        page = context.new_page()
+        watch(page)
+        page.goto(args.url + path, wait_until='domcontentloaded')
+        canvas = page.locator('[data-world-canvas]')
+        expect(canvas).to_have_attribute('data-river-state','error',timeout=60000)
+        expect(canvas).to_have_attribute('data-home-artwork','ready')
+        identity = canvas.element_handle()
+        if path == '/projects':
+            page.locator('[data-room-hotspot="rumor"]').click()
+            expect(page.get_by_role('dialog')).to_be_visible()
+            page.keyboard.press('Escape')
+        context.unroute('**/home-river/*.glb')
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        expect(canvas).to_have_attribute('data-river-state','ready',timeout=60000)
+        assert canvas.evaluate('(c,old)=>c===old',identity)
+        results.append(path + '/outdoor-failure-keeps-cabin/retry-without-remount')
+        context.close()
+
+    context = browser.new_context(viewport={'width':1440, 'height':900})
+    held = []
+    context.route('**/home-river/*.glb', lambda route: held.append(route))
+    page = context.new_page()
+    watch(page)
+    page.goto(args.url, wait_until='domcontentloaded')
+    expect(page.locator('[data-world-canvas]')).to_have_attribute('data-home-artwork','ready',timeout=45000)
+    page.wait_for_timeout(3000)
+    assert held
+    page.evaluate("document.querySelector('a[href=\"/about\"]').click()")
+    page.wait_for_url(args.url+'/about')
+    for route in held: route.continue_()
+    page.wait_for_timeout(2000)
+    expect(page.locator('[data-world-canvas]')).to_have_count(0)
+    results.append('late-outdoor-result-after-navigation/disposed')
+    context.close()
+
+    context = browser.new_context(viewport={'width':1440, 'height':900})
+    context.add_init_script("""(() => {
+        window.holdRiverCompiler=true;
+        const getContext=HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext=function(...args) {
+            const gl=getContext.apply(this,args);
+            if(args[0]==='webgl2' && gl && this.hasAttribute('data-world-canvas')) {
+                const canvas=this, getParameter=gl.getProgramParameter.bind(gl);
+                gl.getProgramParameter=(program,key)=>{
+                    if(key===0x91B1 && window.holdRiverCompiler && canvas.dataset.homeArtwork==='ready') {
+                        window.riverCompilerHeld=true;return false;
+                    }
+                    return getParameter(program,key);
+                };
+            }
+            return gl;
+        };
+    })()""")
+    context.route('**/api/music?*', music_route)
+    page = context.new_page()
+    watch(page)
+    page.goto(args.url, wait_until='domcontentloaded')
+    page.wait_for_function('window.riverCompilerHeld===true', timeout=60000)
+    canvas = page.locator('[data-world-canvas]')
+    frames = int(canvas.get_attribute('data-render-frames'))
+    page.wait_for_timeout(300)
+    assert int(canvas.get_attribute('data-render-frames')) > frames, 'Compilation paused cabin draws'
+    page.evaluate("document.querySelector('a[href=\"/about\"]').click()")
+    page.wait_for_url(args.url+'/about')
+    page.evaluate('window.holdRiverCompiler=false')
+    page.wait_for_timeout(500)
+    expect(page.locator('[data-world-canvas]')).to_have_count(0)
+    results.append('cancel-during-shader-compilation/live-cabin/disposed')
+    context.close()
+
+
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True, executable_path=args.browser)
+    if args.loading_only:
+        loading_checks(browser)
+        browser.close()
+        (args.output/'report.json').write_text(json.dumps({'matrix':results,'pageErrors':errors},ensure_ascii=False,indent=2),encoding='utf-8')
+        assert not errors, errors
+        print('PASS loading checks: ' + str(len(results)),flush=True)
+        sys.exit(0)
     if args.navigation_only:
         navigation_checks(browser)
         browser.close()
