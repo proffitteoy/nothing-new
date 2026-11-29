@@ -594,6 +594,9 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
 
     function resize() {
+      // Route teardown can deliver a final zero-sized ResizeObserver entry.
+      // Keep the last valid projection and shoreline rather than a NaN route.
+      if (disposed || host!.clientWidth <= 0 || host!.clientHeight <= 0) return
       const wasMobile = mobile
       mobile = media.matches
       const width = host!.clientWidth

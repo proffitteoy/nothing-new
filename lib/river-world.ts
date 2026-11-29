@@ -19,6 +19,7 @@ export async function buildRiverWorld(
   const reflect = water.onBeforeRender
   const originalFrustumCulled = water.frustumCulled
   let active = false
+  let lakeIndexCount = 0
   const own = <T extends { dispose: () => void }>(resource: T): T => {
     if (closed) {
       if (resource instanceof THREE.Texture && resource.source.data instanceof ImageBitmap)
@@ -34,6 +35,7 @@ export async function buildRiverWorld(
       water.material = originalMaterial
       water.onBeforeRender = reflect
       water.frustumCulled = originalFrustumCulled
+      if (lakeIndexCount) water.geometry.setDrawRange(0, lakeIndexCount)
     }
     root?.removeFromParent()
     const bitmaps = new Set<ImageBitmap>()
@@ -525,7 +527,7 @@ export async function buildRiverWorld(
       activate() {
         if (closed) return
         active = true
-        water.material = waterMaterial
+        water.material = originalMaterial
         water.frustumCulled = false
         water.onBeforeRender = reflectRiver
       },
@@ -545,15 +547,29 @@ export async function buildRiverWorld(
         outside.updateMatrixWorld(true)
         lastTrees.set(Infinity, Infinity, Infinity)
       },
-      resizeWater(geometry: THREE.BufferGeometry) {
-        // Append only the river corridor to the fixed lake. Its slope belongs to
-        // these vertices, never to the reflector's plane or the entire lake.
+      resizeWater(geometry: THREE.BufferGeometry, columns: number) {
+        // Append the corridor and a flat mouth overlap to the fixed lake. The
+        // slope belongs to corridor vertices, never to the whole reflector.
         const original = geometry.getAttribute("position")
         const corridor = template.geometry.getAttribute("position")
-        const points = new Float32Array((original.count + corridor.count) * 3)
-        const parts = new Float32Array(original.count + corridor.count)
+        const corridorStart = original.count + columns + 1
+        const points = new Float32Array((corridorStart + corridor.count) * 3)
+        const parts = new Float32Array(corridorStart + corridor.count)
+        const indices = Array.from(geometry.index!.array)
+        lakeIndexCount = indices.length
         points.set(original.array)
         const point = new THREE.Vector3()
+        // A short horizontal overlap fills the submerged bank's mouth. Keep
+        // the original lake vertices intact and hide this apron at the home eye.
+        for (let i = 0; i <= columns; i++) {
+          point.fromBufferAttribute(original, i)
+          point.y -= 20 / LAKE_SCALE
+          points.set(point.toArray(), (original.count + i) * 3)
+          if (i < columns) {
+            const a = original.count + i
+            indices.push(a, i, a + 1, a + 1, i, i + 1)
+          }
+        }
         water.position.y = 0
         water.updateMatrixWorld()
         const inverseWater = water.matrixWorld.clone().invert()
@@ -563,20 +579,25 @@ export async function buildRiverWorld(
             .applyMatrix4(template.matrix)
             .add(entry.value)
             .applyMatrix4(inverseWater)
-          points.set(point.toArray(), (original.count + i) * 3)
-          parts[original.count + i] = 1
+          points.set(point.toArray(), (corridorStart + i) * 3)
+          parts[corridorStart + i] = 1
         }
         geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
         geometry.setAttribute("riverPart", new THREE.Float32BufferAttribute(parts, 1))
         geometry.setIndex([
-          ...Array.from(geometry.index!.array),
-          ...Array.from(template.geometry.index!.array, (index) => index + original.count),
+          ...indices,
+          ...Array.from(template.geometry.index!.array, (index) => index + corridorStart),
         ])
+        geometry.setDrawRange(0, lakeIndexCount)
         geometry.computeBoundingSphere()
       },
       update(camera: THREE.PerspectiveCamera, seconds: number, blend: number) {
         time.value = seconds
         reveal.value = blend
+        // Preserve the original lake shader and exact rasterization until the
+        // shore transition begins; the appended surfaces belong to that phase.
+        water.material = blend === 0 ? originalMaterial : waterMaterial
+        water.geometry.setDrawRange(0, blend === 0 ? lakeIndexCount : Infinity)
         root!.visible = blend > 0
         reflectionHeight.value =
           (0.006 * Math.max(0, camera.position.z - entry.value.z - 2.6)) / LAKE_SCALE

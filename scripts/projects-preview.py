@@ -653,7 +653,7 @@ def connection_checks(browser):
 def loading_checks(browser):
     from PIL import Image, ImageChops
     def watch(page):
-        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.on('pageerror', lambda error: errors.append(error.stack))
         page.on('console', lambda msg: errors.append(msg.text) if msg.type=='error' and re.search(r'WebGL|Shader Error|GL_INVALID|VALIDATE_STATUS',msg.text) else None)
     for path in ['/', '/projects']:
         for asset in ['*.glb', '*.webp']:

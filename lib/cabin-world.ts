@@ -754,7 +754,7 @@ export async function buildCabinWorld(
       mesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
       mesh.geometry.setIndex(indices)
       mesh.geometry.computeBoundingSphere()
-      if (water && riverReady) river?.resizeWater(mesh.geometry)
+      if (water && riverReady) river?.resizeWater(mesh.geometry, columns)
     }
     ink?.refresh()
   }
