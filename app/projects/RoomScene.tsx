@@ -238,7 +238,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       controls.minDistance = portrait ? 3.1 : 2.4
       controls.maxDistance = portrait ? 7 : 5.8
       if (unified && navigationRef.current.mode !== "free") {
-        directWorldCamera(camera, navigationRef.current.progress.current)
+        directWorldCamera(camera, navigationRef.current.progress.current, world?.route)
         return
       }
       // Human-scale view: eyes above the desktop, looking slightly down into the room.
@@ -402,7 +402,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const moved = narrative ? false : controls.update()
       const before = camera.position.clone()
       if (narrative) {
-        directWorldCamera(camera, navigationRef.current.progress.current)
+        directWorldCamera(camera, navigationRef.current.progress.current, world?.route)
         if (returnStarted) {
           const t = isReduced() ? 1 : Math.min(1, (now - returnStarted) / 350)
           const blend = t * t * (3 - 2 * t)
@@ -513,6 +513,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             .join(",")
           canvas!.dataset.homeArtwork = "ready"
           canvas!.dataset.riverReveal = (world?.riverReveal ?? 0).toFixed(6)
+          canvas!.dataset.riverEntry =
+            world?.riverEntry
+              .toArray()
+              .map((value) => value.toFixed(5))
+              .join(",") ?? ""
           const moving = Math.abs(lastProgress - navigationRef.current.progress.current) > 0.00001
           if (moving && navigationRef.current.progress.current > 0 && !isReduced()) {
             if (!sampleStart) sampleStart = now

@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { homeWindowProjection } from "./home-scene"
 
 // Keep the room and wide desktop camera in their original coordinates.
 export const DESK_POSITION = new THREE.Vector3(-0.62, 1.9, 2.72)
@@ -8,6 +9,38 @@ export const HOME_TARGET = new THREE.Vector3(0, 1.92, 2.4)
 // Join the actual side-wall ends (z=1.85), inside the existing floor footprint.
 export const REAR_WINDOW_Z = 1.85
 export const HOME_FOV = 47
+// Scale about the home eye, so the original window composition is preserved.
+export const LAKE_SCALE = 16
+export const LAKE_LEVEL = HOME_POSITION.y * (1 - LAKE_SCALE)
+
+export function mountainEntry(width: number, height: number) {
+  const reference = new THREE.PerspectiveCamera(HOME_FOV, width / height, 0.05, 700)
+  reference.fov = Math.min(
+    HOME_FOV,
+    THREE.MathUtils.radToDeg(
+      2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(48)) / reference.aspect),
+    ),
+  )
+  reference.position.copy(HOME_POSITION)
+  reference.lookAt(HOME_TARGET)
+  reference.updateProjectionMatrix()
+  reference.updateMatrixWorld()
+  const lake = homeWindowProjection(width, height).lake
+  const bank = (548 + ((545 - 548) * (836 - 802)) / (1118 - 802)) / 877
+  const ray = new THREE.Vector3(
+    (2 * (lake.x + lake.width * 0.5)) / width - 1,
+    1 - (2 * (lake.y + lake.height * bank)) / height,
+    0.5,
+  )
+    .unproject(reference)
+    .sub(HOME_POSITION)
+  return HOME_POSITION.clone()
+    .addScaledVector(ray, -HOME_POSITION.y / ray.y)
+    .sub(HOME_POSITION)
+    .multiplyScalar(LAKE_SCALE)
+    .add(HOME_POSITION)
+    .setY(LAKE_LEVEL)
+}
 
 const roomPoints = [
   HOME_POSITION,
@@ -35,8 +68,28 @@ const lakePoints = [
   new THREE.Vector3(-82, 11, 1000),
 ]
 const roomCurve = new THREE.CatmullRomCurve3(roomPoints, false, "centripetal")
-const lakeCurve = new THREE.CatmullRomCurve3(lakePoints, false, "centripetal")
-lakeCurve.arcLengthDivisions = 4096
+export function lakeRoute(entry: THREE.Vector3) {
+  const points = [
+    HOME_POSITION,
+    new THREE.Vector3(entry.x * 0.2, LAKE_LEVEL + 25, entry.z * 0.25),
+    new THREE.Vector3(entry.x * 0.6, LAKE_LEVEL + 10, entry.z * 0.65),
+    new THREE.Vector3(entry.x, LAKE_LEVEL + 3.5, entry.z - 40),
+    ...lakePoints
+      .slice(5)
+      .map(
+        (point) =>
+          new THREE.Vector3(
+            point.x + entry.x,
+            LAKE_LEVEL + point.y + 0.006 * Math.max(0, point.z - 2.6),
+            point.z + entry.z,
+          ),
+      ),
+  ]
+  const curve = new THREE.CatmullRomCurve3(points, false, "centripetal")
+  curve.arcLengthDivisions = 4096
+  return curve
+}
+const lakeCurve = lakeRoute(mountainEntry(1440, 900))
 const matrix = new THREE.Matrix4(),
   up = new THREE.Vector3(0, 1, 0)
 const orientation = (position: THREE.Vector3, target: THREE.Vector3) =>
@@ -57,7 +110,11 @@ const ease = (value: number) => {
 
 // Back away from the actual rear glazing, turn inside the original room, then
 // back through that same opening to the unchanged project camera.
-export function directWorldCamera(camera: THREE.PerspectiveCamera, progress: number) {
+export function directWorldCamera(
+  camera: THREE.PerspectiveCamera,
+  progress: number,
+  outdoorRoute = lakeCurve,
+) {
   const room = progress < 0,
     t = Math.min(1, Math.max(0, Math.abs(progress))),
     phone = camera.aspect < 0.65
@@ -75,11 +132,10 @@ export function directWorldCamera(camera: THREE.PerspectiveCamera, progress: num
     camera.far = far
     camera.updateProjectionMatrix()
   }
-  const curve = room ? roomCurve : lakeCurve
+  const curve = room ? roomCurve : outdoorRoute
   if (room) curve.getPoint(t, camera.position)
   else curve.getPointAt(t * t, camera.position)
   if (!room) {
-    camera.position.y += 0.006 * Math.max(0, camera.position.z - 2.6)
     curve.getTangentAt(t * t, riverDirection)
     const halfView = Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * camera.aspect)
     const turnLimit = Math.max(0.03, THREE.MathUtils.degToRad(53) - halfView)

@@ -277,7 +277,9 @@ def check_world_materials(page):
                     surfaceInk:source.includes('uniform sampler2D uWindowInk'),
                     screenOverlay:source.includes('void shadeHome()'),
                     depthTest:g.isEnabled(g.DEPTH_TEST),depthWrite:g.getParameter(g.DEPTH_WRITEMASK),
-                    worldProjection:source.includes('projectionMatrix*viewMatrix*world')});
+                    worldProjection:source.includes('projectionMatrix*viewMatrix*world'),
+                    movingPhoto:source.includes('riverHorizonPosition'),
+                    waterNormal:source.includes('waterPoint') ? Array.from(g.getUniform(program,g.getUniformLocation(program,'modelMatrix')) || []).slice(8,11) : null});
             }
             return original.apply(this,args);
         };
@@ -288,7 +290,11 @@ def check_world_materials(page):
     })""")
     assert any(d['architecture'] and d['surfaceInk'] and d['worldProjection'] and d['depthTest'] and d['depthWrite'] for d in result), result
     assert any(d['water'] for d in result), result
-    assert not any(d['screenOverlay'] for d in result), result
+    assert not any(d['screenOverlay'] or d['movingPhoto'] for d in result), result
+    for draw in result:
+        if draw['waterNormal']:
+            x,y,z=draw['waterNormal']
+            assert abs(x)+abs(z)<1e-8 and y>0, draw
     (args.output/'world-materials.json').write_text(json.dumps(result,indent=2),encoding='utf8')
 
 
@@ -323,6 +329,7 @@ def connection_checks(browser):
     context.route(re.compile(r'.*/(?:anime/latest\.json|api/anime)$'), lambda route: route.fulfill(status=503, content_type='application/json', body='{}'))
     page = context.new_page()
     page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('console', lambda message: errors.append(message.text) if message.type=='error' and re.search(r'WebGL|Shader Error|VALIDATE_STATUS|GL_INVALID', message.text, re.I) else None)
     model_requests = []
     page.on('request', lambda request: model_requests.append(request.url) if '/projects-room/study.glb' in request.url else None)
     page.goto(args.url + '/', wait_until='networkidle')
@@ -369,7 +376,7 @@ def connection_checks(browser):
     reveal_samples = []
     # Small departures exposed the old double-landscape crossfade. Inspect the
     # actual rendered program at these positions, not just the two endpoints.
-    for value in [-.01, -.03, -.06, -.2, -.45, .01, .03, .06, .12, .25, .32, .4, .5, .75, 1, 0]:
+    for value in [-.01, -.03, -.06, -.2, -.45, .01, .03, .06, .12, .25, .32, .4, .5, .72, .76, .78, .80, .82, .84, .9, 1, 0]:
         page.locator('#app-scroll-root').evaluate('(r,p)=>r.scrollTop=(2+(p<0?2:12)*p)*r.clientHeight', value)
         page.wait_for_function('(p)=>Math.abs(Number(document.getElementById("app-scroll-root").dataset.homeProjectProgress)-p)<.00001', arg=value)
         assert world.evaluate("c=>c.isConnected&&c===document.querySelector('[data-world-canvas]')")
@@ -380,14 +387,39 @@ def connection_checks(browser):
         if value <= 0:
             assert reveal == 0, (value, reveal)
         else:
-            reveal_samples.append({'progress': value, 'reveal': reveal})
+            pose = [float(n) for n in page.locator('[data-world-canvas]').get_attribute('data-camera-position').split(',')]
+            entry = [float(n) for n in page.locator('[data-world-canvas]').get_attribute('data-river-entry').split(',')]
+            if pose[2] <= entry[2]-400: assert reveal == 0, (pose, entry, reveal)
+            if 0 < reveal < 1: assert entry[2]-400 < pose[2] < entry[2]+130, (pose, entry, reveal)
+            reveal_samples.append({'progress': value, 'reveal': reveal, 'position': pose, 'entry': entry})
         shot(page, 'path-' + str(value).replace('.', '_'))
     assert reveal_samples[0]['reveal'] == 0, reveal_samples
     assert any(0 < sample['reveal'] < 1 for sample in reveal_samples), reveal_samples
     assert reveal_samples[-1]['reveal'] == 1, reveal_samples
     assert all(a['reveal'] <= b['reveal'] for a, b in zip(reveal_samples, reveal_samples[1:])), reveal_samples
     (args.output / 'river-reveal.json').write_text(json.dumps(reveal_samples, indent=2), encoding='utf-8')
-    results.append('river/preserved-opening/gradual-depth-reveal/no-navigation-hints')
+    check_world_materials(page)
+    # Inspect the water plane again inside the river; local slopes must not tilt
+    # the entire lake or displace the photographic mountain vertices.
+    page.locator('#app-scroll-root').evaluate('r=>r.scrollTop=14*r.clientHeight')
+    page.wait_for_function("document.querySelector('[data-world-canvas]').dataset.riverReveal==='1.000000'")
+    check_world_materials_outdoor = page.evaluate("""()=>new Promise(resolve=>{
+      const g=document.querySelector('[data-world-canvas]').getContext('webgl2'), original=g.drawElements;let found=null;
+      g.drawElements=function(...args){
+        if(!g.getParameter(g.DRAW_FRAMEBUFFER_BINDING)){
+          const p=g.getParameter(g.CURRENT_PROGRAM), source=g.getAttachedShaders(p).map(s=>g.getShaderSource(s)).join(' ');
+          if(source.includes('waterPoint')) found={normal:Array.from(g.getUniform(p,g.getUniformLocation(p,'modelMatrix'))).slice(8,11), morph:source.includes('mix(position,riverWaterPosition')};
+        }
+        return original.apply(this,args);
+      };
+      document.getElementById('app-scroll-root').dispatchEvent(new Event('home-project-frame'));
+      let frames=0;const sample=()=>{if(++frames<10)requestAnimationFrame(sample);else{g.drawElements=original;resolve(found);}};requestAnimationFrame(sample);
+    })""")
+    assert check_world_materials_outdoor and not check_world_materials_outdoor['morph'],check_world_materials_outdoor
+    x,y,z=check_world_materials_outdoor['normal']
+    assert abs(x)+abs(z)<1e-8 and y>0,check_world_materials_outdoor
+    page.locator('#app-scroll-root').evaluate('r=>r.scrollTop=2*r.clientHeight')
+    results.append('river/shore-calibrated-entry/horizontal-lake/fixed-photo/no-navigation-hints')
     results.append('initial-small-scroll/midpoints/no-full-photo-overlay/reverse')
     for value in [-0.46, 0.35, -0.46, 0]:
         page.locator('#app-scroll-root').evaluate('(el,p) => el.scrollTop = (2 + (p<0?2:12)*p) * el.clientHeight', value)
@@ -502,7 +534,7 @@ def connection_checks(browser):
     page.mouse.move(720, 400)
     page.mouse.wheel(0, 12000)
     expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'landscape')
-    page.wait_for_function("document.querySelector('[data-world-canvas]').dataset.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[-82,16.9844,1000][i])<.00001)")
+    page.wait_for_function("(()=>{const d=document.querySelector('[data-world-canvas]').dataset;const e=d.riverEntry.split(',').map(Number);return d.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[e[0]-82,e[1]+16.9844,e[2]+1000][i])<.00002);})()")
     expect(page.locator('canvas')).to_have_count(1)
     assert page.locator('[data-home-ui]').evaluate('el => el.inert')
     shot(page, 'unified-lake')
@@ -577,7 +609,7 @@ def connection_checks(browser):
             page.mouse.move(width//2,height//2)
             page.mouse.wheel(0,12000)
             expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage','landscape')
-            page.wait_for_function("document.querySelector('[data-world-canvas]').dataset.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[-82,16.9844,1000][i])<.00001)")
+            page.wait_for_function("(()=>{const d=document.querySelector('[data-world-canvas]').dataset;const e=d.riverEntry.split(',').map(Number);return d.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[e[0]-82,e[1]+16.9844,e[2]+1000][i])<.00002);})()")
             return_window(page)
             results.append('reduced-motion/absolute-camera-sampling')
         page.mouse.move(width//2,height//2)
