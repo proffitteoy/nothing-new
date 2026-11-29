@@ -242,8 +242,12 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         return
       }
       // Human-scale view: eyes above the desktop, looking slightly down into the room.
-      camera.position.set(portrait ? -0.75 : -0.62, portrait ? 2.3 : 1.9, portrait ? 4.8 : 2.72)
-      controls.target.set(0.08, 1.06, -0.5)
+      directWorldCamera(camera, -1)
+      controls.target.set(
+        camera.aspect < 0.65 ? 0.25 : DESK_TARGET.x,
+        camera.aspect < 0.65 ? 1.5 : DESK_TARGET.y,
+        DESK_TARGET.z,
+      )
       controls.update()
     }
 
@@ -548,6 +552,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         !latest.current.paused && (unified ? free : !mobile || latest.current.rotationEnabled)
       if (unified && free && !previousFree) {
         controls.target.copy(DESK_TARGET)
+        if (camera.aspect < 0.65) controls.target.set(0.25, 1.5, DESK_TARGET.z)
         controls.update()
       }
       if (unified && !free && previousFree) {

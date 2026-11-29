@@ -1,6 +1,6 @@
 import * as THREE from "three"
 
-// Keep the shipped room and project camera in their original coordinates.
+// Keep the room and wide desktop camera in their original coordinates.
 export const DESK_POSITION = new THREE.Vector3(-0.62, 1.9, 2.72)
 export const DESK_TARGET = new THREE.Vector3(0.08, 1.06, -0.5)
 export const HOME_POSITION = new THREE.Vector3(0, 1.92, 0.5)
@@ -44,6 +44,10 @@ const orientation = (position: THREE.Vector3, target: THREE.Vector3) =>
 const homeDirection = orientation(HOME_POSITION, HOME_TARGET)
 const deskDirection = orientation(DESK_POSITION, DESK_TARGET)
 const portraitDirection = orientation(new THREE.Vector3(-0.75, 2.3, 4.8), DESK_TARGET)
+const phoneDirection = orientation(
+  new THREE.Vector3(-0.75, 2.3, 4.8),
+  new THREE.Vector3(0.25, 1.5, -0.5),
+)
 const riverDirection = new THREE.Vector3(),
   riverTarget = new THREE.Vector3()
 const ease = (value: number) => {
@@ -55,12 +59,16 @@ const ease = (value: number) => {
 // back through that same opening to the unchanged project camera.
 export function directWorldCamera(camera: THREE.PerspectiveCamera, progress: number) {
   const room = progress < 0,
-    t = Math.min(1, Math.max(0, Math.abs(progress)))
+    t = Math.min(1, Math.max(0, Math.abs(progress))),
+    phone = camera.aspect < 0.65
   const horizonFov = Math.min(
     HOME_FOV,
     THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(48)) / camera.aspect)),
   )
-  const fov = room ? THREE.MathUtils.lerp(horizonFov, HOME_FOV, ease(t / 0.2)) : horizonFov
+  const fov = room
+    ? THREE.MathUtils.lerp(horizonFov, HOME_FOV, ease(t / 0.2)) +
+      (phone ? 15 * THREE.MathUtils.smoothstep(t, 0.8, 1) : 0)
+    : horizonFov
   const far = progress === -1 ? 35 : 6500
   if (camera.fov !== fov || camera.far !== far) {
     camera.fov = fov
@@ -97,7 +105,8 @@ export function directWorldCamera(camera: THREE.PerspectiveCamera, progress: num
     const portrait = THREE.MathUtils.smoothstep(t, 0.8, 1)
     camera.position.x -= 0.13 * portrait
     camera.position.y += 0.4 * portrait
+    // Include the side cabinet and left paper area in a phone's narrow frame.
     camera.position.z += 2.08 * portrait
-    camera.quaternion.slerp(portraitDirection, portrait)
+    camera.quaternion.slerp(phone ? phoneDirection : portraitDirection, portrait)
   }
 }

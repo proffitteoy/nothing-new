@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import sharp from "sharp"
 import { projects, roomTargets } from "./projects"
+import { directWorldCamera } from "../../lib/world-camera"
 import { decodeProjectRoom } from "../../scripts/project-room-test-utils"
 
 const bytes = readFileSync(new URL("../../public/projects-room/study.glb", import.meta.url))
@@ -72,6 +73,99 @@ test("every accessible entry has both real geometry and a projection anchor in t
   }
   for (const wall of ["wall_back", "wall_left", "wall_right"])
     assert.ok(named.get(wall)?.mesh !== undefined)
+})
+
+test("resting assemblies keep surface contact and distinct orientations in the shipped geometry", () => {
+  const parents = new Map<number, number>()
+  asset.nodes.forEach((node: { children?: number[] }, index: number) => {
+    for (const child of node.children ?? []) parents.set(child, index)
+  })
+  const matrixFor = (index: number): THREE.Matrix4 => {
+    const node = asset.nodes[index]
+    const local = node.matrix
+      ? new THREE.Matrix4().fromArray(node.matrix)
+      : new THREE.Matrix4().compose(
+          new THREE.Vector3().fromArray(node.translation ?? [0, 0, 0]),
+          new THREE.Quaternion().fromArray(node.rotation ?? [0, 0, 0, 1]),
+          new THREE.Vector3().fromArray(node.scale ?? [1, 1, 1]),
+        )
+    return parents.has(index) ? matrixFor(parents.get(index)!).multiply(local) : local
+  }
+  for (const [name, support] of [
+    ["gudhi", 0.459],
+    ["animeko", 0.459],
+    ["notes", 0.74],
+    ["headphones", 0.76516],
+  ] as const) {
+    const index = asset.nodes.findIndex((node: { name: string }) => node.name === name)
+    const node = asset.nodes[index],
+      matrix = matrixFor(index)
+    let bottom = Infinity
+    for (const primitive of asset.meshes[node.mesh].primitives) {
+      const accessor = asset.accessors[primitive.attributes.POSITION]
+      const view = asset.bufferViews[accessor.bufferView]
+      for (let i = 0; i < accessor.count; i++) {
+        const offset =
+          (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0) + i * (view.byteStride ?? 12)
+        const point = new THREE.Vector3(
+          binary.readFloatLE(offset),
+          binary.readFloatLE(offset + 4),
+          binary.readFloatLE(offset + 8),
+        ).applyMatrix4(matrix)
+        bottom = Math.min(bottom, point.y)
+      }
+    }
+    assert.ok(
+      Math.abs(bottom - support) < 0.0015,
+      `${name} rests on its support: ${bottom} vs ${support}`,
+    )
+  }
+  for (const name of ["animeko", "headphones", "notes"]) {
+    const index = asset.nodes.findIndex((node: { name: string }) => node.name === name)
+    const rotation = new THREE.Quaternion().setFromRotationMatrix(matrixFor(index))
+    assert.ok(
+      rotation.angleTo(new THREE.Quaternion()) > Math.PI / 180,
+      `${name} keeps its authored resting angle`,
+    )
+  }
+})
+
+test("phone framing includes the paper area and side cabinet entrances", () => {
+  for (const [width, height] of [
+    [390, 844],
+    [320, 568],
+  ]) {
+    const camera = new THREE.PerspectiveCamera(47, width / height, 0.05, 35)
+    directWorldCamera(camera, -1)
+    camera.updateMatrixWorld()
+    for (const name of roomTargets) {
+      const index = asset.nodes.findIndex(
+        (node: { name: string }) => node.name === `anchor_${name}`,
+      )
+      const node = asset.nodes[index]
+      assert.ok(
+        !asset.nodes.some((parent: { children?: number[] }) => parent.children?.includes(index)),
+        "exported anchors use world coordinates",
+      )
+      const point = new THREE.Vector3().fromArray(node.translation).project(camera)
+      assert.ok(
+        Math.abs(point.x) < 0.94 && Math.abs(point.y) < 0.9 && Math.abs(point.z) < 1,
+        `${name} remains inside the ${width}x${height} frame`,
+      )
+    }
+    for (const x of [-1, 0, 1]) {
+      const ray = new THREE.Raycaster()
+      ray.setFromCamera(new THREE.Vector2(x, -1), camera)
+      const floor = ray.ray.intersectPlane(
+        new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
+        new THREE.Vector3(),
+      )
+      assert.ok(
+        floor && Math.abs(floor.x) < 2.25 && floor.z < 2.4,
+        "the floor fills the lower frame",
+      )
+    }
+  }
 })
 
 test("surface charts do not overlap and contaminate other room materials", () => {
