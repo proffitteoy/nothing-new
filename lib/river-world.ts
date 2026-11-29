@@ -14,6 +14,10 @@ export async function buildRiverWorld(
   const resources = new Set<{ dispose: () => void }>()
   let closed = false
   let root: THREE.Group | null = null
+  const originalMaterial = water.material as THREE.ShaderMaterial
+  const reflect = water.onBeforeRender
+  const originalFrustumCulled = water.frustumCulled
+  let active = false
   const own = <T extends { dispose: () => void }>(resource: T): T => {
     if (closed) {
       if (resource instanceof THREE.Texture && resource.source.data instanceof ImageBitmap)
@@ -25,6 +29,11 @@ export async function buildRiverWorld(
   function dispose() {
     if (closed) return
     closed = true
+    if (active) {
+      water.material = originalMaterial
+      water.onBeforeRender = reflect
+      water.frustumCulled = originalFrustumCulled
+    }
     root?.removeFromParent()
     const bitmaps = new Set<ImageBitmap>()
     for (const resource of resources) {
@@ -251,9 +260,10 @@ export async function buildRiverWorld(
     const cellPosition = new THREE.Vector3()
     const template = root.getObjectByName("river-water-template") as THREE.Mesh
     if (!template) throw Error("River asset has no water corridor")
-    water.frustumCulled = false
     template.removeFromParent()
-    const waterMaterial = water.material as THREE.ShaderMaterial
+    const waterMaterial = own(originalMaterial.clone())
+    // Reflector updates its original uniform objects; both variants share them.
+    waterMaterial.uniforms = { ...originalMaterial.uniforms }
     waterMaterial.uniforms.riverReveal = reveal
     waterMaterial.uniforms.riverMist = mist
     waterMaterial.vertexShader = `
@@ -330,6 +340,7 @@ export async function buildRiverWorld(
     const sunOffset = new THREE.Vector3(-90, 140, -70)
     sun.position.copy(sunOffset)
     root.add(hemisphere, sun, sun.target)
+    root.visible = false
     outside.add(root)
     root.updateMatrixWorld(true)
     // The export stores a far tree mesh per 30 m cell. Combine identical atlas
@@ -367,10 +378,9 @@ export async function buildRiverWorld(
       root.add(merged)
     }
     root.visible = false
-    const reflect = water.onBeforeRender
     const visibility = treeCells.map(() => false)
     const grassVisibility = grass.map(() => false)
-    water.onBeforeRender = (...args) => {
+    const reflectRiver: typeof water.onBeforeRender = (...args) => {
       if (reveal.value === 0 || !root!.visible) return reflect.apply(water, args)
       reflection.value = 1
       treeCells.forEach((cell, index) => {
@@ -399,22 +409,57 @@ export async function buildRiverWorld(
         camera: THREE.PerspectiveCamera,
         scene: THREE.Scene,
       ) {
-        // Compile the outdoor lighting variant while the startup poster covers
-        // the canvas, rather than linking new programs during the first step.
+        // Only expose staging state during synchronous compile calls. Restore
+        // it before yielding so the live cabin can keep drawing and reflecting.
         const previous = renderer.getRenderTarget()
-        root!.visible = true
-        try {
-          await renderer.compileAsync(scene, camera)
-          // Reflection targets use linear output without the main view's tone
-          // mapping. Compile that variant too before visitors start moving.
-          renderer.setRenderTarget(water.getRenderTarget())
-          await renderer.compileAsync(scene, camera)
-          root!.visible = false
-          await renderer.compileAsync(scene, camera)
-        } finally {
-          renderer.setRenderTarget(previous)
-          root!.visible = false
+        const compile = async (outdoor: boolean, reflected = false) => {
+          if (closed || isCancelled()) throw Error("River loading cancelled")
+          root!.visible = outdoor
+          water.material = waterMaterial
+          let programs: WebGLProgram[]
+          try {
+            renderer.setRenderTarget(reflected ? water.getRenderTarget() : previous)
+            // Snapshot programs: compileAsync polls each material's mutable
+            // currentProgram, which live indoor draws can change while waiting.
+            programs = Array.from(
+              renderer.compile(scene, camera),
+              (material) =>
+                (renderer.properties.get(material) as { currentProgram: { program: WebGLProgram } })
+                  .currentProgram.program,
+            )
+          } finally {
+            renderer.setRenderTarget(previous)
+            root!.visible = false
+            water.material = originalMaterial
+          }
+          const gl = renderer.getContext()
+          const parallel = gl.getExtension("KHR_parallel_shader_compile")
+          while (true) {
+            // Check cancellation before touching programs disposed by navigation.
+            if (closed || isCancelled() || gl.isContextLost())
+              throw Error("River loading cancelled")
+            if (
+              !parallel ||
+              programs.every((program) =>
+                gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR),
+              )
+            )
+              return
+            await new Promise((resolve) => setTimeout(resolve, 10))
+          }
         }
+        await compile(true)
+        // Reflection targets use linear output. Finish each variant before
+        // changing material programs for the next one.
+        await compile(true, true)
+        await compile(false)
+      },
+      activate() {
+        if (closed) return
+        active = true
+        water.material = waterMaterial
+        water.frustumCulled = false
+        water.onBeforeRender = reflectRiver
       },
       metadata: {
         trees: Number(root.userData.trees),
