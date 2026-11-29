@@ -36,6 +36,7 @@ const lakePoints = [
 ]
 const roomCurve = new THREE.CatmullRomCurve3(roomPoints, false, "centripetal")
 const lakeCurve = new THREE.CatmullRomCurve3(lakePoints, false, "centripetal")
+lakeCurve.arcLengthDivisions = 4096
 const matrix = new THREE.Matrix4(),
   up = new THREE.Vector3(0, 1, 0)
 const orientation = (position: THREE.Vector3, target: THREE.Vector3) =>
@@ -67,10 +68,11 @@ export function directWorldCamera(camera: THREE.PerspectiveCamera, progress: num
     camera.updateProjectionMatrix()
   }
   const curve = room ? roomCurve : lakeCurve
-  curve.getPoint(t, camera.position)
+  if (room) curve.getPoint(t, camera.position)
+  else curve.getPointAt(t * t, camera.position)
   if (!room) {
     camera.position.y += 0.006 * Math.max(0, camera.position.z - 2.6)
-    curve.getTangent(t, riverDirection)
+    curve.getTangentAt(t * t, riverDirection)
     const halfView = Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * camera.aspect)
     const turnLimit = Math.max(0.03, THREE.MathUtils.degToRad(53) - halfView)
     const yaw = THREE.MathUtils.clamp(
