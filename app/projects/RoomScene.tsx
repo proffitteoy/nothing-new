@@ -191,6 +191,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     let disposed = false
     let ready = false
     let reportedReady = false
+    let riverLoading = false
+    let riverTimer: ReturnType<typeof setTimeout> | undefined
     let frame = 0
     let lastFrame = 0
     let lastDraw = 0
@@ -502,6 +504,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           reportedReady = true
           latest.current.onReady()
         }
+        if (unified && document.documentElement.dataset.startupPhase === "ready") startRiver()
         updateLabels()
         // Standard DOM diagnostics; no global debug API or persistent counters.
         canvas!.dataset.triangles = String(renderer.info.render.triangles)
@@ -677,6 +680,39 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         frame = 0
       } else schedule()
     }
+    function startRiver() {
+      if (
+        !ready ||
+        !reportedReady ||
+        disposed ||
+        riverLoading ||
+        world?.river ||
+        canvas!.dataset.riverState !== "loading"
+      )
+        return
+      riverLoading = true
+      // Let the usable cabin frame reach the screen before starting outdoor work.
+      riverTimer = setTimeout(() => {
+        void world?.loadRiver(renderer, camera).then(
+          () => {
+            if (disposed || !ready) return
+            canvas!.dataset.riverState = "ready"
+            canvas!.dataset.river = JSON.stringify(world?.river)
+            scrollRoot?.dispatchEvent(new Event("home-river-ready"))
+            schedule()
+          },
+          () => {
+            riverLoading = false
+            if (!disposed && ready) canvas!.dataset.riverState = "error"
+          },
+        )
+      }, 0)
+    }
+    function retryRiver() {
+      if (canvas!.dataset.riverState !== "error") return
+      canvas!.dataset.riverState = "loading"
+      startRiver()
+    }
     function lost(event: Event) {
       event.preventDefault()
       ready = false
@@ -693,6 +729,9 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     controls.addEventListener("change", change)
     const scrollRoot = document.getElementById("app-scroll-root")
     scrollRoot?.addEventListener("home-project-frame", schedule)
+    scrollRoot?.addEventListener("home-river-request", retryRiver)
+    window.addEventListener("online", retryRiver)
+    window.addEventListener("site-startup-phase", schedule)
     reduceMedia.addEventListener("change", update)
     canvas.addEventListener("pointerdown", down)
     canvas.addEventListener("pointermove", move)
@@ -720,8 +759,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             river: true,
             isCancelled: () => disposed,
           })
-          canvas.dataset.riverState = "ready"
-          canvas.dataset.river = JSON.stringify(world.river)
+          canvas.dataset.riverState = "loading"
           world.resize(host.clientWidth, host.clientHeight)
           world.update(navigationRef.current.progress.current, visibleTime, homeLook, false, camera)
           worldTime = world.time
@@ -780,18 +818,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           basePositions.set(object, object.position.clone())
           anchors.set(id, anchor)
         }
-        if (world) {
-          // Warm the exterior with its own sky/daylight, without the room's IBL.
-          scene.environment = null
-          daylight.visible = false
-          try {
-            await world.prepare(renderer, camera)
-          } finally {
-            scene.environment = environment.texture
-            daylight.visible = true
-          }
-        }
-        if (disposed) return
         await renderer.compileAsync(scene, camera)
         if (disposed) return
         ready = true
@@ -807,6 +833,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
 
     return () => {
       disposed = true
+      clearTimeout(riverTimer)
       clearTimeout(idleTimer)
       cancelAnimationFrame(frame)
       observer.disconnect()
@@ -822,6 +849,9 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       canvas.removeEventListener("webglcontextlost", lost)
       document.removeEventListener("visibilitychange", visibility)
       scrollRoot?.removeEventListener("home-project-frame", schedule)
+      scrollRoot?.removeEventListener("home-river-request", retryRiver)
+      window.removeEventListener("online", retryRiver)
+      window.removeEventListener("site-startup-phase", schedule)
       reduceMedia.removeEventListener("change", update)
       if (model) release(scene)
       else

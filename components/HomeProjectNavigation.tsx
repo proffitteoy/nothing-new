@@ -202,6 +202,9 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     let motionFrame = 0,
       previousTime = 0
     const reduced = matchMedia("(prefers-reduced-motion: reduce)")
+    let savedRiverProgress = Math.max(0, progress.current)
+    const riverReady = () =>
+      root.querySelector("[data-world-canvas]")?.getAttribute("data-river-state") === "ready"
     const blocked = () =>
       navigating.current ||
       modeRef.current === "free" ||
@@ -225,14 +228,20 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
         (currentPath.current !== "/" && currentPath.current !== "/projects")
       )
         return
-      const target = homeProjectProgress(root.scrollTop, height.current)
+      let target = homeProjectProgress(root.scrollTop, height.current)
+      if (!riverReady() && target > 0) {
+        target = 0
+        root.scrollTop = homeProjectScroll(0, height.current)
+        root.dispatchEvent(new Event("home-river-request"))
+      }
       const dt = previousTime ? Math.min((now - previousTime) / 1000, 0.05) : 1 / 60
       previousTime = now
+      const current = riverReady() ? progress.current : Math.min(0, progress.current)
       const p = blocked()
-        ? progress.current
+        ? current
         : reduced.matches
           ? target
-          : dampWorldProgress(progress.current, target, dt)
+          : dampWorldProgress(current, target, dt)
       progress.current = p
       const stage: Stage =
         p <= -0.999
@@ -250,7 +259,12 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       const controls = root.querySelector<HTMLElement>("[data-home-ui]")
       if (controls) controls.inert = outside === 1
       root.dispatchEvent(new Event("home-project-frame"))
-      if (p === target && location.pathname === currentPath.current && automatic.current === null)
+      if (
+        p === target &&
+        !savedRiverProgress &&
+        location.pathname === currentPath.current &&
+        automatic.current === null
+      )
         history.replaceState(
           { ...history.state, homeProjectCheckpoint: { path: location.pathname, progress: p } },
           "",
@@ -274,6 +288,13 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       }
       if (!motionFrame) motionFrame = requestAnimationFrame(sync)
     }
+    const outdoorReady = () => {
+      if (savedRiverProgress > 0) {
+        root.scrollTop = homeProjectScroll(savedRiverProgress, height.current)
+        savedRiverProgress = 0
+      }
+      scroll()
+    }
     const wheel = (event: WheelEvent) => {
       if (event.ctrlKey) return
       const target = event.target as Element
@@ -288,6 +309,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
         return
       }
       cancelReturn()
+      savedRiverProgress = 0
       // Wheel and keyboard input share the same native scroll target.
       event.preventDefault()
       root.scrollTop +=
@@ -314,6 +336,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       if (amount) {
         event.preventDefault()
         cancelReturn()
+        savedRiverProgress = 0
         root.scrollTop += amount
       }
     }
@@ -346,6 +369,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       if (destination.origin !== location.origin || destination.pathname === currentPath.current)
         return
       navigating.current = true
+      savedRiverProgress = 0
       cancelReturn()
       cancelAnimationFrame(motionFrame)
       motionFrame = 0
@@ -367,6 +391,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     root.addEventListener("wheel", wheel, { passive: false })
     root.addEventListener("home-project-mode", updateLock)
     root.addEventListener("home-project-status", updateLock)
+    root.addEventListener("home-river-ready", outdoorReady)
     window.addEventListener("keydown", keyboard)
     window.addEventListener("resize", resize)
     window.addEventListener("site-startup-phase", updateLock)
@@ -391,6 +416,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       root.removeEventListener("wheel", wheel)
       root.removeEventListener("home-project-mode", updateLock)
       root.removeEventListener("home-project-status", updateLock)
+      root.removeEventListener("home-river-ready", outdoorReady)
       window.removeEventListener("keydown", keyboard)
       window.removeEventListener("resize", resize)
       window.removeEventListener("site-startup-phase", updateLock)

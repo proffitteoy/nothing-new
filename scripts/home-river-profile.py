@@ -80,6 +80,7 @@ with sync_playwright() as p:
     page.goto(args.url,wait_until='networkidle')
     page.wait_for_selector('[data-world-canvas][data-home-artwork=ready]',state='attached',timeout=60000)
     page.wait_for_function("document.documentElement.dataset.startupPhase==='ready'")
+    page.wait_for_selector('[data-world-canvas][data-river-state=ready]',state='attached',timeout=60000)
     page.mouse.move(720,450)
     page.wait_for_timeout(1000)
     if args.valley_only:

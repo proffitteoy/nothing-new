@@ -351,6 +351,7 @@ export async function buildCabinWorld(
   options: { river?: boolean; isCancelled?: () => boolean } = {},
 ) {
   let river: Awaited<ReturnType<typeof import("./river-world").buildRiverWorld>> | undefined
+  let riverReady = false
   const world = new THREE.Group()
   world.name = "home-interior-world"
   scene.add(world)
@@ -753,7 +754,7 @@ export async function buildCabinWorld(
       mesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
       mesh.geometry.setIndex(indices)
       mesh.geometry.computeBoundingSphere()
-      if (water) river?.resizeWater(mesh.geometry)
+      if (water && riverReady) river?.resizeWater(mesh.geometry)
     }
     ink?.refresh()
   }
@@ -794,18 +795,6 @@ export async function buildCabinWorld(
         loaded.add(texture)
         homeUniforms[names[i]].value = texture
       }),
-      ...(options.river
-        ? [
-            (async () => {
-              const { buildRiverWorld } = await import("./river-world")
-              river = await buildRiverWorld(
-                outside,
-                lake,
-                () => failed || options.isCancelled?.() === true,
-              )
-            })(),
-          ]
-        : []),
     ])
   } catch (error) {
     river?.dispose()
@@ -837,7 +826,7 @@ export async function buildCabinWorld(
     waterMaterial.uniforms.seconds.value = seconds
     const entry = homeUniforms.uRiverEntry.value
     const landscapeBlend =
-      options.river && camera
+      riverReady && camera
         ? THREE.MathUtils.smootherstep(
             camera.position.z,
             entry.z - Math.min(400, (entry.z - HOME_POSITION.z) * 0.23),
@@ -846,7 +835,7 @@ export async function buildCabinWorld(
         : 0
     homeUniforms.uLandscapeBlend.value = landscapeBlend
     if (options.river) exteriorMaterial.depthWrite = landscapeBlend === 0
-    if (camera) river?.update(camera, seconds, landscapeBlend)
+    if (riverReady && camera) river?.update(camera, seconds, landscapeBlend)
     // The photographed interior is a one-sided wall assembly, like the shipped
     // room's wall cutaways. Cull its whole rear, including bevels, when the eye
     // is outside. While crossing the aperture the frame is out of view already;
@@ -881,14 +870,38 @@ export async function buildCabinWorld(
     },
     resize,
     update,
-    prepare: (renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) =>
-      river?.prepare(renderer, camera, scene),
-    river: river?.metadata,
+    async loadRiver(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
+      if (!options.river || failed || riverReady) return
+      const cancelled = () => failed || options.isCancelled?.() === true
+      const { buildRiverWorld } = await import("./river-world")
+      if (cancelled()) return
+      try {
+        river = await buildRiverWorld(outside, lake, cancelled)
+        if (cancelled()) return river.dispose()
+        river.place(homeUniforms.uRiverEntry.value)
+        await river.prepare(renderer, camera, scene)
+        if (cancelled()) return river.dispose()
+        // Attach the corridor and its shader atomically after staging succeeds.
+        riverReady = true
+        resize(width, height)
+        river.activate()
+        invalidate()
+      } catch (error) {
+        riverReady = false
+        river?.dispose()
+        river = undefined
+        throw error
+      }
+    },
+    get river() {
+      return riverReady ? river?.metadata : undefined
+    },
     get riverReveal() {
       return homeUniforms.uLandscapeBlend.value
     },
     lowerDetail: () => river?.lowerDetail(),
     dispose: () => {
+      failed = true
       ink?.dispose()
       river?.dispose()
     },
