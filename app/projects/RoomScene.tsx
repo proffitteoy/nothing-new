@@ -145,6 +145,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     daylight.shadow.bias = -0.00015
     daylight.shadow.radius = 4
     daylight.shadow.blurSamples = 8
+    daylight.shadow.needsUpdate = true
     scene.add(daylight, daylight.target)
     const camera = new THREE.PerspectiveCamera(47, 1, 0.05, unified ? 700 : 35)
     const controls = new OrbitControls(camera, canvas)
@@ -378,7 +379,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function render(now: number) {
       frame = 0
       if (disposed || document.visibilityState !== "visible") return
-      if (unified && !isReduced() && now - lastDraw < 1000 / 45 - 0.5) {
+      if (unified && !isReduced() && now - lastDraw < 1000 / 60 - 0.5) {
         schedule()
         return
       }
@@ -428,6 +429,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       // Native hit areas and picking use the pose before renderer.render does.
       // Reduced motion may draw only this frame, so no stale view matrix can remain.
       camera.updateMatrixWorld()
+      daylight.shadow.autoUpdate = !unified || navigationRef.current.progress.current <= 0
       world?.update(
         navigationRef.current.progress.current,
         visibleTime,
@@ -512,10 +514,10 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             if (!sampleStart) sampleStart = now
             sampleFrames++
             if (now - sampleStart > 3000) {
-              if ((sampleFrames * 1000) / (now - sampleStart) < 27) {
+              if ((sampleFrames * 1000) / (now - sampleStart) < 40) {
                 if (quality > 0.75) {
                   quality = Math.max(0.75, quality - 0.25)
-                  resize()
+                  renderer.setPixelRatio(targetPixelRatio())
                 } else world?.lowerDetail()
               }
               sampleStart = now
@@ -762,6 +764,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           basePositions.set(object, object.position.clone())
           anchors.set(id, anchor)
         }
+        await world?.prepare(renderer, camera)
+        if (disposed) return
         await renderer.compileAsync(scene, camera)
         if (disposed) return
         ready = true

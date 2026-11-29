@@ -384,6 +384,7 @@ export async function buildCabinWorld(
     uWorldTime: { value: 0 },
     uAmbientBlend: { value: 0 },
     uLandscapeBlend: { value: 0 },
+    uRiverMist: { value: 0 },
     uInteriorOpacity: { value: 1 },
     uReveal: { value: 0 },
     uWindowCrop: { value: 0 },
@@ -462,6 +463,7 @@ export async function buildCabinWorld(
     uniform mat3 uPanoramaProjection;
     uniform float uLinearOutput;
     uniform float uLandscapeBlend;
+    uniform float uRiverMist;
     void main(){
       vec2 pixel=vec2(homeUv.x,1.-homeUv.y)*uSize;
       vec2 p=(pixel-uLakeRect.xy)/uLakeRect.zw;
@@ -478,6 +480,7 @@ export async function buildCabinWorld(
         exterior=mix(exterior,cloud.rgb,cloud.a*coverage);
       }
       float edgeCoverage=${options.river ? "mix(1.,rise(0.,.025,panoramaUv.x)*(1.-rise(.975,1.,panoramaUv.x)),uLandscapeBlend)" : "1."};
+      exterior=mix(exterior,vec3(.72549,.80392,.84706),uRiverMist);
       if(uLinearOutput>.5) exterior=mix(exterior,pow(max(exterior,vec3(0.)),vec3(2.2)),uLandscapeBlend);
       colour=vec4(exterior,edgeCoverage);
     }`
@@ -505,6 +508,7 @@ export async function buildCabinWorld(
   })
   if (options.river) {
     exteriorMaterial.transparent = true
+    exteriorMaterial.forceSinglePass = true
     exteriorMaterial.depthWrite = false
   }
   // Reflect the actual scene about y=0. No photographed reflection, mirrored
@@ -808,13 +812,18 @@ export async function buildCabinWorld(
     homeUniforms.uAmbientBlend.value = Math.min(1, seconds / 1.2)
     waterMaterial.uniforms.seconds.value = seconds
     const landscapeBlend =
-      options.river && camera ? THREE.MathUtils.smoothstep(camera.position.z, 6, 120) : 0
+      options.river && camera ? THREE.MathUtils.smoothstep(camera.position.z, 6, 260) : 0
     homeUniforms.uLandscapeBlend.value = landscapeBlend
+    homeUniforms.uRiverMist.value =
+      options.river && camera
+        ? 0.82 *
+          THREE.MathUtils.smootherstep(camera.position.z, 6, 80) *
+          (1 - THREE.MathUtils.smootherstep(camera.position.z, 120, 280))
+        : 0
     if (options.river) {
-      exteriorMaterial.transparent = landscapeBlend > 0
       exteriorMaterial.depthWrite = landscapeBlend === 0
     }
-    if (camera) river?.update(camera, seconds, landscapeBlend)
+    if (camera) river?.update(camera, seconds, landscapeBlend, homeUniforms.uRiverMist.value)
     // The photographed interior is a one-sided wall assembly, like the shipped
     // room's wall cutaways. Cull its whole rear, including bevels, when the eye
     // is outside. While crossing the aperture the frame is out of view already;
@@ -843,6 +852,8 @@ export async function buildCabinWorld(
     time: homeUniforms.uTime,
     resize,
     update,
+    prepare: (renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) =>
+      river?.prepare(renderer, camera, scene),
     river: river?.metadata,
     get riverReveal() {
       return homeUniforms.uLandscapeBlend.value

@@ -60,6 +60,22 @@ test("both camera branches are continuous and exactly reversible", () => {
   assert.ok(camera.quaternion.angleTo(junction.quaternion) < 1e-7)
 })
 
+test("equal scroll steps do not lurch when the outdoor camera crosses a curve control point", () => {
+  const camera = new THREE.PerspectiveCamera(47, 1.6)
+  const previousPosition = HOME_POSITION.clone()
+  let previousDistance = 0
+  for (let i = 1; i <= 2000; i++) {
+    directWorldCamera(camera, i / 2000)
+    const distance = camera.position.distanceTo(previousPosition)
+    if (i > 40) {
+      assert.ok(distance / previousDistance < 1.1, `sudden acceleration at ${i / 2000}`)
+      assert.ok(previousDistance / distance < 1.1, `sudden deceleration at ${i / 2000}`)
+    }
+    previousPosition.copy(camera.position)
+    previousDistance = distance
+  }
+})
+
 test("wide scenic views stay inside the photographic horizon and return to the project FOV", () => {
   const camera = new THREE.PerspectiveCamera(47, 3440 / 1440)
   for (let i = 0; i <= 1000; i++) {

@@ -70,15 +70,29 @@ export async function buildRiverWorld(
     if (isCancelled()) throw Error("River loading cancelled")
     const time = { value: 0 }
     const reveal = { value: 0 }
+    const reflection = { value: 0 }
+    const mist = { value: 0 }
     const fogColor = { value: new THREE.Color("#b9cdd8") }
     const grass: THREE.InstancedMesh[] = []
     const materials = new Map<string, THREE.Material>()
     const lodNodes: THREE.Object3D[] = []
     root.traverse((object) => {
-      if (Array.isArray(object.userData.riverLodDistances)) lodNodes.push(object)
+      if (!Array.isArray(object.userData.riverLodDistances)) return
+      lodNodes.push(object)
+      if (object.children.length !== 2) return
+      const tree = !!object.children[1].getObjectByProperty("isInstancedMesh", true)
+      object.children.forEach((level, index) => {
+        level.traverse((child) => {
+          child.userData.riverTreeDetail = tree ? (index === 0 ? 1 : -1) : 2
+        })
+      })
+    })
+    root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return
-      object.castShadow = object.userData.riverShadow === true
-      object.receiveShadow = object.userData.riverReceiveShadow === true
+      // Outdoor contact shading is baked into the terrain. Full foliage VSM
+      // passes cost more than the visible scene; keep live shadows in the room.
+      object.castShadow = false
+      object.receiveShadow = false
       const role = String(object.userData.riverMaterial ?? "fog")
       if (role === "grass" && object instanceof THREE.InstancedMesh) grass.push(object)
       if ((role === "terrain" || role === "bed") && !object.geometry.getAttribute("_skylight"))
@@ -90,21 +104,39 @@ export async function buildRiverWorld(
           ),
         )
       const source = object.material as THREE.Material
-      const key = source.uuid + ":" + role
+      const detail = Number(object.userData.riverTreeDetail ?? 0)
+      const key = source.uuid + ":" + role + ":" + detail
       if (!materials.has(key)) {
         const material = own(source.clone())
         material.forceSinglePass = true
+        material.transparent = true
+        material.depthWrite = true
         ;(material as THREE.MeshBasicMaterial).fog = false
         if (material instanceof THREE.MeshBasicMaterial) material.toneMapped = false
-        material.customProgramCacheKey = () => "river-v1:" + role
+        material.customProgramCacheKey = () => "river-v2:" + role + ":" + detail
         material.onBeforeCompile = (shader) => {
           shader.uniforms.riverSeconds = time
           shader.uniforms.riverReveal = reveal
+          shader.uniforms.riverReflection = reflection
+          shader.uniforms.riverMist = mist
           shader.uniforms.riverFogColor = fogColor
           shader.vertexShader = "varying vec3 vRiverWorld;\n" + shader.vertexShader
           shader.fragmentShader =
             `varying vec3 vRiverWorld;
-            uniform vec3 riverFogColor;uniform float riverReveal;\n` + shader.fragmentShader
+            uniform vec3 riverFogColor;uniform float riverReveal,riverReflection;
+            uniform float riverMist;\n` + shader.fragmentShader
+          // Keep the pipeline and depth state fixed through entry. Distant banks
+          // emerge in the haze before nearby details, without a final opaque switch.
+          shader.fragmentShader = shader.fragmentShader.replace(
+            "#include <clipping_planes_fragment>",
+            `#include <clipping_planes_fragment>
+            float riverRange=length(vRiverWorld.xz-cameraPosition.xz);
+            float riverOnset=mix(.36,.02,smoothstep(60.,460.,vRiverWorld.z));
+            float riverCoverage=smoothstep(riverOnset,riverOnset+.62,riverReveal);
+            float riverFine=1.-smoothstep(24.,40.,riverRange);
+            float riverLod=${detail === 1 ? "riverFine" : detail === -1 ? "mix(1.-riverFine,1.,riverReflection)" : detail === 2 ? "1.-smoothstep(mix(90.,60.,riverReflection),mix(160.,100.,riverReflection),riverRange)" : "1."};
+            if(riverCoverage*riverLod<.002) discard;`,
+          )
           const wind =
             role === "grass"
               ? `
@@ -129,10 +161,17 @@ export async function buildRiverWorld(
             `
             float riverDistance=length(vRiverWorld-cameraPosition);
             float riverHeight=max(0.,(vRiverWorld.y+cameraPosition.y)*.5-4.);
-            float riverFog=1.-exp(-riverDistance*.0014*exp(-riverHeight*.025));
+            float riverFog=1.-exp(-riverDistance*mix(.009,.0014,riverCoverage)*exp(-riverHeight*.025));
             gl_FragColor.rgb=mix(gl_FragColor.rgb,riverFogColor,riverFog);
-            gl_FragColor.a*=riverReveal;
+            // alphaTest already cut out empty leaf pixels. Normalize the kept
+            // pixels so the atlas never behaves like translucent glass.
+            gl_FragColor.a=riverCoverage*riverLod;
             #include <tonemapping_fragment>`,
+          )
+          shader.fragmentShader = shader.fragmentShader.replace(
+            "#include <dithering_fragment>",
+            `#include <dithering_fragment>
+            gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.72549,.80392,.84706),riverMist);`,
           )
           if (role !== "terrain" && role !== "bed") return
           Object.assign(shader.uniforms, {
@@ -201,26 +240,22 @@ export async function buildRiverWorld(
       }
       object.material = materials.get(key)!
     })
-    for (const object of lodNodes) {
-      const distances = object.userData.riverLodDistances as number[]
-      const lod = new THREE.LOD()
-      lod.name = object.name
-      lod.position.copy(object.position)
-      lod.quaternion.copy(object.quaternion)
-      lod.scale.copy(object.scale)
-      lod.userData = object.userData
-      const parent = object.parent!
-      for (const [index, child] of [...object.children].entries())
-        lod.addLevel(child, distances[index], 0)
-      parent.add(lod)
-      parent.remove(object)
-    }
+    const treeCells = lodNodes.filter(
+      (object) =>
+        object.children.length === 2 &&
+        object.children[1].getObjectByProperty("isInstancedMesh", true),
+    )
+    const rockCells = lodNodes.filter(
+      (object) => object.children.length === 2 && !treeCells.includes(object),
+    )
+    const cellPosition = new THREE.Vector3()
     const template = root.getObjectByName("river-water-template") as THREE.Mesh
     if (!template) throw Error("River asset has no water corridor")
     water.frustumCulled = false
     template.removeFromParent()
     const waterMaterial = water.material as THREE.ShaderMaterial
     waterMaterial.uniforms.riverReveal = reveal
+    waterMaterial.uniforms.riverMist = mist
     waterMaterial.vertexShader = `
       uniform mat4 textureMatrix;uniform float riverReveal;
       attribute vec3 riverWaterPosition;
@@ -232,7 +267,7 @@ export async function buildRiverWorld(
         gl_Position=projectionMatrix*modelViewMatrix*vec4(point,1.);
       }`
     waterMaterial.fragmentShader = `
-      uniform sampler2D tDiffuse;uniform float seconds;uniform float riverReveal;
+      uniform sampler2D tDiffuse;uniform float seconds;uniform float riverReveal,riverMist;
       varying vec4 reflectionUv;varying vec3 waterPoint;
       float hash3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
       float noise3(vec3 p){
@@ -268,6 +303,7 @@ export async function buildRiverWorld(
         vec3 lakeReflected=texture2D(tDiffuse,clamp(lakeUv,vec2(.001),vec2(.999))).rgb;
         vec3 lakeColour=pow(max(mix(vec3(.018,.095,.135),pow(max(lakeReflected,vec3(0.)),vec3(2.2)),lakeFresnel),vec3(0.)),vec3(1./2.2));
         gl_FragColor=vec4(mix(lakeColour,riverColour,riverReveal),mix(1.,.45+.55*fresnel,riverReveal));
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.72549,.80392,.84706),riverMist);
       }`
     waterMaterial.transparent = true
     waterMaterial.depthWrite = false
@@ -276,9 +312,9 @@ export async function buildRiverWorld(
       own(new THREE.SphereGeometry(5000, 32, 20)),
       own(
         new THREE.ShaderMaterial({
-          uniforms: { riverReveal: reveal },
+          uniforms: { riverReveal: reveal, riverMist: mist },
           vertexShader: `varying vec3 skyPoint;void main(){skyPoint=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-          fragmentShader: `varying vec3 skyPoint;void main(){float h=smoothstep(0.,.65,normalize(skyPoint).y);gl_FragColor=vec4(mix(vec3(.749,.847,.902),vec3(.325,.608,.808),h),1.);}`,
+          fragmentShader: `varying vec3 skyPoint;uniform float riverMist;void main(){float h=smoothstep(0.,.65,normalize(skyPoint).y);vec3 colour=mix(vec3(.749,.847,.902),vec3(.325,.608,.808),h);gl_FragColor=vec4(mix(colour,vec3(.72549,.80392,.84706),riverMist),1.);}`,
           side: THREE.BackSide,
           depthWrite: false,
           transparent: false,
@@ -292,24 +328,94 @@ export async function buildRiverWorld(
     const hemisphere = new THREE.HemisphereLight("#dbeafa", "#5b6152", 1.65)
     const sun = new THREE.DirectionalLight("#fff5e2", 3.2)
     const sunOffset = new THREE.Vector3(-90, 140, -70)
-    sun.castShadow = true
-    sun.shadow.mapSize.set(2048, 2048)
-    Object.assign(sun.shadow.camera, {
-      left: -90,
-      right: 90,
-      top: 90,
-      bottom: -90,
-      near: 1,
-      far: 360,
-    })
-    sun.shadow.camera.updateProjectionMatrix()
-    sun.shadow.normalBias = 0.12
-    sun.shadow.bias = -0.0001
-    own(sun.shadow)
+    sun.position.copy(sunOffset)
     root.add(hemisphere, sun, sun.target)
     outside.add(root)
+    root.updateMatrixWorld(true)
+    // The export stores a far tree mesh per 30 m cell. Combine identical atlas
+    // meshes so both the main view and reflection submit three batches, not hundreds.
+    const farBatches = new Map<string, THREE.InstancedMesh[]>()
+    for (const cell of treeCells) {
+      cell.children[1].visible = false
+      cell.children[1].traverse((object) => {
+        if (!(object instanceof THREE.InstancedMesh)) return
+        const material = object.material as THREE.Material
+        const key = object.geometry.uuid + ":" + material.uuid
+        if (!farBatches.has(key)) farBatches.set(key, [])
+        farBatches.get(key)!.push(object)
+      })
+    }
+    const inverseRoot = root.matrixWorld.clone().invert()
+    const instance = new THREE.Matrix4()
+    for (const batch of farBatches.values()) {
+      const merged = own(
+        new THREE.InstancedMesh(
+          batch[0].geometry,
+          batch[0].material,
+          batch.reduce((count, mesh) => count + mesh.count, 0),
+        ),
+      )
+      let index = 0
+      for (const mesh of batch)
+        for (let i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, instance)
+          instance.premultiply(mesh.matrixWorld).premultiply(inverseRoot)
+          merged.setMatrixAt(index++, instance)
+        }
+      merged.computeBoundingSphere()
+      merged.name = "river-batched-tree-atlas"
+      root.add(merged)
+    }
     root.visible = false
+    const reflect = water.onBeforeRender
+    const visibility = treeCells.map(() => false)
+    const grassVisibility = grass.map(() => false)
+    water.onBeforeRender = (...args) => {
+      if (reveal.value === 0 || !root!.visible) return reflect.apply(water, args)
+      reflection.value = 1
+      treeCells.forEach((cell, index) => {
+        visibility[index] = cell.children[0].visible
+        cell.children[0].visible = false
+      })
+      grass.forEach((mesh, index) => {
+        grassVisibility[index] = mesh.visible
+        mesh.visible = false
+      })
+      try {
+        reflect.apply(water, args)
+      } finally {
+        reflection.value = 0
+        treeCells.forEach((cell, index) => {
+          cell.children[0].visible = visibility[index]
+        })
+        grass.forEach((mesh, index) => {
+          mesh.visible = grassVisibility[index]
+        })
+      }
+    }
     return {
+      async prepare(
+        renderer: THREE.WebGLRenderer,
+        camera: THREE.PerspectiveCamera,
+        scene: THREE.Scene,
+      ) {
+        // Compile the outdoor lighting variant while the startup poster covers
+        // the canvas, rather than linking new programs during the first step.
+        const previous = renderer.getRenderTarget()
+        root!.visible = true
+        try {
+          await renderer.compileAsync(scene, camera)
+          // Reflection targets use linear output without the main view's tone
+          // mapping. Compile that variant too before visitors start moving.
+          renderer.setRenderTarget(water.getRenderTarget())
+          await renderer.compileAsync(scene, camera)
+          root!.visible = false
+          await renderer.compileAsync(scene, camera)
+        } finally {
+          renderer.setRenderTarget(previous)
+          root!.visible = false
+        }
+      },
       metadata: {
         trees: Number(root.userData.trees),
         treesLeft: Number(root.userData.treesLeft),
@@ -317,6 +423,7 @@ export async function buildRiverWorld(
         routeLength: Number(root.userData.routeLength),
         densityVertices: Number(root.userData.densityVertices),
         bytes: manifest.files.reduce((sum, file) => sum + file.bytes, 0),
+        farTreeBatches: farBatches.size,
       },
       resizeWater(geometry: THREE.BufferGeometry, columns: number, rows: number) {
         const points = new Float32Array((columns + 1) * (rows + 1) * 3)
@@ -328,24 +435,33 @@ export async function buildRiverWorld(
           }
         geometry.setAttribute("riverWaterPosition", new THREE.Float32BufferAttribute(points, 3))
       },
-      update(camera: THREE.PerspectiveCamera, seconds: number, blend: number) {
+      update(
+        camera: THREE.PerspectiveCamera,
+        seconds: number,
+        blend: number,
+        entranceMist: number,
+      ) {
         time.value = seconds
         reveal.value = blend
+        mist.value = entranceMist
         root!.visible = blend > 0
-        for (const material of materials.values()) {
-          material.transparent = blend < 1
-          material.depthWrite = blend === 1
+        for (const cell of treeCells) {
+          cellPosition.setFromMatrixPosition(cell.matrixWorld)
+          const distance = Math.hypot(
+            cellPosition.x - camera.position.x,
+            cellPosition.z - camera.position.z,
+          )
+          cell.children[0].visible = distance < 64
         }
-        waterMaterial.transparent = blend > 0
+        for (const cell of rockCells) {
+          cellPosition.setFromMatrixPosition(cell.matrixWorld)
+          cell.children[0].visible =
+            Math.hypot(cellPosition.x - camera.position.x, cellPosition.z - camera.position.z) < 220
+          cell.children[1].visible = false
+        }
         waterMaterial.depthWrite = blend === 0
         water.rotation.x = -Math.PI / 2 - Math.atan(0.006 * blend)
         water.position.y = -0.006 * 2.6 * blend
-        sun.target.position.set(
-          Math.round(camera.position.x / 8) * 8,
-          0,
-          Math.round(camera.position.z / 8) * 8,
-        )
-        sun.position.copy(sun.target.position).add(sunOffset)
       },
       lowerDetail() {
         for (const mesh of grass) mesh.count = Math.max(2000, Math.round(mesh.count * 0.75))
