@@ -33,13 +33,21 @@ detail_image = bpy.data.images.load(str(SOURCE / "study-details.png"))
 detail_image.pack()
 
 
-def material(name, color, roughness=.6):
+def material(name, color, roughness=.6, grain=0):
     m = bpy.data.materials.new(name)
     m.diffuse_color = (*color, 1)
     m.use_nodes = True
     p = m.node_tree.nodes.get("Principled BSDF")
     p.inputs["Base Color"].default_value = (*color, 1)
     p.inputs["Roughness"].default_value = roughness
+    if grain:
+        noise = m.node_tree.nodes.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = grain
+        bump = m.node_tree.nodes.new("ShaderNodeBump")
+        bump.inputs["Distance"].default_value = .00012
+        bump.inputs["Strength"].default_value = .22
+        m.node_tree.links.new(noise.outputs["Fac"], bump.inputs["Height"])
+        m.node_tree.links.new(bump.outputs["Normal"], p.inputs["Normal"])
     return m
 
 
@@ -49,7 +57,7 @@ cream = material("Powder coated chalk white", (.76, .80, .83), .55)
 paper = material("Neutral white paper", (.86, .87, .86), .87)
 ink = material("Charcoal anodized aluminium", (.019, .023, .028), .36)
 rubber = material("Black rubber and mesh", (.014, .016, .019), .86)
-blue = material("Slate blue cloth", (.13, .19, .235), .86)
+blue = material("Slate blue cloth", (.13, .19, .235), .86, 480)
 blue_light = material("Cool screen white", (.45, .63, .76), .48)
 pink = material("Muted terracotta", (.38, .17, .105), .68)
 wall = material("Mineral white plaster", (.78, .81, .84), .91)
@@ -60,6 +68,11 @@ screen_white = material("LCD white", (.52, .59, .64), .45)
 screen_dark = material("LCD charcoal", (.008, .014, .023), .45)
 coffee = material("Fresh coffee", (.018, .010, .006), .24)
 ceramic = material("Glazed porcelain", (.73, .79, .82), .26)
+plastic = material("Satin black ABS", (.016,.020,.026), .57)
+felt = material("Woven charcoal desk felt", (.045,.051,.057), .94, 650)
+cork = material("Fine natural cork", (.29,.20,.12), .94, 340)
+chrome = material("Steel fasteners", (.32,.35,.38), .29)
+chrome.node_tree.nodes.get("Principled BSDF").inputs["Metallic"].default_value = 1
 gold.node_tree.nodes.get("Principled BSDF").inputs["Metallic"].default_value = 1
 ink.node_tree.nodes.get("Principled BSDF").inputs["Metallic"].default_value = .65
 
@@ -193,7 +206,7 @@ def box(name, pos, size, mat, bevel=.003, rot=None):
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     if bevel:
         b = o.modifiers.new("Soft manufactured edges", "BEVEL")
-        b.width, b.segments = bevel, 5 if bevel >= .004 else 2
+        b.width, b.segments = bevel, 5 if bevel >= .004 else 2 if bevel >= .001 else 1
         bpy.ops.object.modifier_apply(modifier=b.name)
         o.modifiers.new("Weighted normals", "WEIGHTED_NORMAL")
         bpy.ops.object.modifier_apply(modifier="Weighted normals")
@@ -288,13 +301,14 @@ def furniture(asset, pos, height, yaw=0, ratio=1):
     return meshes
 
 
-def line(name, points, mat, radius=.009):
+def line(name, points, mat, radius=.009, closed=False):
     curve = bpy.data.curves.new(name, "CURVE")
     curve.dimensions = "3D"
-    curve.resolution_u = 5
-    curve.bevel_depth, curve.bevel_resolution = radius, 2
+    curve.resolution_u = 1 if closed else 4 if radius < .004 else 5
+    curve.bevel_depth, curve.bevel_resolution = radius, 1 if radius < .004 else 2
     s = curve.splines.new("BEZIER")
     s.bezier_points.add(len(points)-1)
+    s.use_cyclic_u = closed
     for p, v in zip(s.bezier_points, points):
         p.co = v
         p.handle_left_type = p.handle_right_type = "AUTO"
@@ -305,6 +319,75 @@ def line(name, points, mat, radius=.009):
     bpy.ops.object.convert(target="MESH")
     o.select_set(False)
     return finish(o, name, mat)
+
+
+def sheet(name, pos, size, surface=None, curl=.0015, angle=0):
+    # A resting centre and a slightly lifted free corner, with actual paper thickness.
+    w,h = size
+    vertices,faces = [],[]
+    for j in range(5):
+        v = j/4
+        for i in range(7):
+            u = i/6
+            lift = curl*max(0,(u-.66)/.34)**2*v*v
+            vertices.append(((u-.5)*w,(v-.5)*h,lift))
+    for j in range(4):
+        for i in range(6):
+            a=j*7+i
+            faces.append((a,a+1,a+8,a+7))
+    mesh=bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices,[],faces)
+    obj=bpy.data.objects.new(name,mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.location=pos
+    obj.rotation_euler.z=math.radians(angle)
+    finish(obj,name,printed if surface else paper)
+    if surface:
+        mesh.materials.append(paper)
+        uv=mesh.uv_layers.new(name="DetailUV")
+        x,y,pw,ph=details["surfaces"][surface]
+        for loop in mesh.loops:
+            point=mesh.vertices[loop.vertex_index].co
+            uv.data[loop.index].uv=((x+pw*(point.x/w+.5))/4096,1-(y+ph*(.5-point.y/h))/4096)
+    bpy.context.view_layer.objects.active=obj
+    thick=obj.modifiers.new("Paper edge", "SOLIDIFY")
+    thick.thickness,thick.offset=.00018,-1
+    if surface: thick.material_offset=thick.material_offset_rim=1
+    bpy.ops.object.modifier_apply(modifier=thick.name)
+    if surface:
+        attr=obj.data.attributes.new("detail_surface","INT","FACE")
+        for face in obj.data.polygons:
+            if face.material_index==0: attr.data[face.index].value=detail_ids.index(surface)+1
+    return obj
+
+
+def cushion(name, pos, size, mat, rot=None):
+    w,d,h=size
+    radius=min(w,d)*.13
+    outline=[]
+    for cx,cy,start in [(w/2-radius,d/2-radius,0),(-w/2+radius,d/2-radius,90),
+                        (-w/2+radius,-d/2+radius,180),(w/2-radius,-d/2+radius,270)]:
+        for i in range(5):
+            a=math.radians(start+i*90/4)
+            outline.append((cx+radius*math.cos(a),cy+radius*math.sin(a)))
+    vertices=[(x*scale,y*scale,z) for scale,z in [(.94,-h/2),(1,-h*.2),(1,h*.2),(.94,h/2)] for x,y in outline]
+    count=len(outline)
+    faces=[tuple(reversed(range(count))),tuple(range(3*count,4*count))]
+    for k in range(3):
+        for i in range(count):
+            j=(i+1)%count
+            faces.append((k*count+i,k*count+j,(k+1)*count+j,(k+1)*count+i))
+    mesh=bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices,[],faces)
+    obj=bpy.data.objects.new(name,mesh)
+    bpy.context.collection.objects.link(obj)
+    for face in mesh.polygons: face.use_smooth=face.index>1
+    start=len(groups[current])
+    finish(obj,name,mat)
+    seam=line(name+" sewn piping",[(x*.98,y*.98,h*.30) for x,y in outline],mat,.0012,closed=True)
+    rotation=Matrix.Identity(4) if rot is None else rot.to_4x4()
+    for part in groups[current][start:]: part.matrix_world=Matrix.Translation(Vector(pos))@rotation@part.matrix_world
+    return obj
 
 
 def text(name, body, pos, size, mat, rot=(math.pi/2, 0, 0)):
@@ -343,12 +426,15 @@ def detail_plane(name, pos, size, surface, display=False, rot=(math.pi/2, 0, 0))
     return finish(obj, name, lcd if display else printed)
 
 
-def transform_objects(objects, pivot, degrees, axis="Z"):
+def transform_objects(objects, pivot, degrees, axis="Z", support=None, offset=(0,0,0)):
     centre = Vector(pivot)
-    transform = Matrix.Translation(centre) @ Matrix.Rotation(math.radians(degrees), 4, axis) @ Matrix.Translation(-centre)
+    transform = Matrix.Translation(Vector(offset)+centre) @ Matrix.Rotation(math.radians(degrees), 4, axis) @ Matrix.Translation(-centre)
     bpy.context.view_layer.update()
     for obj in objects:
         obj.matrix_world = transform @ obj.matrix_world
+    if support is not None:
+        bottom=min((obj.matrix_world@Vector(corner)).z for obj in objects if obj.type=="MESH" for corner in obj.bound_box)
+        for obj in objects: obj.matrix_world.translation.z += support-bottom
 
 
 def keycap(name, pos, width, depth, height, mat, surface):
@@ -384,7 +470,7 @@ def keycap(name, pos, width, depth, height, mat, surface):
 def volume(index, pos, thickness=.035, depth=.225, height=.27, angle=0, lean=0, stacked=False):
     item = details["books"][index]
     color = tuple(((int(item["color"][i:i+2],16)/255+.055)/1.055)**2.4 for i in [1,3,5])
-    cloth = material(item["title"]+" bookcloth", color, .82)
+    cloth = material(item["title"]+" bookcloth", color, .88, 550)
     start = len(groups[current])
     # Local book origin is the centre of its lower edge; spine faces -Y.
     for side in [-1,1]:
@@ -395,6 +481,8 @@ def volume(index, pos, thickness=.035, depth=.225, height=.27, angle=0, lean=0, 
     # Small grooves where the covers hinge; endpaper remains visible from above.
     for side in [-1,1]:
         box("Spine hinge",(side*(thickness/2-.002),-depth/2-.00015,height/2),(.00055,.0003,height-.009),cloth,0)
+    for z in [.004,height-.004]:
+        cylinder("Woven binding headband",(0,-depth/2+.006,z),.0012,thickness-.008,paper,8,(0,math.pi/2,0))
     objects = groups[current][start:]
     rotation = Matrix.Rotation(math.radians(angle),4,"Z") @ Matrix.Rotation(math.radians(90 if stacked else lean),4,"Y")
     if stacked:
@@ -411,8 +499,8 @@ def monitor(name, pos, width, height, surface, tilt):
     x,y,z = pos
     start = len(groups[current])
     box(name+" thin front bezel",(x,y,z),(width,.013,height),ink,.002)
-    box(name+" tapered rear housing",(x,y+.011,z),(width-.032,.023,height-.032),ink,.009)
-    box(name+" rear centre enclosure",(x,y+.027,z-.022),(width*.54,.018,height*.65),ink,.006)
+    box(name+" tapered rear housing",(x,y+.011,z),(width-.032,.023,height-.032),plastic,.009)
+    box(name+" rear centre enclosure",(x,y+.027,z-.022),(width*.54,.018,height*.65),plastic,.006)
     detail_plane(name+" LCD",(x,y-.0071,z+.002),(width-.013,height-.022),surface,True)
     box(name+" lower chin",(x,y-.0073,z-height/2+.005),(width-.008,.0014,.007),ink,.001)
     cylinder(name+" power indicator",(x+width/2-.018,y-.0084,z-height/2+.006),.0011,.0005,blue_light,8,(math.pi/2,0,0))
@@ -422,6 +510,10 @@ def monitor(name, pos, width, height, surface, tilt):
         box(name+" rear cooling slot",(x-.084+i*.015,y+.037,z+height*.24),(.008,.001,.016),rubber,.001)
     for i in range(3):
         box(name+" rear connector",(x-.031+i*.025,y+.041,z-height*.26),(.018,.004,.007),rubber,.001)
+    for sx in [-1,1]:
+        for sz in [-1,1]:
+            cylinder(name+" VESA fixing",(x+sx*.029,y+.049,z-.015+sz*.029),.0022,.0015,chrome,8,(math.pi/2,0,0))
+    cylinder(name+" tactile power button",(x+width/2-.035,y,z-height/2-.001),.003,.0018,plastic,12)
     transform_objects(groups[current][start:],(x,y,z),tilt,"X")
 
 
@@ -452,6 +544,14 @@ for x in [-1.70, -.99, -.28]:
 for z in [1.28,2.56]:
     box("Rear window rail", (-.99,1.64,z), (1.44,.06,.025), ink, .001)
 box("Rear window sill", (-.99,1.57,1.267), (1.54,.26,.025), cream, .002)
+for x in [-1.677,-1.013,-.967,-.303]:
+    box("Rear glazing rubber gasket",(x,1.603,1.92),(.006,.006,1.244),rubber,.0007)
+for z in [1.304,2.536]:
+    box("Rear glazing horizontal gasket",(-.99,1.603,z),(1.377,.006,.006),rubber,.0007)
+box("Window handle backplate",(-.959,1.598,1.77),(.020,.007,.060),gold,.002)
+line("Window latch handle",[(-.959,1.592,1.785),(-.959,1.565,1.785),(-.959,1.565,1.735)],gold,.004)
+for z in [1.51,2.34]:
+    cylinder("Window hinge knuckle",(-1.678,1.604,z),.005,.045,gold,12)
 box("Rear window sky", (-.99,1.77,1.92), (1.4,.005,1.26), glass, 0)
 box("Back skirting", (0, 1.572, .055), (7, .03, .11), cream, .001)
 current = "wall_left"
@@ -464,25 +564,49 @@ for y in [-1.55, -.12, 1.34]:
 for z in [.88, 2.72]:
     box("Window horizontal frame", (-2.20, -.1, z), (.07, 2.96, .055), ink, .002)
 box("Window sill", (-2.10, -.1, .86), (.31, 3.03, .035), cream, .002)
+for y in [-1.51,-.16,-.08,1.30]:
+    box("Side glazing seal",(-2.162,y,1.8),(.005,.006,1.76),rubber,.0007)
+for z in [.916,2.684]:
+    box("Side glazing sill seal",(-2.162,-.1,z),(.005,2.81,.007),rubber,.0007)
 # Exterior glazing is outside the light opening, avoiding a solid wall in the bake.
 box("Distant sky", (-2.36, -.1, 1.8), (.008, 2.93, 1.78), glass, 0)
 current="room"
 
 # A 2.05 m desk, 74 cm high, thin walnut surface and steel frame.
+desk_start=len(groups[current])
 box("Walnut desktop", (-.22, .50, .722), (2.05, .83, .036), wood, .006)
 for x in [-1.16, .70]:
     for y in [.16, .84]:
         box("Steel desk leg", (x,y,.35), (.032,.032,.70), ink, .002)
         box("Adjustable rubber foot", (x,y,.013), (.039,.039,.026), rubber, .002)
+        cylinder("Desk levelling thread",(x,y,.030),.007,.014,chrome,10)
+        cylinder("Frame bolt cap",(x,y-.018,.659),.0035,.002,chrome,10,(math.pi/2,0,0))
 box("Underdesk cable tray", (-.15,.80,.645), (1.32,.12,.045), ink, .003)
 box("Desk rear brace", (-.22,.82,.665), (1.87,.028,.035), ink, .002)
 box("Steel front bearer", (-.22,.18,.695), (1.90,.035,.025), ink, .003)
 for x in [-1.16,.70]:
     box("Steel end bearer", (x,.50,.695), (.035,.68,.025), ink, .003)
-box("Felt desk mat", (-.12,.39,.744), (1.05,.46,.004), rubber, .005)
+for x in [-.92,.49]:
+    for y in [.22,.76]:
+        box("Desktop mounting cleat",(x,y,.693),(.08,.035,.021),ink,.002)
+        cylinder("Desktop mounting screw",(x,y,.681),.003,.003,chrome,8)
+box("Cable tray return lip",(-.15,.863,.655),(1.32,.006,.030),ink,.001)
+for x in [-.59,-.27,.05,.37]:
+    box("Cable tray vent",(x,.798,.621),(.15,.055,.001),plastic,.001)
+desk_parts=groups[current][desk_start:]
+mat_start=len(groups[current])
+box("Felt desk mat", (-.22,.38,.744), (.80,.42,.004), felt, .005)
+line("Desk mat stitched edge",[(-.607,.177,.7462),(.167,.177,.7462),(.174,.184,.7462),(.174,.576,.7462),(.167,.583,.7462),(-.607,.583,.7462),(-.614,.576,.7462),(-.614,.184,.7462)],felt,.00055,closed=True)
+mat_parts=groups[current][mat_start:]
+riser_start=len(groups[current])
 box("Laptop riser top", (-.12,.65,.892), (.39,.28,.014), ink, .004)
 for x in [-.285,.045]:
-    box("Riser leg", (x,.69,.823), (.012,.20,.132), ink, .002)
+    line("Bent riser support",[(x,.665,.747),(x,.752,.747),(x,.768,.764),(x,.738,.884)],ink,.007)
+    for y in [.67,.75]:
+        box("Riser silicone foot",(x,y,.742),(.025,.022,.004),rubber,.001)
+        box("Riser top contact pad",(x,y,.902),(.03,.026,.006),rubber,.001)
+    box("Riser front retaining lip",(x,.516,.903),(.035,.008,.016),ink,.002)
+riser_parts=groups[current][riser_start:]
 
 current="iris"
 box("Laptop aluminium base", (-.12,.53,.912), (.355,.247,.014), cream, .004)
@@ -501,6 +625,14 @@ for key in details["keys"]:
     keycap("Laptop "+(key["label"] or "Space"),(x,y,.9198),key["units"]*pitch-.0024,.0146,.0018,key_dark,key["surface"])
 box("Trackpad inset",(-.12,.453,.9197),(.116,.068,.001),ink,.002)
 box("Glass trackpad",(-.12,.453,.9204),(.114,.066,.0006),cream,.002)
+box("Laptop lower case seam",(-.12,.53,.9058),(.345,.236,.0012),plastic,.001)
+for x in [-.2982,.0582]:
+    for i in range(2):
+        box("USB-C port recess",(x,.505+i*.040,.912),(.0018,.016,.005),plastic,.001)
+        box("USB-C inner tongue",(x,.505+i*.040,.912),(.0022,.011,.0012),gold,.0003)
+for x in [-.265,.025]:
+    for y in [.435,.625]:
+        cylinder("Laptop case screw",(x,y,.9044),.0014,.001,chrome,8)
 for side in [-1,1]:
     for i in range(12):
         box("Laptop speaker perforation",(-.12+side*.162,.517+i*.0075,.9199),(.0026,.003,.0003),rubber,.0004)
@@ -522,11 +654,20 @@ anchor("competitions",(-.79,.62,1.255))
 
 current="rumor"
 for i in range(5):
-    box("A4 working manuscript",(-.45+i*.002,.145-i*.002,.747+i*.0007),(.297,.210,.00065),paper,.0002,rot=(0,0,-.10+i*.023))
-detail_plane("Propagation research manuscript",(-.442,.137,.7502),(.289,.202),"manuscript",rot=(0,0,0))
-anchor("rumor",(-.45,.12,.79))
+    sheet("A4 working manuscript",(-.46+i*.001,.302-i*.001,.7463+i*.00022),(.297,.210),
+          "manuscript" if i==4 else None,curl=.0018+i*.0003,angle=[-2.8,-.8,1.5,-1.7,.8][i])
+anchor("rumor",(-.46,.28,.79))
 current="room"
-line("Mechanical pencil",[(-.247,.07,.751),(-.205,.205,.751)],ink,.0035)
+pencil_start=len(groups[current])
+cylinder("Pencil hexagonal barrel",(0,0,.077),.0034,.123,ink,6)
+cylinder("Pencil knurled grip",(0,0,.020),.0042,.027,gold,16)
+lathe("Pencil conical nose",(0,0,0),[(.0008,0),(.0042,.012),(.0042,.017)],gold,16)
+cylinder("Exposed graphite",(0,0,-.0014),.00045,.0028,graphite,8)
+cylinder("Pencil push button",(0,0,.143),.0028,.010,gold,12)
+line("Pencil pocket clip",[(.003,0,.14),(.005,0,.135),(.005,0,.108)],chrome,.00065)
+pencil_parts=groups[current][pencil_start:]
+for part in pencil_parts: part.matrix_world=Matrix.Translation(Vector((-.23,.105,.7446)))@Matrix.Rotation(math.pi/2,4,"Y")@part.matrix_world
+keyboard_start=len(groups[current])
 box("Keyboard aluminium lower case",(-.07,.383,.754),(.368,.145,.016),cream,.0025)
 box("Keyboard case seam",(-.07,.383,.7625),(.366,.143,.0012),ink,.002)
 box("Keyboard switch plate",(-.07,.383,.764),(.355,.132,.002),rubber,.002)
@@ -543,27 +684,47 @@ for key in details["keys"]:
 for x in [.050,.061,.072]:
     cylinder("Keyboard status LED",(x,.404,.766),.0011,.0006,blue_light,8)
 box("Keyboard USB socket",(-.16,.456,.758),(.009,.001,.0038),ink,.001)
-o=ball("Contoured mouse shell",(.247,.35,.767),1,cream,40,20)
+for x in [-.211,.069]:
+    box("Keyboard rear foot inset",(x,.433,.750),(.028,.018,.005),plastic,.001)
+    cylinder("Keyboard underside fixing",(x,.342,.747),.002,.0012,chrome,8)
+keyboard_parts=groups[current][keyboard_start:]
+mouse_start=len(groups[current])
+o=ball("Contoured mouse shell",(.247,.35,.767),1,cream,32,16)
 for vertex in o.data.vertices:
     vertex.co.x *= 1-.12*max(vertex.co.y,0)
     vertex.co.z = max(vertex.co.z,-.82)
 o.scale=(.031,.055,.019)
 line("Mouse button split",[(.247,.365,.785),(.247,.389,.780)],ink,.00045)
 cylinder("Mouse scroll wheel",(.247,.373,.785),.0055,.006,rubber,24,(0,math.pi/2,0))
-for x in [-.12,.40,-.79]:
-    line("Monitor cable",[(x,.77,1.00),(x+.05,.84,.76),(x+.07,.83,.64),(x+.14,.79,.63)],rubber,.003)
-line("Keyboard cable",[(-.16,.456,.758),(-.16,.51,.756),(-.23,.53,.752),(-.36,.79,.746)],rubber,.002)
+box("Mouse lower shell",(.247,.35,.749),(.049,.088,.005),plastic,.006)
+for x in [.230,.264]:
+    box("Mouse PTFE glide",(x,.326,.7465),(.010,.018,.001),paper,.002)
+box("Mouse rear glide",(.247,.384,.7465),(.027,.012,.001),paper,.002)
+line("Mouse thumb seam",[(.219,.332,.762),(.219,.350,.765),(.222,.366,.768)],plastic,.00045)
+mouse_parts=groups[current][mouse_start:]
+monitor_cables={}
+for name,x,port in [("iris",-.12,"USB-C port recess"),("topp",.40,"Portrait monitor rear connector"),("competitions",-.79,"Landscape monitor rear connector")]:
+    point=bpy.data.objects[port].matrix_world.translation.copy()
+    monitor_cables[name]=line("Monitor cable",[point,(point.x-.015,point.y+.025,point.z),
+        (x-.04,.86,.75),(x-.04,.945,.745),(x-.02,.96,.69),(x+.05,.87,.645)],rubber,.0025)
+keyboard_parts.append(line("Keyboard cable",[(-.16,.456,.758),(-.16,.51,.756),(-.23,.53,.752),(-.36,.79,.746)],rubber,.002))
 
 # CC0 furniture carries actual joinery, upholstery folds, springs and hinges.
 # The authored clamp extends 6.3 cm below its desktop mounting plane.
-furniture("desk_lamp_arm_01", (-1.02,.78,.678), .64, math.pi/2, .48)
-furniture("modern_arm_chair_01", (-1.46,-.18,0), .88, math.pi)
+task_lamp_parts=furniture("desk_lamp_arm_01", (-1.02,.78,.678), .64, math.pi/2, .48)
+work_chair_parts=furniture("modern_arm_chair_01", (-1.46,-.18,0), .88, math.pi)
 
 # Open archive at the right, whiteboard above it: an active research wall.
+archive_start=len(groups[current])
 for x in [1.07,1.81]: box("Archive upright",(x,1.18,.57),(.018,.43,1.14),wood,.0015)
 for z in [.10,.45,.82,1.14]: box("Archive shelf",(1.44,1.18,z),(.758,.418,.018),wood,.0015)
 box("Recessed archive back",(1.44,1.386,.57),(.722,.009,1.10),wood,.001)
 box("Archive toe plinth",(1.44,1.21,.058),(.68,.33,.074),ink,.002)
+for x in [1.086,1.794]:
+    for z in [.441,.811,1.131]:
+        for y in [1.05,1.30]:
+            cylinder("Shelf support pin",(x,y,z),.0026,.010,chrome,8,(0,math.pi/2,0))
+archive_frame=groups[current][archive_start:]
 current="gudhi"
 for x in [1.224,1.296]:
     box("Algorithm binder cloth cover",(x,1.17,.624),(.003,.295,.316),blue,.0008)
@@ -573,6 +734,9 @@ box("Binder paper insert",(1.26,1.017,.663),(.050,.002,.13),paper,.001)
 text("GUDHI label","GUDHI",(1.237,1.014,.697),.013,graphite)
 for z in [.625,.609]: box("Folio rule",(1.26,1.013,z),(.035,.001,.002),graphite,0)
 cylinder("Binder finger hole",(1.26,1.011,.526),.010,.003,ink,16,(math.pi/2,0,0))
+lathe("Binder finger-hole ferrule",(1.26,1.009,.526),[(.010,0),(.0115,0),(.0115,.0015),(.010,.0015)],chrome,20,(math.pi/2,0,0))
+for z in [.554,.723]:
+    cylinder("Binder spine rivet",(1.26,1.010,z),.002,.0016,chrome,8,(math.pi/2,0,0))
 anchor("gudhi",(1.26,.96,.67))
 current="animeko"
 box("Vision archive box",(1.57,1.17,.597),(.27,.295,.257),cream,.003)
@@ -581,38 +745,64 @@ box("Archive label frame",(1.57,1.016,.623),(.176,.004,.075),ink,.001)
 box("Archive paper label",(1.57,1.012,.623),(.16,.002,.063),paper,.001)
 text("Animeko label","ANIMEKO",(1.503,1.009,.630),.022,graphite)
 text("Vision subtitle","VISION / CNN",(1.505,1.009,.608),.010,graphite)
+for x in [1.442,1.698]:
+    box("Archive folded lid seam",(x,1.17,.719),(.003,.294,.014),paper,.0006)
+for x in [1.45,1.69]:
+    for y in [1.04,1.30]:
+        box("Archive reinforced corner",(x,y,.48),(.018,.016,.025),gold,.001)
 anchor("animeko",(1.57,1.005,.78))
 current="room"
 # A populated reference library: distinct bindings, inset paper and readable spines.
+archive_books_start=len(groups[current])
 cursor=1.135
 for i in range(9):
     thickness=.036+(i%3)*.009
     if i==6: cursor+=.085
     if i==8: cursor+=.035
-    volume(i,(cursor+thickness/2,1.17+(i%3-1)*.008,.115),thickness,.23+(i%2)*.025,.245+(i%4)*.012,lean=-7 if i==8 else 0)
+    volume(i,(cursor+thickness/2,1.17+(i%3-1)*.012,.109),thickness,.23+(i%2)*.025,.245+(i%4)*.012,
+           angle=[.2,-.3,.4,-.2,.3,0,-.4,.2,-.3][i],lean=[0,.6,0,-.5,0,.4,0,0,-7][i])
     cursor+=thickness+.003
 for x in [1.126,1.74]:
     box("Steel library bookend",(x,1.18,.205),(.004,.20,.18),ink,.001)
     box("Bookend foot",(x+(.025 if x<1.3 else -.025),1.18,.116),(.052,.20,.002),ink,.0005)
-stack_z=.834
+stack_z=.829
 for i in range(3):
     thickness=.025+i*.007
-    volume(9+i,(1.28,1.175,stack_z),thickness,.24,.28-i*.012,angle=(-3+i*3),stacked=True)
+    volume(9+i,(1.28+(i-1)*.004,1.175+(i%2)*.009,stack_z),thickness,.24,.28-i*.012,angle=[-4,2,-1.5][i],stacked=True)
     stack_z += thickness+.001
 for i in range(4):
-    volume(12+i,(1.51+i*.066,1.18,.834),.036+(i%2)*.008,.235,.255-i*.014,lean=4 if i==3 else 0)
+    volume(12+i,(1.51+i*.066,1.18+(i%2)*.008,.829),.036+(i%2)*.008,.235,.255-i*.014,angle=[-1,1.7,-.8,1.2][i],lean=4 if i==3 else 0)
 # A slim working volume beside the two existing contribution archives.
-volume(16,(1.12,1.17,.465),.037,.252,.30)
+volume(16,(1.12,1.17,.459),.037,.252,.30,lean=-.5)
+archive_parts=archive_frame+groups[current][archive_books_start:]
 
 # Whiteboard is fixed to the back wall and fades together with that wall.
 current="wall_back"
-box("Whiteboard aluminium frame",(1.12,1.563,1.88),(1.50,.028,.88),cream,.005)
+for x in [.379,1.861]:
+    box("Whiteboard side extrusion",(x,1.555,1.88),(.018,.030,.88),gold,.003)
+for z in [1.449,2.311]:
+    box("Whiteboard horizontal extrusion",(1.12,1.555,z),(1.464,.030,.018),gold,.003)
+for x in [.388,1.852]:
+    for z in [1.458,2.302]:
+        box("Whiteboard corner cap",(x,1.538,z),(.023,.007,.023),cream,.003)
+        cylinder("Whiteboard fixing",(x,1.532,z),.002,.002,chrome,8,(math.pi/2,0,0))
 box("Whiteboard enamel",(1.12,1.543,1.88),(1.463,.008,.841),paper,.003)
 box("Marker tray",(1.12,1.505,1.428),(1.18,.08,.018),cream,.002)
+box("Tray retaining lip",(1.12,1.463,1.439),(1.18,.006,.024),gold,.001)
+for x in [.533,1.707]:
+    box("Tray end cap",(x,1.505,1.437),(.012,.086,.034),plastic,.002)
 detail_plane("Homology operator working board",(1.12,1.5385,1.88),(1.438,.817),"whiteboard")
 for i,m in enumerate([graphite,blue,pink]):
-    line("Whiteboard marker",[(.70+i*.20,1.482,1.44),(.83+i*.20,1.482,1.44)],m,.006)
-box("Whiteboard eraser",(1.52,1.477,1.447),(.105,.048,.026),ink,.003)
+    x=.70+i*.20
+    start=len(groups[current])
+    cylinder("Marker barrel",(x+.065,1.495,1.443),.006,.102,cream,16,(0,math.pi/2,0))
+    cylinder("Marker coloured cap",(x+.120,1.495,1.443),.0065,.025,m,16,(0,math.pi/2,0))
+    cylinder("Marker end plug",(x+.009,1.495,1.443),.006,.010,m,12,(0,math.pi/2,0))
+    transform_objects(groups[current][start:],(x,1.495,1.443),[3,-5,7][i])
+box("Whiteboard eraser felt",(1.52,1.496,1.444),(.105,.040,.012),felt,.003)
+box("Whiteboard eraser grip",(1.52,1.496,1.457),(.100,.038,.018),plastic,.004)
+for x in [1.49,1.505,1.52,1.535,1.55]:
+    box("Eraser grip rib",(x,1.496,1.467),(.004,.034,.003),plastic,.001)
 current="notes"
 box("Open notebook cloth cover",(.48,.20,.748),(.29,.21,.007),blue,.002)
 for side in [-1,1]:
@@ -652,6 +842,9 @@ for side in [-1,1]:
                 v = (point.y-.103)/.194
                 detail_uv.data[loop].uv = ((tx+tw*u)/4096, 1-(ty+th*(1-v))/4096)
 line("Notebook ribbon",[(.48,.29,.759),(.48,.10,.758),(.50,.07,.747)],pink,.0013)
+line("Notebook sewn gutter",[(.48,.107,.756),(.48,.20,.755),(.48,.289,.756)],paper,.0006)
+for y in [.115,.282]:
+    line("Notebook endpaper fold",[(.344,y,.754),(.40,y,.755),(.476,y,.754)],page_edge,.00045)
 anchor("notes",(.49,.15,.79))
 transform_objects(groups[current]+[bpy.data.objects["anchor_notes"]],(.48,.20,.748),-6)
 
@@ -660,38 +853,65 @@ current="headphones"
 lathe("Headphone weighted base",(.71,.49,.741),[(0,0),(.058,0),(.068,.003),(.068,.009),(.060,.015),(.015,.017),(0,.017)],ink)
 line("Headphone stand",[(.71,.49,.765),(.71,.49,1.075)],gold,.009)
 box("Headphone saddle",(.71,.49,1.079),(.10,.038,.021),rubber,.007)
+headphone_band_start=len(groups[current])
 line("Headphone spring band",[(.616,.475,.949),(.612,.475,1.03),(.71,.475,1.112),(.808,.475,1.03),(.804,.475,.949)],ink,.012)
+line("Headband stitched underside",[(.619,.475,1.004),(.65,.475,1.078),(.71,.475,1.096),(.77,.475,1.078),(.801,.475,1.004)],blue,.006)
 for x,side in [(.62,-1),(.80,1)]:
-    profile=[(.035+.011*math.cos(i*math.tau/16),.012*math.sin(i*math.tau/16)) for i in range(17)]
-    o=lathe("Open memory foam ear pad",(x,.475,.945),profile,rubber,40,(0,side*math.pi/2,0))
+    profile=[(.035+.011*math.cos(i*math.tau/12),.012*math.sin(i*math.tau/12)) for i in range(13)]
+    o=lathe("Open memory foam ear pad",(x,.475,.945),profile,rubber,32,(0,side*math.pi/2,0))
     o.scale.x,o.scale.y=1.24,.88
-    o=lathe("Moulded ear cup shell",(x+side*.013,.475,.945),[(0,-.008),(.037,-.008),(.043,-.003),(.045,.003),(.039,.010),(.024,.014),(0,.015)],ink,40,(0,side*math.pi/2,0))
+    o=lathe("Moulded ear cup shell",(x+side*.013,.475,.945),[(0,-.008),(.037,-.008),(.043,-.003),(.045,.003),(.039,.010),(.024,.014),(0,.015)],plastic,40,(0,side*math.pi/2,0))
     o.scale.x,o.scale.y=1.24,.88
+    line("Headphone swivel yoke",[(x+side*.018,.450,.980),(x+side*.026,.463,.998),(x+side*.018,.500,.980)],gold,.003)
+    cylinder("Headphone yoke pivot",(x+side*.029,.475,.996),.004,.004,chrome,12,(0,math.pi/2,0))
+headphone_band=groups[current][headphone_band_start:]
+headphone_band.append(box("Headphone charging socket",(.827,.475,.914),(.003,.013,.004),rubber,.001))
 anchor("headphones",(.71,.46,1.15))
 current="anime"
-box("Picture frame",(1.67,1.22,1.311),(.23,.020,.29),wood,.003)
+for x in [1.562,1.778]:
+    box("Picture frame stile",(x,1.22,1.294),(.014,.023,.29),wood,.002)
+for z in [1.156,1.432]:
+    box("Picture frame rail",(1.67,1.22,z),(.204,.023,.014),wood,.002)
+box("Picture backing board",(1.67,1.229,1.294),(.205,.003,.265),page_edge,.001)
 box("Picture mount",(1.67,1.206,1.311),(.209,.004,.27),paper,.001)
 box("Picture image",(1.67,1.201,1.311),(.172,.001,.218),blue,0)
 # Small original mountains and moon, no copyrighted or private source photograph.
 line("Picture ridge",[(1.59,1.198,1.24),(1.64,1.198,1.35),(1.69,1.198,1.27),(1.73,1.198,1.31)],cream,.0014)
 cylinder("Picture moon",(1.71,1.198,1.38),.015,.002,paper,24,(math.pi/2,0,0))
 anchor("anime",(1.67,1.195,1.50))
+for z in [1.20,1.37]:
+    box("Picture backing retaining tab",(1.67,1.233,z),(.023,.002,.006),chrome,.0006)
+for obj in groups[current]:
+    if obj.name.startswith(("Picture mount","Picture image","Picture ridge","Picture moon")):
+        obj.location.z-=.017
+transform_objects(groups[current]+[bpy.data.objects["anchor_anime"]],(1.67,1.22,1.149),-7,"X",support=1.149)
+hinge=groups[current][0].matrix_world@Vector((.108,.016,.066))
+line("Picture folding easel",[hinge,(hinge.x,hinge.y+.065,1.153),(hinge.x,hinge.y+.048,1.153)],wood,.004)
 current="room"
 # A hollow glazed mug with a rolled rim, recessed drink and a rounded D handle.
+mug_start=len(groups[current])
 lathe("Hollow ceramic mug",(-.89,.23,.740),[(0,.003),(.025,.003),(.027,0),(.031,0),(.033,.005),(.034,.02),(.036,.102),(.0355,.109),(.034,.111),(.032,.110),(.0315,.103),(.029,.019),(.026,.012),(0,.012)],ceramic,56)
 lathe("Recessed coffee meniscus",(-.89,.23,.840),[(.031,.0015),(.0305,0),(0,0)],coffee,48)
 line("Rounded mug handle",[(-.923,.23,.826),(-.954,.23,.829),(-.967,.23,.810),(-.959,.23,.783),(-.923,.23,.778)],ceramic,.0055)
+lathe("Porcelain unglazed foot ring",(-.89,.23,.740),[(.024,0),(.028,0),(.028,.003),(.024,.003)],paper,32)
+mug_parts=groups[current][mug_start:]
+printout_start=len(groups[current])
 for i in range(7):
-    box("Research printout",(-.98,.43,.744+i*.001),(.18,.13,.0008),paper,.0002,rot=(0,0,.03*i))
+    sheet("Research printout",(-.98+(i%3-1)*.001,.43+i*.0006,.7404+i*.00020),(.18,.13),curl=.0012,angle=[-4,-2,1,-1,2,0,3][i])
+printout_parts=groups[current][printout_start:]
 
 # Side and rear areas reward a full orbit; they do not introduce new navigation.
 current="room"
 # Left reading shelf, just inside the side window, facing into the room.
+reading_shelf_start=len(groups[current])
 for y in [-1.62,-.96]:
     box("Reading shelf side",(-1.96,y,.66),(.31,.024,1.32),wood)
 for z in [.08,.48,.88,1.32]:
     box("Reading shelf board",(-1.96,-1.29,z),(.32,.68,.024),wood)
 box("Reading shelf back",(-2.115,-1.29,.66),(.018,.67,1.30),wood)
+for z in [.48,.88,1.32]:
+    for y in [-1.57,-1.01]:
+        cylinder("Reading shelf recessed fixing",(-1.801,y,z-.025),.003,.002,chrome,8,(0,math.pi/2,0))
 for row in range(3):
     cursor=-1.585
     for i in range(6):
@@ -700,39 +920,105 @@ for row in range(3):
             volume(17+row*6+i,(-1.95,-1.135,.493+(0 if i==4 else .045)),.044,.242,.255,angle=90,stacked=True)
         else:
             if i==5: cursor+=.045
-            volume(17+row*6+i,(-1.96,cursor+thickness/2,.093+row*.40),thickness,.242,.255+(i%3)*.026,angle=90,lean=-7 if i==5 else 0)
+            volume(17+row*6+i,(-1.96+(i%3-1)*.008,cursor+thickness/2,.092+row*.40),thickness,.242,.255+(i%3)*.026,angle=90+[-.3,.2,-.4,.3,0,-.3][i],lean=-7 if i==5 else 0)
             cursor+=thickness+.003
+reading_shelf_parts=groups[current][reading_shelf_start:]
 # Right-hand drawers and corkboard, visible from oblique and rear angles.
+cabinet_start=len(groups[current])
 furniture("drawer_cabinet", (1.73,.33,0), .82, 0, .52)
+cabinet_top_start=len(groups[current])
 volume(35,(1.70,.34,.766),.034,.24,.29,angle=7,stacked=True)
 for i in range(3):
-    box("Loose reading paper",(1.69,.34,.802+i*.0008),(.26,.20,.00065),paper,.0002,rot=(0,0,.10))
+    sheet("Loose reading paper",(1.69+(i-1)*.002,.34,.8003+i*.00020),(.26,.20),curl=.002,angle=[4,-2,6][i])
+cabinet_parts=groups[current][cabinet_start:]
+cabinet_top_parts=groups[current][cabinet_top_start:]
 current="wall_right"
 # A low side partition keeps the opening view light; the near side fades on orbit.
 box("Right wall",(2.22,-.12,1.5),(.12,3.54,3),wall,.002)
 box("Right skirting",(2.142,-.12,.055),(.025,3.54,.11),cream,.001)
-box("Cork board frame",(2.14,-.35,1.68),(.03,.86,.64),wood,.003)
-box("Cork board",(2.119,-.35,1.68),(.01,.81,.59),oak,.001)
+cork_start=len(groups[current])
+for y in [-.769,.069]:
+    box("Cork frame stile",(2.132,y,1.68),(.026,.022,.64),wood,.002)
+for z in [1.371,1.989]:
+    box("Cork frame rail",(2.132,-.35,z),(.026,.816,.022),wood,.002)
+box("Cork board",(2.123,-.35,1.68),(.012,.816,.596),cork,.001)
 for i in range(5):
     y=-.65+(i%3)*.21
     z=1.56+(i//3)*.20
-    box("Pinned note",(2.109,y,z),(.001,.16,.14),paper,.0004,rot=(.05*(i-2),0,0))
-    ball("Note pin",(2.103,y,z+.05),.006,blue)
+    note=sheet("Pinned note",(2.115,y,z),(.16,.14),"pin-"+str(i),curl=.0024)
+    note.rotation_euler=(math.pi/2,0,-math.pi/2)
+    transform_objects([note],(2.115,y,z+.05),[-5,3,-2,6,-4][i],"X")
+    cylinder("Pinned note tack stem",(2.112,y,z+.05),.0012,.008,chrome,8,(0,math.pi/2,0))
+    ball("Note pin",(2.107,y,z+.05),.0045,blue,12,6)
+for y in [-.74,.04]:
+    cylinder("Cork frame mounting screw",(2.115,y,1.965),.0025,.002,chrome,8,(0,math.pi/2,0))
+cork_parts=groups[current][cork_start:]
+for y in [-.65,-.05]:
+    box("Cork board wall spacer",(2.151,y,1.94),(.018,.025,.05),plastic,.001)
+box("Wall socket cover",(2.143,.65,.31),(.014,.085,.085),cream,.004)
+for y in [.628,.672]:
+    box("Socket pin recess",(2.134,y,.315),(.002,.006,.013),plastic,.001)
+cylinder("Socket earth recess",(2.132,.65,.337),.003,.002,plastic,10,(0,math.pi/2,0))
 current="room"
 # A reading seat and a standing lamp behind the initial observer's desk view.
-box("Reading chair seat",(.93,-1.52,.45),(.50,.48,.065),blue,.02)
-box("Reading chair back",(.93,-1.75,.73),(.50,.05,.50),blue,.018,rot=(.10,0,0))
+reading_chair_start=len(groups[current])
+cushion("Reading chair upholstered seat",(.93,-1.52,.455),(.45,.43,.095),blue)
+cushion("Reading chair upholstered back",(.93,-1.73,.745),(.45,.365,.075),blue,Matrix.Rotation(math.radians(97),4,"X"))
 for x in [.72,1.14]:
-    for y in [-1.71,-1.33]:
-        box("Reading chair leg",(x,y,.225),(.025,.025,.45),wood,.002)
-cylinder("Reading lamp foot",(1.56,-1.65,.02),.145,.028,ink,32)
-line("Reading lamp stem",[(1.56,-1.65,.04),(1.56,-1.65,1.50)],ink,.011)
-cylinder("Reading lamp shade",(1.56,-1.65,1.50),.16,.20,cream,32)
-cylinder("Reading lamp lower diffuser",(1.56,-1.65,1.40),.145,.002,paper,32)
+    for y in [-1.70,-1.34]:
+        line("Reading chair tapered leg",[(x,y,.014),(x+(.012 if x<.93 else -.012),y,.40)],wood,.013)
+        cylinder("Reading chair floor glide",(x,y,.005),.014,.010,rubber,12)
+    line("Reading chair side stretcher",[(x,-1.70,.385),(x,-1.34,.385)],wood,.011)
+    line("Reading chair back upright",[(x,-1.70,.38),(x,-1.77,.90)],wood,.012)
+    cylinder("Reading chair exposed joint",(x,-1.347,.384),.004,.003,chrome,8,(math.pi/2,0,0))
+reading_chair_parts=groups[current][reading_chair_start:]
+reading_lamp_start=len(groups[current])
+lathe("Reading lamp weighted foot",(1.56,-1.65,0),[(0,.006),(.125,.006),(.145,.010),(.145,.021),(.132,.029),(.027,.033),(0,.033)],ink,32)
+line("Reading lamp stem",[(1.56,-1.65,.03),(1.56,-1.65,1.42)],gold,.009)
+lathe("Reading lamp hollow tapered shade",(1.56,-1.65,1.40),[(.145,0),(.151,.005),(.108,.202),(.102,.207),(.096,.205),(.102,.195),(.142,.005),(.145,0)],cream,40)
+lathe("Reading lamp socket",(1.56,-1.65,1.46),[(.015,0),(.020,.004),(.020,.045),(.014,.050)],plastic,16)
+ball("Reading lamp opal bulb",(1.56,-1.65,1.438),.027,paper,16,8)
+for angle in [0,math.tau/3,2*math.tau/3]:
+    line("Shade support spider",[(1.56, -1.65,1.52),(1.56+.116*math.cos(angle),-1.65+.116*math.sin(angle),1.46)],gold,.0014)
+line("Reading lamp power cord",[(1.64,-1.65,.017),(1.68,-1.69,.008),(1.67,-1.73,.008),(1.70,-1.73,.008)],rubber,.002)
+box("Reading lamp cord switch",(1.688,-1.725,.012),(.025,.016,.015),plastic,.003)
+reading_lamp_parts=groups[current][reading_lamp_start:]
 
-# Both secondary screens turn toward the seated observer, anchors included.
-for name,pivot,degrees in [("competitions",(-.79,.64,.75),15),("topp",(.40,.74,.75),-17)]:
-    transform_objects(groups[name]+[bpy.data.objects["anchor_"+name]],pivot,degrees)
+# Arrange the work surface around the seated position, with separate paper and
+# equipment areas. Floor-standing furniture remains level while facing the user.
+# Each assembly carries its screens, printed faces, fasteners, cable and anchor.
+transform_objects(mat_parts,(-.22,.38,.746),-1.5)
+transform_objects(keyboard_parts,(-.07,.383,.746),17,offset=(-.23,-.043,0))
+transform_objects(mouse_parts,(.247,.35,.746),-24,support=.746,offset=(-.227,-.09,0))
+transform_objects(pencil_parts,(-.23,.105,.7446),-24,support=.740,offset=(.58,.055,0))
+transform_objects(mug_parts,(-.89,.23,.740),-32,support=.740,offset=(-.20,.29,0))
+transform_objects(printout_parts,(-.98,.43,.740),9,offset=(.19,.40,0))
+for name,pivot,degrees,offset in [("competitions",(-.79,.64,.740),22,(.24,.02,0)),("topp",(.40,.74,.740),-30,(.20,.04,0))]:
+    transform_objects(groups[name]+[bpy.data.objects["anchor_"+name]],pivot,degrees,support=.740,offset=offset)
+    transform_objects([monitor_cables[name]],pivot,degrees,offset=offset)
+transform_objects(groups["iris"]+riser_parts+[monitor_cables["iris"],bpy.data.objects["anchor_iris"]],(-.12,.65,.740),-10,offset=(.28,.03,0))
+transform_objects(groups["rumor"]+[bpy.data.objects["anchor_rumor"]],(-.46,.30,.746),-13,support=.740,offset=(-.51,-.02,0))
+transform_objects(groups["notes"]+[bpy.data.objects["anchor_notes"]],(.48,.20,.740),26,support=.740,offset=(.01,.13,0))
+transform_objects(headphone_band,(.71,.475,1.105),-4,"X")
+transform_objects(groups["headphones"]+[bpy.data.objects["anchor_headphones"]],(.71,.49,.740),-18,support=.76516,offset=(.89,-.22,0))
+transform_objects(work_chair_parts,(-1.46,-.18,0),14,support=0,offset=(1.38,-.24,0))
+transform_objects(groups["gudhi"]+[bpy.data.objects["anchor_gudhi"]],(1.26,1.17,.459),-6,"Y",support=.459)
+transform_objects(groups["animeko"]+[bpy.data.objects["anchor_animeko"]],(1.57,1.17,.459),-8,support=.459)
+transform_objects(groups["anime"]+[bpy.data.objects["anchor_anime"]],(1.67,1.22,1.149),-12)
+archive_contents=archive_parts
+for name in ["gudhi","animeko","anime"]:
+    archive_contents=archive_contents+groups[name]+[bpy.data.objects["anchor_"+name]]
+transform_objects(archive_contents,(1.44,1.18,0),1.2,offset=(.02,.15,0))
+transform_objects(reading_shelf_parts,(-1.96,-1.29,0),1.4)
+transform_objects(cabinet_top_parts,(1.70,.34,.766),0,offset=(.13,.04,0))
+transform_objects(cabinet_parts+groups["headphones"]+[bpy.data.objects["anchor_headphones"]],(1.73,.33,0),-25,offset=(-.03,-.28,0))
+transform_objects(cork_parts,(2.132,-.35,1.68),1.2,"X")
+transform_objects(reading_chair_parts,(.93,-1.52,0),-3.5,support=0)
+transform_objects(reading_lamp_parts,(1.56,-1.65,0),4,support=0)
+desk_contents=desk_parts+mat_parts+riser_parts+keyboard_parts+mouse_parts+mug_parts+pencil_parts+printout_parts+task_lamp_parts+list(monitor_cables.values())
+for name in ["iris","topp","competitions","rumor","notes"]:
+    desk_contents=desk_contents+groups[name]+[bpy.data.objects["anchor_"+name]]
+transform_objects(desk_contents,(-.22,.50,0),8)
 
 # Join only by interaction group. Multi-material modelling remains editable.
 meshes=[]
