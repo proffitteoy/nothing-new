@@ -9,8 +9,12 @@ import {
   DESK_TARGET,
   REAR_WINDOW_Z,
   HOME_FOV,
+  LAKE_LEVEL,
+  LAKE_SCALE,
+  mountainEntry,
+  lakeRoute,
 } from "./world-camera"
-import { dampWorldProgress } from "./home-scene"
+import { dampWorldProgress, homeWindowProjection } from "./home-scene"
 
 test("camera endpoints match the home window and original project camera exactly", () => {
   const camera = new THREE.PerspectiveCamera(47, 1.6, 0.05, 700)
@@ -27,13 +31,14 @@ test("camera endpoints match the home window and original project camera exactly
     assert.equal(camera.fov, progress === 0 ? HOME_FOV : 47)
   }
   directWorldCamera(camera, 1)
-  assert.ok(camera.position.y > 16 && camera.position.y < 18)
-  assert.equal(camera.position.z, 1000)
+  assert.ok(Math.abs(camera.position.y - LAKE_LEVEL - 16.9844) < 1e-8)
+  assert.ok(Math.abs(camera.position.z - mountainEntry(1440, 900).z - 1000) < 1e-9)
   assert.equal(camera.far, 6500)
 })
 
 test("both camera branches are continuous and exactly reversible", () => {
   const camera = new THREE.PerspectiveCamera()
+  const outdoorStepLimit = lakeRoute(mountainEntry(1440, 900)).getLength() / 900
   for (const sign of [-1, 1]) {
     let previous: THREE.PerspectiveCamera | null = null
     const poses: { p: number; position: THREE.Vector3; quaternion: THREE.Quaternion }[] = []
@@ -41,7 +46,9 @@ test("both camera branches are continuous and exactly reversible", () => {
       const p = (sign * i) / 2000
       directWorldCamera(camera, p)
       if (previous) {
-        assert.ok(camera.position.distanceTo(previous.position) < (sign < 0 ? 0.2 : 1.5))
+        assert.ok(
+          camera.position.distanceTo(previous.position) < (sign < 0 ? 0.2 : outdoorStepLimit),
+        )
         assert.ok(camera.quaternion.angleTo(previous.quaternion) < 0.035)
       }
       poses.push({ p, position: camera.position.clone(), quaternion: camera.quaternion.clone() })
@@ -85,7 +92,7 @@ test("wide scenic views stay inside the photographic horizon and return to the p
     assert.ok(
       Math.abs(Math.atan2(forward.x, forward.z)) + halfView < THREE.MathUtils.degToRad(53.1),
     )
-    assert.ok(camera.position.y >= 1.3)
+    assert.ok(camera.position.y >= LAKE_LEVEL + 1.3)
   }
   directWorldCamera(camera, 0)
   const homeFov = camera.fov
@@ -172,4 +179,50 @@ test("damping is refresh-rate independent and reverses smoothly mid-flight", () 
   const next = dampWorldProgress(0.4, -1, 1 / 60)
   assert.ok(next < 0.4 && next > -1)
   assert.equal(dampWorldProgress(0.4, -1, 0), 0.4)
+})
+
+test("the outdoor route reaches the photographed shoreline before following the river at every layout", () => {
+  for (const [width, height] of [
+    [1430, 900],
+    [3099, 1707],
+    [2560, 1080],
+    [1024, 768],
+  ]) {
+    const entry = mountainEntry(width, height)
+    const sourceEye = HOME_POSITION.clone().add(
+      entry.clone().sub(HOME_POSITION).divideScalar(LAKE_SCALE),
+    )
+    assert.ok(Math.abs(sourceEye.y) < 1e-10)
+    const route = lakeRoute(entry)
+    const camera = new THREE.PerspectiveCamera(HOME_FOV, width / height)
+    directWorldCamera(camera, 0, route)
+    camera.updateMatrixWorld()
+    const projected = sourceEye.clone().project(camera)
+    const lake = homeWindowProjection(width, height).lake
+    assert.ok(Math.abs(projected.x - ((2 * (lake.x + 0.5 * lake.width)) / width - 1)) < 1e-9)
+    assert.ok(
+      Math.abs(
+        projected.y - (1 - (2 * (lake.y + (547.6772151898734 / 877) * lake.height)) / height),
+      ) < 1e-9,
+    )
+    assert.equal(entry.y, LAKE_LEVEL)
+    assert.ok(entry.z > 300)
+    let reached = false
+    for (let i = 0; i <= 2000; i++) {
+      directWorldCamera(camera, i / 2000, route)
+      const local = camera.position.clone().sub(entry)
+      if (local.z < -160) {
+        assert.ok(
+          Math.abs(camera.position.x) < 1e-8,
+          "cross the original lake towards its actual far shore",
+        )
+        assert.ok(camera.position.y > LAKE_LEVEL + 2)
+      }
+      if (local.z >= 0) reached = true
+      // The lake segment is horizontal and the river rises .006 m per metre.
+      assert.ok(local.y - 0.006 * Math.max(0, local.z - 2.6) > 1.3)
+    }
+    assert.ok(reached)
+    assert.ok(Math.abs(camera.position.z - entry.z - 1000) < 1e-9)
+  }
 })

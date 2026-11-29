@@ -1,6 +1,14 @@
 import * as THREE from "three"
 import { Reflector } from "three/addons/objects/Reflector.js"
-import { HOME_POSITION, HOME_TARGET, HOME_FOV, REAR_WINDOW_Z } from "./world-camera"
+import {
+  HOME_POSITION,
+  HOME_TARGET,
+  HOME_FOV,
+  REAR_WINDOW_Z,
+  LAKE_SCALE,
+  mountainEntry,
+  lakeRoute,
+} from "./world-camera"
 import { HOME_ROOM, homeWindowProjection } from "./home-scene"
 import { HOME_WINDOW_FRAGMENT } from "../components/field/homeWindowShader"
 import { SPECTRAL_PLAYBACK_RATE } from "../components/field/spectralField"
@@ -349,7 +357,10 @@ export async function buildCabinWorld(
   scene.add(world)
   const outside = new THREE.Group()
   outside.name = "lake-environment"
-  outside.rotation.y = Math.PI
+  if (options.river) {
+    outside.scale.setScalar(LAKE_SCALE)
+    outside.position.copy(HOME_POSITION).multiplyScalar(1 - LAKE_SCALE)
+  }
   world.add(outside)
   const interior = new THREE.Group()
   interior.name = "rear-floor-window"
@@ -385,7 +396,7 @@ export async function buildCabinWorld(
     uWorldTime: { value: 0 },
     uAmbientBlend: { value: 0 },
     uLandscapeBlend: { value: 0 },
-    uRiverMist: { value: 0 },
+    uRiverEntry: { value: new THREE.Vector3() },
     uInteriorOpacity: { value: 1 },
     uReveal: { value: 0 },
     uWindowCrop: { value: 0 },
@@ -464,7 +475,9 @@ export async function buildCabinWorld(
     uniform mat3 uPanoramaProjection;
     uniform float uLinearOutput;
     uniform float uLandscapeBlend;
-    uniform float uRiverMist;
+    uniform vec3 uRiverEntry;
+    in vec3 landscapeWorld;
+    uniform vec3 cameraPosition;
     void main(){
       vec2 pixel=vec2(homeUv.x,1.-homeUv.y)*uSize;
       vec2 p=(pixel-uLakeRect.xy)/uLakeRect.zw;
@@ -481,30 +494,25 @@ export async function buildCabinWorld(
         exterior=mix(exterior,cloud.rgb,cloud.a*coverage);
       }
       float edgeCoverage=${options.river ? "mix(1.,rise(0.,.025,panoramaUv.x)*(1.-rise(.975,1.,panoramaUv.x)),uLandscapeBlend)" : "1."};
-      exterior=mix(exterior,vec3(.72549,.80392,.84706),uRiverMist);
+      float foothills=1.-smoothstep(cameraPosition.z+250.,cameraPosition.z+950.,landscapeWorld.z);
+      edgeCoverage*=1.-smoothstep(.85,1.,uLandscapeBlend)*foothills;
       if(uLinearOutput>.5) exterior=mix(exterior,pow(max(exterior,vec3(0.)),vec3(2.2)),uLandscapeBlend);
       colour=vec4(exterior,edgeCoverage);
     }`
   const exteriorMaterial = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
     uniforms: exteriorUniforms,
-    vertexShader: options.river
-      ? projectedVertex
-          .replace(
-            "in vec3 position;",
-            "in vec3 position; in vec3 riverHorizonPosition; uniform float uLandscapeBlend;",
-          )
-          .replace(
-            "modelMatrix*vec4(position,1.)",
-            "modelMatrix*vec4(mix(position,riverHorizonPosition,uLandscapeBlend),1.)",
-          )
-          .replace(
-            "vec4 photo=homeProjection*world;",
-            "world.y=max(world.y,.006*uLandscapeBlend*max(0.,world.z-2.6)); vec4 photo=homeProjection*world;",
-          )
-      : projectedVertex,
+    vertexShader: projectedVertex
+      .replace("out vec4 homePhoto;", "out vec4 homePhoto; out vec3 landscapeWorld;")
+      .replace(
+        "vec4 photo=homeProjection*world;",
+        `
+        landscapeWorld=world.xyz;
+        vec4 photo=homeProjection*vec4(${options.river ? `(world.xyz-vec3(0.,1.92,.5))/${LAKE_SCALE}.+vec3(0.,1.92,.5)` : "world.xyz"},1.);
+      `,
+      ),
     fragmentShader: exteriorFragment,
-    side: THREE.DoubleSide,
+    side: options.river ? THREE.BackSide : THREE.DoubleSide,
     toneMapped: false,
   })
   if (options.river) {
@@ -598,6 +606,7 @@ export async function buildCabinWorld(
   let width = 1,
     height = 1,
     homeProjection = homeWindowProjection(1, 1)
+  let route = lakeRoute(mountainEntry(1440, 900))
   const resize = (w: number, h: number) => {
     width = w
     height = h
@@ -617,6 +626,12 @@ export async function buildCabinWorld(
       )
     reference.updateProjectionMatrix()
     projection.multiplyMatrices(reference.projectionMatrix, reference.matrixWorldInverse)
+    if (options.river) {
+      const entry = mountainEntry(w, h)
+      homeUniforms.uRiverEntry.value.copy(entry)
+      route = lakeRoute(entry)
+      river?.place(entry)
+    }
     const photoPoint = (x: number, y: number, z: number) => {
       const direction = new THREE.Vector3(
         (2 * (r.x + (x / HOME_ROOM.width) * r.width)) / w - 1,
@@ -680,17 +695,18 @@ export async function buildCabinWorld(
       [lake, true],
     ] as const) {
       const positions: number[] = [],
-        indices: number[] = [],
-        horizonPositions: number[] = []
+        indices: number[] = []
       const columns = 80,
-        rows = water ? 24 : 32
+        rows = water ? 24 : options.river ? 128 : 32
       for (let y = 0; y <= rows; y++) {
         for (let x = 0; x <= columns; x++) {
           const px = -1 + (3 * x) / columns
           const edge = bank(px)
           const py = water
             ? THREE.MathUtils.lerp(edge, 3, y / rows)
-            : THREE.MathUtils.lerp(-2, edge, y / rows)
+            : options.river
+              ? edge - (edge + 2) * Math.pow(1 - y / rows, 2)
+              : THREE.MathUtils.lerp(-2, edge, y / rows)
           const screen = new THREE.Vector3(
             (2 * (l.x + px * l.width)) / w - 1,
             1 - (2 * (l.y + py * l.height)) / h,
@@ -703,13 +719,26 @@ export async function buildCabinWorld(
           // two surfaces share exactly the same vertices, with no overlapping
           // water photograph underneath the mountains.
           const groundDistance = screen.y < 0 ? -HOME_POSITION.y / screen.y : Infinity
-          const distance = water ? groundDistance : Math.min(180 / screen.z, groundDistance)
+          const shoreRay = new THREE.Vector3(
+            (2 * (l.x + px * l.width)) / w - 1,
+            1 - (2 * (l.y + edge * l.height)) / h,
+            0.5,
+          )
+            .unproject(reference)
+            .sub(reference.position)
+            .normalize()
+          const shoreDepth = (-HOME_POSITION.y * shoreRay.z) / shoreRay.y
+          const photoDepth = THREE.MathUtils.lerp(
+            shoreDepth,
+            6000 / LAKE_SCALE,
+            THREE.MathUtils.smoothstep(edge - py, 0, 0.06),
+          )
+          const distance = water
+            ? groundDistance
+            : options.river
+              ? Math.min(photoDepth / screen.z, groundDistance)
+              : Math.min(180 / screen.z, groundDistance)
           const point = reference.position.clone().addScaledVector(screen, distance)
-          if (options.river && !water) {
-            const distant = reference.position.clone().addScaledVector(screen, 3100 / screen.z)
-            distant.y = Math.max(0, distant.y)
-            horizonPositions.push(...distant.toArray())
-          }
           if (water) positions.push(point.x, -point.z, 0)
           else positions.push(point.x, point.y, point.z)
           if (x < columns && y < rows) {
@@ -725,12 +754,7 @@ export async function buildCabinWorld(
       mesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
       mesh.geometry.setIndex(indices)
       mesh.geometry.computeBoundingSphere()
-      if (water) river?.resizeWater(mesh.geometry, columns, rows)
-      else if (options.river)
-        mesh.geometry.setAttribute(
-          "riverHorizonPosition",
-          new THREE.Float32BufferAttribute(horizonPositions, 3),
-        )
+      if (water && riverReady) river?.resizeWater(mesh.geometry, columns)
     }
     ink?.refresh()
   }
@@ -800,20 +824,18 @@ export async function buildCabinWorld(
     homeUniforms.uWorldTime.value = seconds
     homeUniforms.uAmbientBlend.value = Math.min(1, seconds / 1.2)
     waterMaterial.uniforms.seconds.value = seconds
+    const entry = homeUniforms.uRiverEntry.value
     const landscapeBlend =
-      riverReady && camera ? THREE.MathUtils.smoothstep(camera.position.z, 6, 260) : 0
-    homeUniforms.uLandscapeBlend.value = landscapeBlend
-    homeUniforms.uRiverMist.value =
       riverReady && camera
-        ? 0.82 *
-          THREE.MathUtils.smootherstep(camera.position.z, 6, 80) *
-          (1 - THREE.MathUtils.smootherstep(camera.position.z, 120, 280))
+        ? THREE.MathUtils.smootherstep(
+            camera.position.z,
+            entry.z - Math.min(400, (entry.z - HOME_POSITION.z) * 0.23),
+            entry.z + 130,
+          )
         : 0
-    if (options.river) {
-      exteriorMaterial.depthWrite = landscapeBlend === 0
-    }
-    if (riverReady && camera)
-      river?.update(camera, seconds, landscapeBlend, homeUniforms.uRiverMist.value)
+    homeUniforms.uLandscapeBlend.value = landscapeBlend
+    if (options.river) exteriorMaterial.depthWrite = landscapeBlend === 0
+    if (riverReady && camera) river?.update(camera, seconds, landscapeBlend)
     // The photographed interior is a one-sided wall assembly, like the shipped
     // room's wall cutaways. Cull its whole rear, including bevels, when the eye
     // is outside. While crossing the aperture the frame is out of view already;
@@ -840,6 +862,12 @@ export async function buildCabinWorld(
   }
   return {
     time: homeUniforms.uTime,
+    get route() {
+      return route
+    },
+    get riverEntry() {
+      return homeUniforms.uRiverEntry.value
+    },
     resize,
     update,
     async loadRiver(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
@@ -850,13 +878,16 @@ export async function buildCabinWorld(
       try {
         river = await buildRiverWorld(outside, lake, cancelled)
         if (cancelled()) return river.dispose()
-        resize(width, height)
+        river.place(homeUniforms.uRiverEntry.value)
         await river.prepare(renderer, camera, scene)
         if (cancelled()) return river.dispose()
-        river.activate()
+        // Attach the corridor and its shader atomically after staging succeeds.
         riverReady = true
+        resize(width, height)
+        river.activate()
         invalidate()
       } catch (error) {
+        riverReady = false
         river?.dispose()
         river = undefined
         throw error

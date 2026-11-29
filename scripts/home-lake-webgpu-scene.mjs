@@ -403,28 +403,18 @@ async function start() {
     return (
       riverHeight(z) -
       0.18 +
-      toe +
-      talus +
-      wall * (0.8 + noise(x * 0.025, z * 0.035) * 0.35) +
-      smooth(28, 300, distance) * ridge * detail +
-      (noise(x * 0.14, z * 0.12) - 0.5) * smooth(0.5, 8, distance) * 1.2
+      // Meet the photographed lake at water level, rather than expose a cut
+      // through the first terrain row when approaching the river mouth.
+      smooth(2.6, 140, z) *
+        (toe +
+          talus +
+          wall * (0.8 + noise(x * 0.025, z * 0.035) * 0.35) +
+          smooth(28, 300, distance) * ridge * detail +
+          (noise(x * 0.14, z * 0.12) - 0.5) * smooth(0.5, 8, distance) * 1.2)
     )
   }
   // From Abyssal Garden's density-field approach: domain-warped rock masses,
   // stratified joints and surface extraction rather than smooth grass banks.
-  const mesas = [
-    [-1, 62, 7, 7, 15, 2.2],
-    [1, 128, 9, 10, 23, 3],
-    [-1, 212, 8, 10, 27, 3.6],
-    [1, 335, 9, 11, 29, 4],
-    [-1, 449, 9, 12, 31, 4.5],
-    [1, 570, 8, 10, 28, 3.6],
-    [-1, 705, 8, 10, 24, 3],
-    [1, 862, 9, 12, 34, 4],
-    [-1, 1020, 9, 11, 35, 4],
-    [1, 1220, 9, 10, 29, 3],
-    [-1, 1370, 8, 10, 29, 3],
-  ]
   const noise3 = (x, y, z) => {
     const iy = Math.floor(y),
       f = smooth(0, 1, y - iy)
@@ -434,27 +424,16 @@ async function start() {
       f,
     )
   }
-  const union = (a, b, k) => Math.max(a, b) + Math.max(k - Math.abs(a - b), 0) ** 2 / (4 * k)
   const bankDensity = (u, y, z, side) => {
     const x = shoreAt(z, side) + side * u
     const h = heightAt(x, z) - riverHeight(z)
     let d = h - y
     const influence = smooth(0, 3, u) * (1 - smooth(24, 32, u))
-    for (const [bank, center, inset, radius, top, overhang] of mesas) {
-      if (side !== bank || Math.abs(z - center) > radius * 2.3) continue
-      const warp = noise3(u * 0.09, y * 0.12, z * 0.08) - 0.5
-      const radiusAt = radius + overhang * smooth(0.2, 0.8, y / top) - 2.5 * smooth(0.6, 1, y / top)
-      const edge =
-        Math.hypot(u - inset + warp * 3.4, Math.max(0, Math.abs(z - center) - radius * 0.5)) -
-        radiusAt
-      const mass = -union(edge, y - top * 0.35 - warp * 3 + Math.abs(z - center) * 0.08, 1.2)
-      d = union(d, mass, 1.8)
-    }
     if (Math.abs(d) < 6 && influence > 0) {
       const warp = noise3(u * 0.075, y * 0.12, z * 0.055)
       const fracture = (noise3(u * 0.42 + warp, y * 0.52, z * 0.24) - 0.5) * 4.5
       const bed = Math.abs(((((y * 0.43 + warp * 1.7) % 1) + 1) % 1) - 0.5) - 0.25
-      d += influence * (fracture + bed * 2.0)
+      d += smooth(2.6, 140, z) * influence * (fracture + bed * 2.0)
     }
     return Math.min(d, u + 0.6)
   }
@@ -471,10 +450,7 @@ async function start() {
     const u = (x - shoreAt(z, side)) * side
     if (u < -0.6 || u > 32 || z > 1804) return heightAt(x, z)
     const h = heightAt(x, z) - riverHeight(z)
-    let roof = h + 5
-    for (const [bank, center, inset, radius, top] of mesas)
-      if (bank === side && Math.hypot(u - inset, z - center) < radius + 5)
-        roof = Math.max(roof, top + 5)
+    const roof = h + 5
     let previous = densityAt(u, roof, z, side)
     for (let y = roof - 1; y >= -3; y--) {
       const d = densityAt(u, y, z, side)
@@ -559,7 +535,7 @@ async function start() {
     natureModel("fir_sapling_medium", true, "atlas.gltf"),
     natureModel("rock_moss_set_01"),
     natureModel("boulder_01"),
-    loadGround("boulder_01/boulder_01_diff", true),
+    loadGround("rocky_terrain_02_diff", true),
     loadGround("forrest_ground_01_diff", true),
     loadGround("rocky_terrain_02_disp"),
     loadGround("forrest_ground_01_disp"),
