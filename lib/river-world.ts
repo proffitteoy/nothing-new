@@ -422,6 +422,10 @@ export async function buildRiverWorld(
     })
     const localCamera = new THREE.Vector3()
     const lastTrees = new THREE.Vector3(Infinity, Infinity, Infinity)
+    const lastTreeLook = new THREE.Quaternion()
+    const treeFrustum = new THREE.Frustum()
+    const viewProjection = new THREE.Matrix4()
+    const treeBounds = new THREE.Sphere()
     root.visible = false
     const reflect = water.onBeforeRender
     const grassVisibility = grass.map(() => false)
@@ -521,8 +525,16 @@ export async function buildRiverWorld(
         water.updateMatrixWorld()
         if (!root!.visible) return
         localCamera.copy(camera.position).sub(entry.value)
-        if (localCamera.distanceToSquared(lastTrees) > 2.25) {
+        if (
+          localCamera.distanceToSquared(lastTrees) > 2.25 ||
+          1 - Math.abs(camera.quaternion.dot(lastTreeLook)) > 0.00005
+        ) {
           lastTrees.copy(localCamera)
+          lastTreeLook.copy(camera.quaternion)
+          camera.updateMatrixWorld()
+          treeFrustum.setFromProjectionMatrix(
+            viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+          )
           for (const batch of trees) {
             const candidates: { index: number; distance: number }[] = []
             const bin = Math.floor(localCamera.z / 30)
@@ -530,7 +542,13 @@ export async function buildRiverWorld(
               for (const index of batch.bins.get(b) ?? []) {
                 const point = batch.positions[index]
                 const distance = Math.hypot(point.x - localCamera.x, point.z - localCamera.z)
-                if (distance < 74) candidates.push({ index, distance })
+                if (distance >= 74) continue
+                const height = batch.matrices[index].getMaxScaleOnAxis()
+                treeBounds.center.copy(point).add(entry.value)
+                treeBounds.center.y += height * 0.5
+                // Include the complete crown and atlas border at view edges.
+                treeBounds.radius = height * 0.9
+                if (treeFrustum.intersectsSphere(treeBounds)) candidates.push({ index, distance })
               }
             candidates.sort((a, b) => a.distance - b.distance)
             const selected = candidates.slice(0, 128)

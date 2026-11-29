@@ -9,6 +9,8 @@ from playwright.sync_api import sync_playwright
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--label', default='current')
 parser.add_argument('--url', default='http://127.0.0.1:3191')
+parser.add_argument('--valley-only', action='store_true', help='Profile only the fully entered river, excluding the longer lake approach')
+parser.add_argument('--no-gpu-timers', action='store_true', help='Measure frame cadence without synchronous GPU-query diagnostics')
 args = parser.parse_args()
 output = Path('.sync/tmp-home-river-profile') / args.label
 output.mkdir(parents=True, exist_ok=True)
@@ -20,7 +22,7 @@ init = r'''(() => {
   HTMLCanvasElement.prototype.getContext = function(...args) {
     const result=original.apply(this,args);
     if(result && args[0]==='webgl2' && this.hasAttribute('data-world-canvas') && !gl) {
-      gl=result;ext=gl.getExtension('EXT_disjoint_timer_query_webgl2');
+      gl=result;ext=window.profileGpuTimers===false?null:gl.getExtension('EXT_disjoint_timer_query_webgl2');
       const debug=gl.getExtension('WEBGL_debug_renderer_info');
       data.renderer=debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
       const link=gl.linkProgram.bind(gl);
@@ -66,7 +68,7 @@ init = r'''(() => {
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path='C:/Program Files/Google/Chrome/Application/chrome.exe',headless=True)
     context=browser.new_context(viewport={'width':1440,'height':900},device_scale_factor=1,reduced_motion='no-preference')
-    context.add_init_script(init)
+    context.add_init_script(('window.profileGpuTimers=false;' if args.no_gpu_timers else '')+init)
     context.route('**/api/music**',lambda r:r.fulfill(json=[]))
     context.route('**/api/papers**',lambda r:r.fulfill(json={'reports':[],'latest':None,'issues':[]}))
     context.route(re.compile(r'.*/(?:anime/latest\.json|api/anime)$'),lambda r:r.fulfill(status=503,json={}))
@@ -79,16 +81,21 @@ with sync_playwright() as p:
     page.wait_for_function("document.documentElement.dataset.startupPhase==='ready'")
     page.mouse.move(720,450)
     page.wait_for_timeout(1000)
+    if args.valley_only:
+        page.locator('#app-scroll-root').evaluate('e=>e.scrollTop=(2+12*.83)*e.clientHeight')
+        page.wait_for_function("document.querySelector('[data-world-canvas]').dataset.riverReveal==='1.000000'")
+        page.wait_for_timeout(1000)
     started=perf_counter()
     begin=page.evaluate('performance.now()')
     shots=set()
     while True:
         elapsed=perf_counter()-started
         progress=min(1,elapsed/20) if elapsed<=20 else max(0,2-elapsed/20)
+        if args.valley_only: progress=.83+.17*progress
         delta=page.locator('#app-scroll-root').evaluate('(e,p)=>(2+12*p)*e.clientHeight-e.scrollTop',progress)
         page.mouse.wheel(0,delta)
         if elapsed<=20:
-            for target in [0,.2,.3,.4,.5,.6,.75,1]:
+            for target in ([.83,.88,.93,1] if args.valley_only else [0,.2,.3,.4,.5,.6,.75,1]):
                 if progress>=target and target not in shots:
                     page.screenshot(path=str(output/(str(target)+'.png')))
                     shots.add(target)
@@ -96,7 +103,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(35)
     page.wait_for_timeout(1000)
     data=page.evaluate('window.riverProfile')
-    data.update({'begin':begin,'browser':browser.version,'errors':errors})
+    data.update({'begin':begin,'browser':browser.version,'errors':errors,'valleyOnly':args.valley_only,'gpuTimers':not args.no_gpu_timers})
     (output/'raw.json').write_text(json.dumps(data),encoding='utf-8')
     frames=[f for f in data['frames'] if f['at']>=begin and f.get('progress',0)>.23]
     gaps=[b['at']-a['at'] for a,b in zip(frames,frames[1:])]
@@ -105,7 +112,7 @@ with sync_playwright() as p:
       'cpuMsP95':pct([f['cpuMs'] for f in frames],.95),'drawCallsP50':pct([f['calls'] for f in frames],.5),
       'trianglesP50':pct([f['triangles'] for f in frames],.5),'gpuMsP95':pct([f['ms'] for f in data['gpu'] if f['at']>=begin],.95),
       'longFramesOver100ms':sum(g>100 for g in gaps),'maxFrameMs':max(gaps),'programLinksDuringMotion':sum(at>=begin for at in data['programLinks']),
-      'renderer':data.get('renderer'),'errors':errors}
+      'renderer':data.get('renderer'),'errors':errors,'valleyOnly':args.valley_only,'gpuTimers':not args.no_gpu_timers}
     (output/'report.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
     print(json.dumps(report),flush=True)
     context.close();browser.close()
