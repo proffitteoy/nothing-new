@@ -20,6 +20,7 @@ title: 第三方代码与授权说明
 - 代码来源：[Noniv/abyssal-garden](https://github.com/Noniv/abyssal-garden)，固定提交 `a596354eff400d458bc2aeb9bdf5e0a9734b2bcf`，MIT，Copyright (c) 2026 Maksymilian Dendura。`scripts/home-lake-webgpu-scene.mjs` 适配 `source/src/math.js` 的 surface nets 与三线性密度采样；岩体密度、布局与空气雾色参考 `world.js`、`shaders.js`，场景改为地上基岩河谷。完整许可见 [Abyssal-Garden-MIT.txt](../licenses/Abyssal-Garden-MIT.txt)。没有移植其音频。
 - 模型与材质来源：[Poly Haven](https://polyhaven.com/license)，[CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/)：`fir_sapling_medium`、`rock_moss_set_01`、`boulder_01`、`rocky_terrain_02`、`forrest_ground_01`，各来源为 `https://polyhaven.com/a/<id>`。源模型与高模树缓存保留在忽略目录；选定的压缩导出、树冠图集和地表纹理位于 `public/home-river/`，由现有首页渲染器使用。
 - 修改：meshoptimizer 减面、WebP 转码、从单独遮罩恢复枝叶 alpha；完整树模型离线烘焙固定视角远树图集；实例与密度地形导出为压缩 GLB，实际数目通过解码检查。准备脚本保存源文件校验及处理结果的 SHA-256 清单和来源链接。源模型是艺术资产，不代表真实地形测绘。
+- `docs/images/home-river-mountain/*.webp` 为正式渲染器的审阅截图，摄影衍生部分沿用 CC BY-SA 3.0，下述署名与许可同样适用。
 - 摄影远山继续沿用下述 TheDailyNathan / Hike395 的 CC BY-SA 3.0 派生图；其许可与新模型的 CC0 独立保留。正式首页及预览页提供两类素材的来源入口，`public/home-river/NOTICE.txt` 保留 MIT 正文、CC0 来源和摄影署名。正式站代码仍采用仓库既有 GPL-3.0-only。
 
 ## 观景窗山湖夜景
