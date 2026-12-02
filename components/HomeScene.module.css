@@ -214,6 +214,13 @@
   box-shadow: 0 3px 10px rgb(28 43 57 / 20%);
   outline: 1px solid rgb(238 244 249 / 70%);
 }
+.summaryArt {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 12px 0 0 12px;
+}
 .left .previewLink,
 .left .previewLink > span {
   border-radius: 0;

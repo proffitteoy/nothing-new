@@ -8,7 +8,7 @@ import {
   SPECTRAL_PLAYBACK_RATE,
   sampleSpectralFamily,
   spectralParameterAt,
-} from "./spectralField"
+} from "../../lib/spectral-field"
 
 const TAU = Math.PI * 2
 const PHI = (1 + Math.sqrt(5)) / 2

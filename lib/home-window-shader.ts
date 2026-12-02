@@ -1,4 +1,4 @@
-import { SPECTRAL_DIRECTION_GLSL } from "./spectralField"
+import { SPECTRAL_DIRECTION_GLSL } from "./spectral-field"
 
 // Original homepage composition from before the spatial transition changes.
 // The unified scene reuses these formulas for its calibrated world surfaces.

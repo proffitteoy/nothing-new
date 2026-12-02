@@ -137,7 +137,7 @@ Token 只在服务端读取，不要添加 `NEXT_PUBLIC_` 前缀。未配置 Tok
 
 ### 站点配置
 
-- <code>siteConfig.ts</code>：站点标题、头像、歌单与社交链接；内页背景和配色由 `app/site-palettes.css` 维护。
+- <code>siteConfig.ts</code>：站点标题、头像、歌单、社交链接与共享导航；`resolveNavigationHref` 统一解析笔记入口。内页背景和配色由 `app/site-palettes.css` 维护。
 - <code>app/projects/projects.ts</code>：项目档案与物件映射；模型重建与验收见 [窗边研究小屋](docs/project/projects-room.md)。
 - <code>data/friends.ts</code>：友链数据。
 - <code>content/</code>：笔记与杂谈源内容；<code>math/</code> 进入笔记，<code>misc/</code> 进入普通杂谈，其余公开顶层目录作为杂谈项目文件夹。

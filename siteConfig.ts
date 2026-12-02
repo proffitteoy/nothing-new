@@ -1,5 +1,19 @@
 // siteConfig.ts - 你的全站“控制中心”
 
+export const navigationLinks = [
+  { name: "项目", href: "/projects" },
+  { name: "番剧", href: "/anime" },
+  { name: "杂谈", href: "/chatter" },
+  { name: "笔记", href: "/blog" },
+  { name: "论文", href: "/papers" },
+  { name: "友链", href: "/friends" },
+  { name: "关于", href: "/about" },
+] as const
+
+export function resolveNavigationHref(href: string, blogHref: string) {
+  return href === "/blog" ? blogHref : href
+}
+
 export const siteConfig = {
   // 1. 网站标题与博主信息
   title: "阿的宝藏之地",

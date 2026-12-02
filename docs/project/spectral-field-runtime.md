@@ -4,7 +4,7 @@ PR #72 removes the former `/music` route and its React `FieldScene`. The former 
 
 ## What is preserved
 
-- Deterministic six-mode spectral samples and the R2 sequence in `spectralField.ts`.
+- Deterministic six-mode spectral samples and the R2 sequence in `lib/spectral-field.ts`. The shared math and GLSL live in `lib`; the opt-in runtime and tracer lifecycle remain in `components/field`.
 - Canvas tracer velocity field, obstacle-aware streamlines, and layer renderer in `SpectralTracerLayer.tsx`.
 - The former scene's requestAnimationFrame scheduler, elapsed-time advance, visibility/reduced-motion handling, responsive canvas resolution, 10 Hz DOM obstacle sampling, three consecutive low-FPS windows for quality degradation, theme interpolation, click ripples, sakura/fireflies/grass/danmaku drawing, and cleanup.
 - Quality tiers (density, sample count, pixel ratio and target frame interval) remain available inside the runtime implementation.

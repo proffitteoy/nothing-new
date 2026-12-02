@@ -24,7 +24,7 @@ import {
   useHomeProjectState,
 } from "../../components/HomeProjectNavigation"
 import { projects, type Project, type RoomTarget } from "./projects"
-import { sampleSpectralFamily, spectralParameterAt } from "../../components/field/spectralField"
+import { sampleSpectralFamily, spectralParameterAt } from "../../lib/spectral-field"
 import styles from "./room.module.css"
 
 // A frozen sample of the site's spectral family: artwork only, with no new render loop.

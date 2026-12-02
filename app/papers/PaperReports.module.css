@@ -53,13 +53,6 @@
   cursor: pointer;
   text-align: left;
 }
-.summaryArt {
-  position: relative;
-  display: block;
-  aspect-ratio: 4 / 3;
-  overflow: hidden;
-  border-radius: 12px 0 0 12px;
-}
 .summary:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 4px;

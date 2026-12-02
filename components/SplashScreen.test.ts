@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 import { test } from "node:test"
 import ts from "typescript"
+import { navigationLinks, resolveNavigationHref } from "../siteConfig"
 import { HOME_ROOM, homeOpeningRevealPath, homeWindowProjection } from "../lib/home-scene"
 
 const layout = readFileSync(new URL("../app/layout.tsx", import.meta.url), "utf8")
@@ -58,6 +59,7 @@ async function startup(
   const dataset: Record<string, string> = { startupPhase: options.seen ? "ready" : "loading" }
   const home = { dataset: { homeArtwork: options.artwork ?? "ready" } }
   const marks: { name: string; at: number }[] = []
+  const prefetched: string[] = []
   const attributes = new Set<string>()
   const viewport = { clientWidth: 1430, clientHeight: 900 }
   let resizeViewport = () => {},
@@ -162,9 +164,12 @@ async function startup(
           useEffect: (fn: () => () => void) => effects.push(fn),
         }
       if (name === "next/navigation")
-        return { useRouter: () => ({ prefetch() {} }), usePathname: () => route }
+        return {
+          useRouter: () => ({ prefetch: (href: string) => prefetched.push(href) }),
+          usePathname: () => route,
+        }
       if (name === "next/image") return { getImageProps: () => ({ props: {} }) }
-      if (name.endsWith("Navbar")) return { navigationLinks: [] }
+      if (name.endsWith("siteConfig")) return { navigationLinks, resolveNavigationHref }
       if (name.endsWith("home-scene"))
         return {
           isMobileHomeClient: () => !!options.mobile,
@@ -199,6 +204,7 @@ async function startup(
     classes,
     home,
     marks,
+    prefetched,
     ui,
     timers,
     frames,
@@ -228,6 +234,25 @@ async function startup(
     },
   }
 }
+
+test("startup prefetch preserves every navigation target and resolves the preferred note", async () => {
+  const h = await startup({ artwork: "loading" })
+  await h.advance(2000)
+  assert.deepEqual(h.prefetched, [
+    "/projects",
+    "/anime",
+    "/chatter",
+    "/blog/preferred",
+    "/papers",
+    "/friends",
+    "/about",
+  ])
+  h.cleanup()
+  const mobile = await startup({ mobile: true })
+  await mobile.advance(2000)
+  assert.deepEqual(mobile.prefetched, [], "the mobile home redirect must not warm desktop routes")
+  mobile.cleanup()
+})
 
 test("opening follows the scroll viewport projection and releases its resize observer", async () => {
   const h = await startup()

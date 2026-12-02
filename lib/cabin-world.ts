@@ -10,8 +10,8 @@ import {
   lakeRoute,
 } from "./world-camera"
 import { HOME_ROOM, homeWindowProjection } from "./home-scene"
-import { HOME_WINDOW_FRAGMENT } from "../components/field/homeWindowShader"
-import { SPECTRAL_PLAYBACK_RATE } from "../components/field/spectralField"
+import { HOME_WINDOW_FRAGMENT } from "./home-window-shader"
+import { SPECTRAL_PLAYBACK_RATE } from "./spectral-field"
 
 // These unlabelled props are merged into the room mesh. Clear only the reading
 // chair and standing lamp in front of the rear opening; keep the floor and desk.

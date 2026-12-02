@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import Image from "next/image"
 import {
   useEffect,
   useLayoutEffect,
@@ -19,10 +20,9 @@ import {
   NotebookPen,
   UserRound,
 } from "lucide-react"
-import { navigationLinks } from "./Navbar"
+import { navigationLinks, resolveNavigationHref } from "../siteConfig"
 import CloudPlayer from "./CloudPlayer"
 import LyricBar from "./LyricBar"
-import { SidebarPreview } from "./PaperMonitor"
 import ProfileActions from "./ProfileActions"
 import { ToastProvider } from "./ToastProvider"
 import HomeSpectralCanvas from "./HomeSpectralCanvas"
@@ -35,36 +35,26 @@ import blogPreview from "../public/page-previews/blog.webp"
 import friendsPreview from "../public/page-previews/friends.webp"
 import aboutPreview from "../public/page-previews/about.webp"
 
-const navigationIcons = [Folder, Clapperboard, MessageCircle, NotebookPen, Link2, UserRound]
 // Static imports give regenerated screenshots content-based URLs instead of stale image caches.
-const pagePreviews = [
-  projectsPreview,
-  animePreview,
-  chatterPreview,
-  blogPreview,
-  friendsPreview,
-  aboutPreview,
-]
-const pageEntries = navigationLinks
-  .filter((link) => link.href !== "/papers")
-  .map((link, index) => ({
-    ...link,
-    id: link.href.slice(1),
-    icon: navigationIcons[index],
-    preview: pagePreviews[index],
-  }))
+const pagePreviews = {
+  "/projects": { icon: Folder, preview: projectsPreview },
+  "/anime": { icon: Clapperboard, preview: animePreview },
+  "/chatter": { icon: MessageCircle, preview: chatterPreview },
+  "/blog": { icon: NotebookPen, preview: blogPreview },
+  "/papers": { icon: BookOpen, preview: "/profile-studio.png" },
+  "/friends": { icon: Link2, preview: friendsPreview },
+  "/about": { icon: UserRound, preview: aboutPreview },
+}
+const pageEntries = navigationLinks.map((link) => ({
+  ...link,
+  id: link.href.slice(1),
+  ...pagePreviews[link.href],
+}))
 const rails = [
   { side: "left", entries: pageEntries.slice(0, 4) },
   {
     side: "right",
     entries: [
-      {
-        id: "papers",
-        name: "论文",
-        href: "/papers",
-        icon: BookOpen,
-        preview: "/profile-studio.png",
-      },
       ...pageEntries.slice(4),
       { id: "contact", name: "联系", href: null, icon: Mail, preview: null },
     ],
@@ -226,7 +216,7 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
                     {href ? (
                       <Link
                         {...triggerProps}
-                        href={href === "/blog" ? blogHref : href}
+                        href={resolveNavigationHref(href, blogHref)}
                         prefetch={false}
                       >
                         {label}
@@ -276,13 +266,22 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
                     >
                       {href && preview ? (
                         <Link
-                          href={href === "/blog" ? blogHref : href}
+                          href={resolveNavigationHref(href, blogHref)}
                           prefetch={false}
                           className={styles.previewLink}
                           data-edge-summary
                           aria-label={`进入${name}`}
                         >
-                          <SidebarPreview src={preview} alt={`${name}页面预览`} />
+                          <span className={styles.summaryArt}>
+                            <Image
+                              src={preview}
+                              alt={`${name}页面预览`}
+                              fill
+                              loading="eager"
+                              className="object-cover"
+                              sizes="(max-width: 1023px) 220px, 264px"
+                            />
+                          </span>
                         </Link>
                       ) : (
                         <div className={styles.contactPanel} data-edge-summary>

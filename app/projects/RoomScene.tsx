@@ -14,7 +14,7 @@ import styles from "./room.module.css"
 import { useHomeProjectState } from "../../components/HomeProjectNavigation"
 import { buildCabinWorld, clearRearWindow } from "../../lib/cabin-world"
 import { directWorldCamera, DESK_TARGET } from "../../lib/world-camera"
-import { SPECTRAL_PLAYBACK_RATE } from "../../components/field/spectralField"
+import { SPECTRAL_PLAYBACK_RATE } from "../../lib/spectral-field"
 
 export type RoomSceneProps = {
   reduceMotion: boolean
