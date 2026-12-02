@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useState, useEffect, useLayoutEffect, useRef } from "react"
+import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react"
 import { usePathname } from "next/navigation"
 import { pagePaletteForPath } from "../lib/site-palette"
 import {
@@ -16,6 +16,11 @@ import {
 import { navigationLinks, resolveNavigationHref, siteConfig } from "../siteConfig"
 import styles from "./Navbar.module.css"
 import EulerBridgeMark from "./EulerBridgeMark"
+import { Monitor, X } from "lucide-react"
+import { isMobileHomeClient } from "../lib/home-scene"
+
+const subscribe = () => () => {}
+const clientDevice = () => (isMobileHomeClient() ? "mobile" : "desktop")
 
 const getMobileDragConstraints = () => {
   if (typeof window === "undefined") return { top: 0, bottom: 0 }
@@ -24,6 +29,13 @@ const getMobileDragConstraints = () => {
 
 export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+  const [showDesktopNotice, setShowDesktopNotice] = useState(true)
+  const device = useSyncExternalStore<"mobile" | "desktop" | null>(
+    subscribe,
+    clientDevice,
+    () => null,
+  )
+  const mobileDevice = device === "mobile"
   const pathname = usePathname()
   useLayoutEffect(() => {
     document.documentElement.dataset.pagePalette = pagePaletteForPath(pathname)
@@ -103,6 +115,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
     }
   }, [isMobileMenuOpen, rawRotation])
 
+  const navLinks = navigationLinks.filter((link) => !mobileDevice || link.href !== "/projects")
   const isCurrent = (link: (typeof navigationLinks)[number]) =>
     link.name === "笔记"
       ? pathname === "/blog" || pathname.startsWith("/blog/")
@@ -113,9 +126,26 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
 
   return (
     <>
+      {mobileDevice && showDesktopNotice && (
+        <aside
+          role="status"
+          data-site-ui
+          className={`${styles.visualScope} ${styles.desktopNotice}`}
+        >
+          <Monitor size={20} aria-hidden="true" />
+          <p>使用电脑访问，可获得完整体验。</p>
+          <button
+            type="button"
+            aria-label="关闭电脑访问提示"
+            onClick={() => setShowDesktopNotice(false)}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </aside>
+      )}
       <header data-field-obstacle data-site-ui className={`${styles.visualScope} ${styles.header}`}>
         <div className={styles.desktopInner}>
-          <Link href="/" className={styles.brand}>
+          <Link href={mobileDevice ? blogHref : "/"} prefetch={false} className={styles.brand}>
             <EulerBridgeMark className={styles.fieldMark} />
             <span>
               {siteConfig.navTitle || siteConfig.authorName}
@@ -124,11 +154,11 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
             </span>
           </Link>
           <nav aria-label="主导航" className={styles.desktopLinks}>
-            {navigationLinks.map((link) => (
+            {navLinks.map((link) => (
               <Link
                 key={link.href}
                 href={resolveNavigationHref(link.href, blogHref)}
-                prefetch
+                prefetch={device === "desktop"}
                 aria-current={isCurrent(link) ? "page" : undefined}
                 className={styles.desktopLink}
               >
@@ -232,8 +262,8 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
                     <EulerBridgeMark className={styles.fieldMark} />
                     <span>关闭</span>
                   </motion.button>
-                  {navigationLinks.map((link, index) => {
-                    const angle = index * (360 / navigationLinks.length)
+                  {navLinks.map((link, index) => {
+                    const angle = index * (360 / navLinks.length)
                     return (
                       <div
                         key={link.href}
@@ -248,7 +278,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
                         >
                           <Link
                             href={resolveNavigationHref(link.href, blogHref)}
-                            prefetch
+                            prefetch={device === "desktop"}
                             onClick={() => setIsMobileMenuOpen(false)}
                             aria-current={isCurrent(link) ? "page" : undefined}
                             className={styles.wheelLink}

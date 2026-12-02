@@ -479,8 +479,8 @@ python scripts/home-scene-preview.py --url http://127.0.0.1:3170 --mode preload 
 
 ![夜间导航、侧栏与纯封面入口](../images/home-scene/controls-night.jpg)
 
-- `HomeDeviceGate` 在确认桌面后才加载 HomeScene；`proxy.ts` 只匹配 `/`，手机和平板临时 307 到 `/blog`，再由原逻辑进入实际文章。响应带 private/no-store 及设备相关 Vary；桌面缩窄不凭宽度跳转。
-- UA 漏判由 hydration 前的无 hover + 粗指针保护补足；Windows 触屏电脑不单凭粗指针跳转。内页手机圆盘保留；其首页链接指向 `/blog`，不预取首页舞台。
+- `HomeDeviceGate` 在确认桌面后才加载 HomeScene；`proxy.ts` 匹配 `/` 和 `/projects`，手机和平板临时 307 到 `/blog`，再由原逻辑进入实际文章。响应使用 private/no-store，跳转另带设备相关 Vary；桌面缩窄不凭宽度跳转。
+- UA 漏判由 hydration 前脚本和场景客户端门禁补足，Mac UA 的多点触摸覆盖接鼠标的 iPad；Windows 触屏电脑保留桌面体验。移动内页保留可用内容栏目，不执行场景预热，并提供可关闭的电脑访问提示。现行规则见[移动端入口](site-startup.md#移动端入口2026-12-02)。
 - 默认边缘热区是 56×132 CSS px，只有有限高度。指针停留 350ms 展开，离开交互联合区域后 500ms 收回；点击可固定，焦点可展开，Escape/外部点击可关闭，同时最多展开一侧。展开的形状只作用于装饰，真实按钮不斜切。
 - 左侧挂载 #65 的紧凑 CloudPlayer；右侧仅日期、篇数、阅读入口，复用 PaperMonitor 原来的两层原生 dialog。隐藏的摘要不能获得焦点；dialog 不放在 inert 面板内。首页使用固定局部色卡；旧“显示”菜单、主题 Provider 及性能模式 Provider 已移除。
 - 关于和联系使用 #63 的 ProfileActions，默认收起；歌词只读取现有 MusicProvider。audio 设置 `preload="none"`，没有第二个 audio 或歌词计时器。

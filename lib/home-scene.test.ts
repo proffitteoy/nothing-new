@@ -9,8 +9,11 @@ import {
   homeProjectProgress,
   homeProjectScroll,
 } from "./home-scene"
-import { proxy } from "../proxy"
+import { config, proxy } from "../proxy"
 import { NextRequest } from "next/server"
+import serverTesting from "next/experimental/testing/server"
+
+const { unstable_doesMiddlewareMatch: doesProxyMatch } = serverTesting
 
 test("window, room and landscape checkpoints round-trip through the native track after resize", () => {
   for (const height of [480, 600, 768, 800, 900, 928, 1080]) {
@@ -93,27 +96,48 @@ test("cover fills three desktops while facial details stay inside the viewport",
   }
 })
 
-test("root device redirect is temporary, uncacheable and never affects inner routes", () => {
-  for (const ua of [
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148",
-    "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)",
-    "Mozilla/5.0 (Linux; Android 14; Pixel Tablet)",
-  ]) {
-    const response = proxy(
-      new NextRequest("https://nothing-new.cn/", { headers: { "user-agent": ua } }),
-    )
-    assert.equal(response.status, 307)
-    assert.equal(response.headers.get("location"), "https://nothing-new.cn/blog")
-    assert.match(response.headers.get("cache-control")!, /no-store/)
+test("both scene entries redirect mobile devices temporarily without sharing cached responses", () => {
+  const devices: Record<string, string>[] = [
+    { "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148" },
+    { "user-agent": "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)" },
+    { "user-agent": "Mozilla/5.0 (Linux; Android 14; Pixel Tablet)" },
+    { "user-agent": "Mozilla/5.0 (X11; Linux x86_64)", "sec-ch-ua-mobile": "?1" },
+  ]
+  for (const pathname of ["/", "/projects"]) {
+    assert.equal(doesProxyMatch({ config, nextConfig: {}, url: pathname }), true)
+    for (const headers of devices) {
+      const response = proxy(new NextRequest(`https://nothing-new.cn${pathname}`, { headers }))
+      assert.equal(response.status, 307)
+      assert.equal(response.headers.get("location"), "https://nothing-new.cn/blog")
+      assert.match(response.headers.get("cache-control")!, /private, no-store/)
+      assert.equal(response.headers.get("vary"), "User-Agent, Sec-CH-UA-Mobile")
+    }
+    for (const ua of [
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36",
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+      "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 Chrome/41.0.2272.96 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    ]) {
+      assert.equal(
+        proxy(
+          new NextRequest(`https://nothing-new.cn${pathname}`, { headers: { "user-agent": ua } }),
+        ).status,
+        200,
+      )
+    }
   }
-  for (const ua of [
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+})
+
+test("device redirects never match reading pages, APIs or static resources", () => {
+  for (const url of [
+    "/blog",
+    "/blog/math/example",
+    "/about",
+    "/papers",
+    "/api/papers",
+    "/_next/static/chunk.js",
+    "/projects-room/study.glb",
   ]) {
-    assert.equal(
-      proxy(new NextRequest("https://nothing-new.cn/", { headers: { "user-agent": ua } })).status,
-      200,
-    )
+    assert.equal(doesProxyMatch({ config, nextConfig: {}, url }), false, url)
   }
 })
 

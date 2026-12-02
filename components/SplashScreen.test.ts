@@ -235,6 +235,48 @@ async function startup(
   }
 }
 
+test("the pre-hydration guard redirects both scenes for touch iPads and keeps desktop and reading routes", () => {
+  const tree = ts.createSourceFile(
+    "layout.tsx",
+    layout,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  )
+  let guard = ""
+  const visit = (node: ts.Node) => {
+    if (ts.isNoSubstitutionTemplateLiteral(node) && node.text.includes("dataset.homeDevice"))
+      guard = node.text
+    ts.forEachChild(node, visit)
+  }
+  visit(tree)
+  assert.ok(guard)
+  for (const pathname of ["/", "/projects", "/blog/math/test", "/about"]) {
+    for (const [userAgent, coarse, mobile, maxTouchPoints = 0] of [
+      ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", true, true],
+      ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15", true, true],
+      ["Mozilla/5.0 (Windows NT 10.0; Win64; x64)", true, false],
+      ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)", false, false],
+      ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)", false, true, 5],
+      ["Googlebot", true, false],
+    ] as const) {
+      const redirects: string[] = []
+      const state = { __homeVisitClock: undefined as unknown }
+      runInNewContext(guard, {
+        location: { pathname, replace: (href: string) => redirects.push(href) },
+        navigator: { userAgent, maxTouchPoints },
+        matchMedia: () => ({ matches: coarse }),
+        document: { documentElement: { dataset: {} }, hidden: false, addEventListener() {} },
+        performance: { now: () => 0 },
+        window: state,
+      })
+      const scene = pathname === "/" || pathname === "/projects"
+      assert.deepEqual(redirects, scene && mobile ? ["/blog"] : [], `${pathname}: ${userAgent}`)
+      assert.equal(!!state.__homeVisitClock, pathname === "/" && !mobile)
+    }
+  }
+})
+
 test("startup prefetch preserves every navigation target and resolves the preferred note", async () => {
   const h = await startup({ artwork: "loading" })
   await h.advance(2000)
@@ -248,10 +290,14 @@ test("startup prefetch preserves every navigation target and resolves the prefer
     "/about",
   ])
   h.cleanup()
-  const mobile = await startup({ mobile: true })
-  await mobile.advance(2000)
-  assert.deepEqual(mobile.prefetched, [], "the mobile home redirect must not warm desktop routes")
-  mobile.cleanup()
+  for (const path of ["/", "/projects", "/blog/preferred", "/about", "/papers"]) {
+    const mobile = await startup({ mobile: true, path })
+    assert.equal(mobile.dataset.startupPhase, "ready", path)
+    await mobile.advance(2000)
+    assert.deepEqual(mobile.prefetched, [], `${path}: mobile visits must not warm desktop routes`)
+    assert.equal(mobile.timers.size, 0, path)
+    mobile.cleanup()
+  }
 })
 
 test("opening follows the scroll viewport projection and releases its resize observer", async () => {

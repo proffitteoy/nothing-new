@@ -57,14 +57,15 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: `
-          if (location.pathname === '/') {
+          if (location.pathname === '/' || location.pathname === '/projects') {
             var mobileHome = !/bot|crawler|spider/i.test(navigator.userAgent) &&
               (/Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle/i.test(navigator.userAgent) ||
+              (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ||
               (!/Windows/i.test(navigator.userAgent) && matchMedia('(hover: none) and (pointer: coarse)').matches));
             if (mobileHome) {
               document.documentElement.dataset.homeDevice = 'mobile';
               location.replace('/blog');
-            } else {
+            } else if (location.pathname === '/') {
               var homeElapsed = 0;
               var homeSince = document.hidden ? null : performance.now();
               var homeVisibility = function (at, visible) {

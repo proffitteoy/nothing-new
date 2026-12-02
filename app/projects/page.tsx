@@ -1,5 +1,5 @@
 import PageTransition from "../../components/PageTransition"
-import ProjectsBoard from "./ProjectsBoard"
+import ProjectsDeviceGate from "./ProjectsDeviceGate"
 import styles from "./room.module.css"
 import { siteConfig } from "@/siteConfig"
 
@@ -14,7 +14,7 @@ export default function ProjectsPage() {
     <div className={`relative min-h-screen ${styles.route}`}>
       <div aria-hidden="true" className={styles.backdrop} />
       <PageTransition>
-        <ProjectsBoard />
+        <ProjectsDeviceGate />
       </PageTransition>
     </div>
   )
