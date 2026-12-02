@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react"
 import { getImageProps } from "next/image"
 import { usePathname, useRouter } from "next/navigation"
-import { navigationLinks } from "./Navbar"
+import { navigationLinks, resolveNavigationHref } from "../siteConfig"
 import { loadAnimeSnapshot } from "../lib/anime/client"
 import { loadPaperReports } from "../lib/paper-reports-client"
 import { preloadRoomAssets } from "../app/projects/room-preload"
@@ -142,8 +142,7 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
     const prefetchNavigation = async () => {
       for (const link of navigationLinks) {
         if (signal.aborted) return
-        if (mobile && link.href === "/") continue
-        router.prefetch(link.href === "/blog" ? blogHref : link.href)
+        router.prefetch(resolveNavigationHref(link.href, blogHref))
         await sleep(constrained ? 180 : 80, signal)
       }
     }

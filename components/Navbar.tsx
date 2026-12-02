@@ -13,7 +13,7 @@ import {
   useReducedMotion,
   PanInfo,
 } from "framer-motion"
-import { siteConfig } from "../siteConfig"
+import { navigationLinks, resolveNavigationHref, siteConfig } from "../siteConfig"
 import styles from "./Navbar.module.css"
 import EulerBridgeMark from "./EulerBridgeMark"
 
@@ -21,16 +21,6 @@ const getMobileDragConstraints = () => {
   if (typeof window === "undefined") return { top: 0, bottom: 0 }
   return { top: -(window.innerHeight / 2) + 80, bottom: window.innerHeight / 2 - 80 }
 }
-
-export const navigationLinks = [
-  { name: "项目", href: "/projects" },
-  { name: "番剧", href: "/anime" },
-  { name: "杂谈", href: "/chatter" },
-  { name: "笔记", href: "/blog" },
-  { name: "论文", href: "/papers" },
-  { name: "友链", href: "/friends" },
-  { name: "关于", href: "/about" },
-]
 
 export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
@@ -113,13 +103,10 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
     }
   }, [isMobileMenuOpen, rawRotation])
 
-  const navLinks = navigationLinks.map((link) =>
-    link.href === "/blog" ? { ...link, href: blogHref } : link,
-  )
   const isCurrent = (link: (typeof navigationLinks)[number]) =>
     link.name === "笔记"
       ? pathname === "/blog" || pathname.startsWith("/blog/")
-      : pathname === link.href || (link.href !== "/" && pathname.startsWith(`${link.href}/`))
+      : pathname === link.href || pathname.startsWith(`${link.href}/`)
 
   // Home owns its scoped scene navigation. Keep the existing inner-page shell.
   if (pathname === "/") return null
@@ -137,11 +124,11 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
             </span>
           </Link>
           <nav aria-label="主导航" className={styles.desktopLinks}>
-            {navLinks.map((link) => (
+            {navigationLinks.map((link) => (
               <Link
                 key={link.href}
-                href={link.href}
-                prefetch={link.href !== "/"}
+                href={resolveNavigationHref(link.href, blogHref)}
+                prefetch
                 aria-current={isCurrent(link) ? "page" : undefined}
                 className={styles.desktopLink}
               >
@@ -245,8 +232,8 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
                     <EulerBridgeMark className={styles.fieldMark} />
                     <span>关闭</span>
                   </motion.button>
-                  {navLinks.map((link, index) => {
-                    const angle = index * (360 / navLinks.length)
+                  {navigationLinks.map((link, index) => {
+                    const angle = index * (360 / navigationLinks.length)
                     return (
                       <div
                         key={link.href}
@@ -260,8 +247,8 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
                           className={styles.counterRotation}
                         >
                           <Link
-                            href={link.href === "/" ? "/blog" : link.href}
-                            prefetch={link.href !== "/"}
+                            href={resolveNavigationHref(link.href, blogHref)}
+                            prefetch
                             onClick={() => setIsMobileMenuOpen(false)}
                             aria-current={isCurrent(link) ? "page" : undefined}
                             className={styles.wheelLink}
