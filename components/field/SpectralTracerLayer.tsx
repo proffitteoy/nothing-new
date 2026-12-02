@@ -1,8 +1,8 @@
 "use client"
 
 import type { RefObject } from "react"
-import { spectralDirectionAt, SPECTRAL_PLAYBACK_RATE } from "./spectralField"
-export { spectralDirectionAt } from "./spectralField"
+import { spectralDirectionAt, SPECTRAL_PLAYBACK_RATE } from "../../lib/spectral-field"
+export { spectralDirectionAt } from "../../lib/spectral-field"
 
 /*
  * Keep Nothing New's own six-mode spectral stream function and its curves.

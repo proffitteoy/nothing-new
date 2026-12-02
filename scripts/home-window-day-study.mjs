@@ -11,7 +11,7 @@ import {
   HOME_SHORELINE,
   HOME_NEAR_SHORE,
 } from "./home-window-legacy-scene"
-import { SPECTRAL_PLAYBACK_RATE } from "../components/field/spectralField"
+import { SPECTRAL_PLAYBACK_RATE } from "../lib/spectral-field"
 const DAY_WIDTH = 1672
 const DAY_HEIGHT = 877
 

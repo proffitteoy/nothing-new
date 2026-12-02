@@ -7,7 +7,7 @@ import {
   spectralDirectionAt,
   type SpectralTracerFrame,
 } from "./SpectralTracerLayer"
-import { SPECTRAL_LAMBDAS } from "./spectralField"
+import { SPECTRAL_LAMBDAS } from "../../lib/spectral-field"
 import {
   homeLandscapeRect,
   interpolateSpectralScene,

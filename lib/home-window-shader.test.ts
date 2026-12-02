@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { HOME_WINDOW_FRAGMENT } from "./homeWindowShader"
+import { HOME_WINDOW_FRAGMENT } from "./home-window-shader"
 
 test("photo material helpers retain the original shader formulas", () => {
   // This digest comes from c966422's original homepage shader, with version and
