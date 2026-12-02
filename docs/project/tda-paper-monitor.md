@@ -1,5 +1,7 @@
 # TDA 论文周报
 
+2026-12-02：旧 `PaperMonitor.tsx` 已无调用方并移除。现行周报继续由 `app/papers/PaperLibrary.tsx` 展示，阅读样式位于同目录的 `PaperReports.module.css`。首页预览由首页自身持有；下文旧弹窗章节保留为历史记录，API、报告格式和同步合同不变。
+
 2026-11-24：首页论文标签和封面预览均直达 `/papers`，默认展示周报，不再先打开旧周报弹窗。论文库将获批 Zotero 书目、公开 Obsidian 笔记与周报合并展示，原动态上传接口及报告格式保留。数据归属、同步范围与使用流程见[论文库与 TDA 周报](./paper-library.md)。
 
 ## 旧周报弹窗（历史记录）

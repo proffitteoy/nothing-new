@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import Image from "next/image"
 import {
   useEffect,
   useLayoutEffect,
@@ -22,7 +23,6 @@ import {
 import { navigationLinks, resolveNavigationHref } from "../siteConfig"
 import CloudPlayer from "./CloudPlayer"
 import LyricBar from "./LyricBar"
-import { SidebarPreview } from "./PaperMonitor"
 import ProfileActions from "./ProfileActions"
 import { ToastProvider } from "./ToastProvider"
 import HomeSpectralCanvas from "./HomeSpectralCanvas"
@@ -272,7 +272,16 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
                           data-edge-summary
                           aria-label={`进入${name}`}
                         >
-                          <SidebarPreview src={preview} alt={`${name}页面预览`} />
+                          <span className={styles.summaryArt}>
+                            <Image
+                              src={preview}
+                              alt={`${name}页面预览`}
+                              fill
+                              loading="eager"
+                              className="object-cover"
+                              sizes="(max-width: 1023px) 220px, 264px"
+                            />
+                          </span>
                         </Link>
                       ) : (
                         <div className={styles.contactPanel} data-edge-summary>

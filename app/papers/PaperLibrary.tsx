@@ -11,7 +11,7 @@ import {
 } from "@/lib/paper-library"
 import type { PaperReport } from "@/lib/papers"
 import { getCachedPaperReports, loadPaperReports } from "@/lib/paper-reports-client"
-import reading from "@/components/PaperMonitor.module.css"
+import reading from "./PaperReports.module.css"
 import styles from "./PaperLibrary.module.css"
 import PaperFolderGraph from "./PaperFolderGraph"
 
