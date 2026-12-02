@@ -122,6 +122,45 @@
   --wheel-size: min(320px, calc(100vw - 32px), calc(100dvh - 96px));
 }
 
+.desktopNotice {
+  position: fixed;
+  inset: auto max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 420px;
+  margin-inline: auto;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--journal-line);
+  border-radius: 12px;
+  background: var(--journal-paper);
+  box-shadow: 0 4px 18px rgb(20 25 35 / 10%);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.desktopNotice > svg {
+  flex-shrink: 0;
+  color: var(--journal-accent);
+}
+
+.desktopNotice p {
+  flex: 1;
+  min-width: 0;
+}
+
+.desktopNotice button {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--journal-muted);
+  cursor: pointer;
+}
+
 .trigger {
   position: fixed;
   top: 50%;
