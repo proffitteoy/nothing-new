@@ -123,7 +123,7 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
     // must not change the startup sequence or replay it.
     const homeEntry = window.location.pathname === "/"
     const mobile = isMobileHomeClient()
-    if (homeEntry && mobile) {
+    if (mobile) {
       queueMicrotask(() => {
         if (!signal.aborted) finish()
       })
@@ -137,8 +137,8 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
       return stop
     }
 
-    // Router prefetch has no completion promise. It warms all navigation targets,
-    // including the resolved note URL and the otherwise hidden mobile menu.
+    // Router prefetch has no completion promise. Only desktop visits warm
+    // navigation targets; mobile visits reveal their current page immediately.
     const prefetchNavigation = async () => {
       for (const link of navigationLinks) {
         if (signal.aborted) return
@@ -149,7 +149,7 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
     const warm = async () => {
       await sleep(300, signal)
       const routes = prefetchNavigation()
-      if (constrained || mobile) {
+      if (constrained) {
         await routes
         return
       }

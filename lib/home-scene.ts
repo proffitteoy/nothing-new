@@ -98,6 +98,7 @@ export function isMobileHomeClient() {
   if (/bot|crawler|spider/i.test(navigator.userAgent)) return false
   return (
     /Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle/i.test(navigator.userAgent) ||
+    (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ||
     (!/Windows/i.test(navigator.userAgent) &&
       matchMedia("(hover: none) and (pointer: coarse)").matches)
   )

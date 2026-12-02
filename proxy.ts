@@ -4,7 +4,8 @@ export function proxy(request: NextRequest) {
   const agent = userAgent(request)
   const mobile =
     !agent.isBot &&
-    (agent.device.type === "mobile" ||
+    (request.headers.get("sec-ch-ua-mobile") === "?1" ||
+      agent.device.type === "mobile" ||
       agent.device.type === "tablet" ||
       /Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle/i.test(
         request.headers.get("user-agent") ?? "",
@@ -18,4 +19,4 @@ export function proxy(request: NextRequest) {
   return response
 }
 
-export const config = { matcher: "/" }
+export const config = { matcher: ["/", "/projects"] }
