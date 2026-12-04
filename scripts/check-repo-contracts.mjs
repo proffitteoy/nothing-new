@@ -18,6 +18,17 @@ const privateVariables = [
   "PAPERS_SYNC_SECRET",
 ]
 
+export function changedFiles(directory, reference) {
+  return execFileSync(
+    "git",
+    ["-c", "core.longpaths=true", "diff", "--name-only", ...(reference ? [reference] : [])],
+    { cwd: directory, encoding: "utf8", windowsHide: true },
+  )
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+}
+
 export async function checkContracts(root = repository) {
   const errors = []
   const sources = new Map()
@@ -295,6 +306,72 @@ export async function checkContracts(root = repository) {
       report(file, 'Windows wrapper must start from "%~dp0"')
   }
   return [...new Set(errors)]
+}
+
+export function selectInstructionSet(scores) {
+  const medians = {}
+  for (const condition of ["A", "B", "C"]) {
+    const values = scores[condition]
+    if (
+      !Array.isArray(values) ||
+      values.length !== 3 ||
+      values.some((value) => !Number.isInteger(value) || value < 0 || value > 20)
+    )
+      throw new Error("Expected three scores from 0 to 20 per condition")
+    medians[condition] = [...values].sort((a, b) => a - b)[1]
+  }
+  let selected = "C"
+  if (medians.B >= medians.C + 2) selected = "B"
+  if (medians.A >= medians[selected] + 2) selected = "A"
+  return selected
+}
+
+export function inspectInstructionContext(rollout, expectedRoot) {
+  const messages = rollout
+    .filter(
+      (event) =>
+        event.type === "response_item" &&
+        event.payload.type === "message" &&
+        ["user", "developer"].includes(event.payload.role),
+    )
+    .map((event) => event.payload.content.map((item) => item.text ?? "").join("\n"))
+  const injected = messages
+    .filter((text) => text.includes("<INSTRUCTIONS>"))
+    .map((text) =>
+      text
+        .slice(
+          text.indexOf("<INSTRUCTIONS>") + "<INSTRUCTIONS>".length,
+          text.indexOf("</INSTRUCTIONS>"),
+        )
+        .trim()
+        .replaceAll("\r\n", "\n"),
+    )
+  const skillEntries = [
+    ...new Set(
+      messages.flatMap((text) =>
+        [...text.matchAll(/^- ([^\n]+)\(file: [^\n]+SKILL\.md\)/gm)].map((match) => match[1]),
+      ),
+    ),
+  ]
+  const globalRules = messages.some((text) =>
+    /GitHub 账号与操作规范|gh-ai\.cmd|MEMORY_SUMMARY/.test(text),
+  )
+  const nativeCalls = rollout.filter(
+    (event) =>
+      event.type === "response_item" &&
+      ["custom_tool_call", "function_call"].includes(event.payload.type),
+  ).length
+  const rootMatches =
+    injected.length > 0 &&
+    injected.every((text) => text === expectedRoot.trim().replaceAll("\r\n", "\n"))
+  return {
+    valid: rootMatches && skillEntries.length === 0 && !globalRules && nativeCalls === 0,
+    rootMatches,
+    rootBlocks: injected.length,
+    skillEntries,
+    globalRules,
+    nativeCalls,
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

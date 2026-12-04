@@ -4,7 +4,12 @@ import os from "node:os"
 import path from "node:path"
 import test from "node:test"
 import { execFileSync } from "node:child_process"
-import { checkContracts } from "./check-repo-contracts.mjs"
+import {
+  changedFiles,
+  checkContracts,
+  inspectInstructionContext,
+  selectInstructionSet,
+} from "./check-repo-contracts.mjs"
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "repo-contract-"))
@@ -143,5 +148,60 @@ test("build checks reject deploy hooks, cycles, missing assets and tracked priva
   assert.match(
     (await checkContracts(root)).join("\n"),
     /\.dev.vars.preview: private environment files/,
+  )
+})
+
+test("scope checks keep unchanged Windows long paths out of the submitted diff", async (t) => {
+  const { root, write } = await fixture(t)
+  execFileSync("git", ["init", "--quiet"], { cwd: root, windowsHide: true })
+  const longPath = `deep/${"segment".repeat(10)}/${"directory".repeat(9)}/${"nested".repeat(12)}/source.txt`
+  await write(longPath, "unchanged tracked content")
+  execFileSync("git", ["-c", "core.longpaths=true", "add", "--", longPath], {
+    cwd: root,
+    windowsHide: true,
+  })
+  assert.deepEqual(changedFiles(root), [], "long tracked paths must not look deleted")
+  await write(longPath, "actual change")
+  assert.deepEqual(changedFiles(root), [longPath])
+})
+
+test("preregistered selection keeps the smaller set unless each larger step gains two median points", () => {
+  assert.equal(selectInstructionSet({ A: [20, 19, 20], B: [20, 20, 20], C: [20, 19, 20] }), "C")
+  assert.equal(selectInstructionSet({ A: [20, 19, 20], B: [18, 19, 18], C: [17, 18, 18] }), "A")
+  assert.equal(selectInstructionSet({ A: [19, 20, 19], B: [19, 20, 19], C: [16, 17, 16] }), "B")
+  assert.equal(selectInstructionSet({ A: [20, 19, 20], B: [18, 19, 18], C: [16, 17, 16] }), "A")
+  assert.throws(() => selectInstructionSet({ A: [20, 20], B: [20, 20, 20], C: [20, 20, 20] }))
+  assert.throws(() => selectInstructionSet({ A: [21, 20, 20], B: [20, 20, 20], C: [20, 20, 20] }))
+})
+
+test("context gate catches developer skill metadata even when no skill file is read", () => {
+  const message = (role, text) => ({
+    type: "response_item",
+    payload: { type: "message", role, content: [{ text }] },
+  })
+  const root = message("user", "<INSTRUCTIONS>\nMinimal root\n</INSTRUCTIONS>")
+  const framework = message(
+    "developer",
+    'Available entries would appear under "### Available skills".',
+  )
+  assert.equal(inspectInstructionContext([root, framework], "Minimal root").valid, true)
+  const catalog = message(
+    "developer",
+    "<skills_instructions>\n### Available skills\n- imagegen: bitmap workflow (file: r0/imagegen/SKILL.md)\n</skills_instructions>",
+  )
+  const leaked = inspectInstructionContext([root, framework, catalog], "Minimal root")
+  assert.equal(leaked.valid, false)
+  assert.equal(leaked.skillEntries.length, 1)
+  assert.equal(inspectInstructionContext([root], "Other root").valid, false)
+  assert.equal(
+    inspectInstructionContext([root, message("developer", "MEMORY_SUMMARY")], "Minimal root").valid,
+    false,
+  )
+  assert.equal(
+    inspectInstructionContext(
+      [root, { type: "response_item", payload: { type: "function_call", name: "shell" } }],
+      "Minimal root",
+    ).valid,
+    false,
   )
 })
