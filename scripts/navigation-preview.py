@@ -1,6 +1,6 @@
 """Capture the seven existing pages without mocking their data or changing routes.
 
-Requires Python Playwright; see docs/project/navigation-renewal.md.
+Requires Python Playwright.
 """
 
 import argparse

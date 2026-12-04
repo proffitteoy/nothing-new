@@ -1,6 +1,6 @@
 """Capture the real TDA weekly cover, contents and reader before/after renewal.
 
-Optional Python Playwright and Pillow; see docs/project/tda-paper-monitor.md.
+Optional Python Playwright and Pillow.
 Raw captures and check results stay in the ignored .sync/tmp-paper-monitor/.
 """
 
