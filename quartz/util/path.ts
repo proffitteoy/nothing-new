@@ -1,6 +1,4 @@
 import { slug as slugAnchor } from "github-slugger"
-import type { Element as HastElement } from "hast"
-import { clone } from "./clone"
 
 // this file must be isomorphic so it can't use node libs (e.g. path)
 
@@ -47,11 +45,6 @@ export function isAbsoluteURL(s: string): boolean {
     return false
   }
   return true
-}
-
-export function getFullSlug(window: Window): FullSlug {
-  const res = window.document.body.dataset.slug! as FullSlug
-  return res
 }
 
 function sluggify(s: string): string {
@@ -106,50 +99,6 @@ export function transformInternalLink(link: string): RelativeURL {
   const trail = folderPath ? "/" : ""
   const res = (_addRelativeToStart(joined) + trail + anchor) as RelativeURL
   return res
-}
-
-// from micromorph/src/utils.ts
-// https://github.com/natemoo-re/micromorph/blob/main/src/utils.ts#L5
-const _rebaseHtmlElement = (el: Element, attr: string, newBase: string | URL) => {
-  const rebased = new URL(el.getAttribute(attr)!, newBase)
-  el.setAttribute(attr, rebased.pathname + rebased.hash)
-}
-export function normalizeRelativeURLs(el: Element | Document, destination: string | URL) {
-  el.querySelectorAll('[href=""], [href^="./"], [href^="../"]').forEach((item) =>
-    _rebaseHtmlElement(item, "href", destination),
-  )
-  el.querySelectorAll('[src=""], [src^="./"], [src^="../"]').forEach((item) =>
-    _rebaseHtmlElement(item, "src", destination),
-  )
-}
-
-const _rebaseHastElement = (
-  el: HastElement,
-  attr: string,
-  curBase: FullSlug,
-  newBase: FullSlug,
-) => {
-  if (el.properties?.[attr]) {
-    if (!isRelativeURL(String(el.properties[attr]))) {
-      return
-    }
-
-    const rel = joinSegments(resolveRelative(curBase, newBase), "..", el.properties[attr] as string)
-    el.properties[attr] = rel
-  }
-}
-
-export function normalizeHastElement(rawEl: HastElement, curBase: FullSlug, newBase: FullSlug) {
-  const el = clone(rawEl) // clone so we dont modify the original page
-  _rebaseHastElement(el, "src", curBase, newBase)
-  _rebaseHastElement(el, "href", curBase, newBase)
-  if (el.children) {
-    el.children = el.children.map((child) =>
-      normalizeHastElement(child as HastElement, curBase, newBase),
-    )
-  }
-
-  return el
 }
 
 // resolve /a/b/c to ../..
@@ -210,15 +159,6 @@ export function joinSegments(...args: string[]): string {
   }
 
   return joined
-}
-
-export function getAllSegmentPrefixes(tags: string): string[] {
-  const segments = tags.split("/")
-  const results: string[] = []
-  for (let i = 0; i < segments.length; i++) {
-    results.push(segments.slice(0, i + 1).join("/"))
-  }
-  return results
 }
 
 export interface TransformOptions {
