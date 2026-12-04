@@ -106,7 +106,7 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
     closeTimer.current = setTimeout(() => {
       if (pinned.current || document.querySelector("dialog[open]")) return
       const hovered = root.current?.querySelector(
-        `[data-edge-trigger="${id}"]:hover, [data-home-preview="${id}"] [data-edge-summary]:hover, [data-home-preview="${id}"] [data-paper-summary]:hover`,
+        `[data-edge-trigger="${id}"]:hover, [data-home-preview="${id}"] [data-edge-summary]:hover`,
       )
       const focused = (document.activeElement as Element | null)?.closest(
         `[data-home-edge="${id}"]`,
@@ -247,19 +247,13 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
                       inert={!expanded}
                       aria-hidden={!expanded ? true : undefined}
                       onPointerDownCapture={(event) => {
-                        if (
-                          (event.target as Element).closest(
-                            "[data-edge-summary], [data-paper-summary]",
-                          )
-                        )
+                        if ((event.target as Element).closest("[data-edge-summary]"))
                           keyboardSide.current = null
                       }}
                       onKeyDownCapture={(event) => {
                         if (
                           (event.key === "Enter" || event.key === " ") &&
-                          (event.target as Element).closest(
-                            "[data-edge-summary], [data-paper-summary]",
-                          )
+                          (event.target as Element).closest("[data-edge-summary]")
                         )
                           keyboardSide.current = id
                       }}
