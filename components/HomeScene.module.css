@@ -198,13 +198,9 @@
 .preview[data-open="true"] {
   pointer-events: auto;
 }
-.preview[data-open="false"] :global([data-paper-summary]),
 .preview[data-open="false"] :global([data-edge-summary]) {
   visibility: hidden;
   pointer-events: none;
-}
-.preview :global(dialog) {
-  pointer-events: auto;
 }
 .previewLink {
   display: block;
