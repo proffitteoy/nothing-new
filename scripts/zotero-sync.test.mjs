@@ -161,3 +161,26 @@ test("API failures, truncated pagination, missing Collections and unexpected emp
   await assert.rejects(syncZotero({ ...f.config, collections: [] }, { fetch: f.request }))
   assert.equal(await fs.readFile(f.config.outputFile, "utf8"), previous)
 })
+
+test("review refuses noninteractive input and never changes snapshots or approval decisions", async (t) => {
+  const previous = Object.getOwnPropertyDescriptor(process.stdin, "isTTY")
+  Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true })
+  t.after(() => {
+    if (previous) Object.defineProperty(process.stdin, "isTTY", previous)
+    else delete process.stdin.isTTY
+  })
+  const f = await fixture(t, async () => Response.json([item()]))
+  await fs.writeFile(f.config.outputFile, JSON.stringify({ papers: [{ id: "existing" }] }))
+  for (const options of [
+    { review: true },
+    { review: true, dryRun: true },
+    { review: true, check: true },
+  ]) {
+    await assert.rejects(
+      syncZotero(f.config, { ...options, fetch: f.request }),
+      /interactive terminal|dry-run\/check/,
+    )
+    assert.deepEqual(await f.read(), { papers: [{ id: "existing" }] })
+    await assert.rejects(fs.access(f.config.decisionFile), { code: "ENOENT" })
+  }
+})

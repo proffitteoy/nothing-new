@@ -245,3 +245,55 @@ test("an initial read failure returns retryable seed content without caching the
   assert.ok(recovered.updatedAt > 0)
   assert.equal(api.counts().reads, 2)
 })
+
+test("POST rejects unauthorized and oversized streams before compiling or writing", async () => {
+  const unauthorized = route()
+  const request = post(payload())
+  request.headers.set("authorization", "Bearer invalid")
+  const denied = await unauthorized.POST(request)
+  assert.equal(denied.status, 401)
+  assert.doesNotMatch(await denied.text(), /test-only/)
+  assert.deepEqual(unauthorized.counts(), { compiles: 0, reads: 0, writes: 0 })
+
+  for (const contentLength of [null, "10"]) {
+    const api = route()
+    let pulls = 0
+    let cancelled = false
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulls++
+          controller.enqueue(new Uint8Array(pulls === 1 ? 1_000_000 : 1_000_001))
+        },
+        cancel() {
+          cancelled = true
+        },
+      },
+      { highWaterMark: 0 },
+    )
+    const headers: Record<string, string> = {
+      authorization: "Bearer test-only",
+      "content-type": "application/json",
+    }
+    if (contentLength) headers["content-length"] = contentLength
+    const streamed = new Request("http://localhost/api/papers", {
+      method: "POST",
+      headers,
+      body,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" })
+    assert.equal((await api.POST(streamed)).status, 413)
+    assert.equal(pulls, 2)
+    assert.equal(cancelled, true)
+    assert.deepEqual(api.counts(), { compiles: 0, reads: 0, writes: 0 })
+  }
+})
+
+test("POST accepts exactly two million bytes without changing the upload boundary", async () => {
+  const api = route()
+  const overhead = Buffer.byteLength(JSON.stringify(payload("")))
+  const value = payload("x".repeat(2_000_000 - overhead))
+  assert.equal(Buffer.byteLength(JSON.stringify(value)), 2_000_000)
+  assert.equal((await api.POST(post(value))).status, 200)
+  assert.equal(api.counts().writes, 1)
+})
