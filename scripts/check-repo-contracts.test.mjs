@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import test from "node:test"
+import { execFileSync } from "node:child_process"
 import { checkContracts } from "./check-repo-contracts.mjs"
 
 async function fixture(t) {
@@ -83,4 +84,64 @@ test("runtime checks preserve one audio owner and reject retired scene and appea
   assert.match((await checkContracts(root)).join("\n"), /one appearance/)
   await write("components/theme.css", "/* old .dark rules */ .x { color: white }")
   assert.deepEqual(await checkContracts(root), [])
+})
+
+test("build checks reject deploy hooks, cycles, missing assets and tracked private or generated files", async (t) => {
+  const { root, write, scripts } = await fixture(t)
+  const cloudflareHook = `node -e "if (process.env.WORKERS_CI && process.env.NEXT_PRIVATE_STANDALONE !== 'true') require('node:child_process').execSync('npm run cf:build -- --skipNextBuild', { stdio: 'inherit' })"`
+  await write(
+    "package.json",
+    JSON.stringify({
+      scripts: { ...scripts, postbuild: cloudflareHook, "cf:build": "opennextjs-cloudflare build" },
+    }),
+  )
+  assert.deepEqual(await checkContracts(root), [])
+  await write(
+    "package.json",
+    JSON.stringify({
+      scripts: {
+        ...scripts,
+        postbuild: cloudflareHook,
+        "cf:build": "opennextjs-cloudflare deploy",
+      },
+    }),
+  )
+  assert.match((await checkContracts(root)).join("\n"), /unapproved build command/)
+  await write("package.json", JSON.stringify({ scripts }))
+  assert.deepEqual(await checkContracts(root), [])
+  await fs.rm(path.join(root, "public", "avatar.jpg"))
+  assert.match((await checkContracts(root)).join("\n"), /public source image is missing/)
+  await write("public/avatar.jpg", "test asset")
+  await write(
+    "package.json",
+    JSON.stringify({
+      scripts: {
+        ...scripts,
+        postbuild: "npm run images:sync",
+        "images:sync": "node scripts/sync-image-assets.mjs",
+      },
+    }),
+  )
+  assert.match((await checkContracts(root)).join("\n"), /unapproved build command/)
+  await write("package.json", JSON.stringify({ scripts: { ...scripts, build: "npm run build" } }))
+  assert.match((await checkContracts(root)).join("\n"), /build script cycle/)
+  await write("package.json", JSON.stringify({ scripts }))
+  await write("sync.bat", "@echo off\ncall npm.cmd run sync:obsidian")
+  assert.match((await checkContracts(root)).join("\n"), /Windows wrapper/)
+  execFileSync("git", ["init", "--quiet"], { cwd: root, windowsHide: true })
+  await write(".next/manual.js", "export const incorrect = true")
+  execFileSync("git", ["add", "--force", ".next/manual.js"], { cwd: root, windowsHide: true })
+  assert.match((await checkContracts(root)).join("\n"), /generated output must not be tracked/)
+  await write(".env.local", "DUMMY=test-fixture")
+  execFileSync("git", ["add", "--force", ".env.local"], { cwd: root, windowsHide: true })
+  assert.match(
+    (await checkContracts(root)).join("\n"),
+    /private environment files must not be tracked/,
+  )
+  await write(".dev.vars.preview", "DUMMY=test-fixture")
+  execFileSync("git", ["add", "--force", ".dev.vars.preview"], { cwd: root, windowsHide: true })
+  assert.match(
+    (await checkContracts(root)).join("\n"),
+    /\.dev.vars.preview: private environment files/,
+  )
 })

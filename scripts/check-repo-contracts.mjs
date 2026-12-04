@@ -2,6 +2,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { builtinModules } from "node:module"
 import { fileURLToPath } from "node:url"
+import { execFileSync } from "node:child_process"
 import ts from "typescript"
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -193,6 +194,33 @@ export async function checkContracts(root = repository) {
       browser(name, name)
   }
 
+  const pkg = JSON.parse(await fs.readFile(path.join(root, "package.json"), "utf8"))
+  const active = new Set()
+  function build(script) {
+    if (active.has(script)) return report("package.json", `build script cycle at ${script}`)
+    active.add(script)
+    for (const hook of [`pre${script}`, `post${script}`]) if (pkg.scripts[hook]) build(hook)
+    if (
+      pkg.scripts[script] ===
+      `node -e "if (process.env.WORKERS_CI && process.env.NEXT_PRIVATE_STANDALONE !== 'true') require('node:child_process').execSync('npm run cf:build -- --skipNextBuild', { stdio: 'inherit' })"`
+    ) {
+      build("cf:build")
+      active.delete(script)
+      return
+    }
+    for (const command of (pkg.scripts[script] ?? "").split(/\s*&&\s*/)) {
+      const dependency = /^npm(?:\.cmd)? run ([\w:-]+)$/.exec(command)?.[1]
+      if (dependency) build(dependency)
+      else if (
+        !/^(?:next build(?: --webpack)?|node quartz\/bootstrap-cli\.mjs build|opennextjs-cloudflare build)$/.test(
+          command,
+        )
+      )
+        report("package.json", `unapproved build command in ${script}: ${command}`)
+    }
+    active.delete(script)
+  }
+  build("build")
   async function styles(directory) {
     for (const entry of await fs.readdir(path.join(root, directory), { withFileTypes: true })) {
       const name = `${directory}/${entry.name}`
@@ -208,6 +236,64 @@ export async function checkContracts(root = repository) {
     }
   }
   for (const directory of ["app", "components"]) await styles(directory)
+  for (const asset of ["avatar.jpg", "background.png", "about-cover.png", "profile-studio.png"]) {
+    try {
+      await fs.access(path.join(root, "public", asset))
+    } catch (error) {
+      if (error.code === "ENOENT") report(`public/${asset}`, "public source image is missing")
+      else throw error
+    }
+  }
+  try {
+    await fs.access(path.join(root, ".git"))
+    const generated = execFileSync(
+      "git",
+      ["ls-files", "-z", "--", ".next", ".quartz-cache", "public/quartz-assets"],
+      { cwd: root, encoding: "utf8", windowsHide: true },
+    )
+      .split("\0")
+      .filter(Boolean)
+    for (const file of generated) report(file, "generated output must not be tracked")
+    const environment = execFileSync(
+      "git",
+      [
+        "ls-files",
+        "-z",
+        "--",
+        ".env",
+        ".env.*",
+        "**/.env",
+        "**/.env.*",
+        ".dev.vars",
+        ".dev.vars.*",
+        "**/.dev.vars",
+        "**/.dev.vars.*",
+      ],
+      { cwd: root, encoding: "utf8", windowsHide: true },
+    )
+      .split("\0")
+      .filter(Boolean)
+    for (const file of environment)
+      if (path.basename(file) !== ".env.example")
+        report(file, "private environment files must not be tracked")
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error
+  }
+  try {
+    const example = await fs.readFile(path.join(root, ".env.example"), "utf8")
+    for (const key of privateVariables)
+      if (new RegExp(`^NEXT_PUBLIC_${key}=`, "m").test(example))
+        report(".env.example", "private credentials must not use NEXT_PUBLIC_")
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error
+  }
+  for (const file of await fs.readdir(root)) {
+    if (
+      /\.bat$/i.test(file) &&
+      !/cd\s+\/d\s+"%~dp0"/i.test(await fs.readFile(path.join(root, file), "utf8"))
+    )
+      report(file, 'Windows wrapper must start from "%~dp0"')
+  }
   return [...new Set(errors)]
 }
 
