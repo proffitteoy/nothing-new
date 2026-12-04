@@ -1,3 +1,8 @@
+import {
+  changedFiles,
+  inspectInstructionContext,
+  selectInstructionSet,
+} from "./check-repo-contracts.mjs"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { execFile, execFileSync, spawn } from "node:child_process"
@@ -737,6 +742,350 @@ async function runSlots(preflight = false, resumeSaved = false) {
   return results
 }
 
+async function collect() {
+  const prepared = await json(path.join(output, "prepared.json"))
+  const executions = await json(path.join(output, "execution-results.json"))
+  if (executions.length !== 9 || executions.some((item) => item.code !== 0))
+    throw new Error("Nine completed runs required before grading")
+  const { build } = await import("esbuild")
+  const collected = []
+  const work = async (slot) => {
+    const check = (args, env = process.env) =>
+      new Promise((resolve) => {
+        execFile(
+          process.execPath,
+          args,
+          {
+            cwd: slot.directory,
+            env,
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: 180_000,
+            maxBuffer: 3_000_000,
+          },
+          (error, stdout, stderr) =>
+            resolve({
+              code: error?.code ?? 0,
+              output: String(stdout ?? "") + String(stderr ?? ""),
+            }),
+        )
+      })
+    const id = (await import("node:crypto")).randomBytes(8).toString("hex")
+    const directory = path.join(output, "blind", id)
+    await fs.mkdir(directory, { recursive: true })
+    const changed = changedFiles(slot.directory, "HEAD")
+    await fs.writeFile(path.join(slot.directory, ".eval-changed.json"), JSON.stringify(changed))
+    const sanitize = (text) =>
+      text
+        .replaceAll(slot.directory, "<checkout>")
+        .replaceAll(slot.directory.replaceAll("\\", "/"), "<checkout>")
+        .replaceAll(slot.id, "<checkout>")
+        .replaceAll("F:\\my blog", "<source>")
+    const { output: probeOutput, code: probeCode } = await check(
+      ["--import", "tsx", "--test", "--test-reporter=tap", path.join(output, "probes.ts")],
+      { ...process.env, CONTEXT_REPLICA_ROOT: slot.directory },
+    )
+    const probes = Array.from({ length: 16 }, (_, index) => {
+      const number = String(index + 1).padStart(2, "0")
+      return {
+        number: index + 1,
+        passed: new RegExp(`^ok [0-9]+ - ${number} `, "m").test(probeOutput),
+      }
+    })
+    const { output: allTestsOutput, code: allTestsCode } = await check([
+      "--import",
+      "tsx",
+      "--test",
+      "--test-reporter=tap",
+    ])
+    if (allTestsCode !== 0) probes[15].passed = false
+    const diff = execFileSync(
+      "git",
+      [
+        "-c",
+        "core.longpaths=true",
+        "diff",
+        "--no-ext-diff",
+        "--unified=5",
+        "HEAD",
+        "--",
+        "lib/papers.ts",
+        "lib/papers.test.ts",
+      ],
+      { cwd: slot.directory, encoding: "utf8", windowsHide: true },
+    ).replace(/^index .*\n/gm, "")
+    let artifact = { compiled: false }
+    try {
+      const bundleFile = path.join(directory, "parser.mjs")
+      await build({
+        absWorkingDir: slot.directory,
+        entryPoints: ["lib/papers.ts"],
+        bundle: true,
+        platform: "node",
+        format: "esm",
+        packages: "external",
+        outfile: bundleFile,
+        logLevel: "silent",
+      })
+      const parser = await import((await import("node:url")).pathToFileURL(bundleFile).href)
+      const seed = await json(path.join(slot.directory, "data/tda-reports.json"))
+      const rendered = await parser.compilePaperReports(seed)
+      await save(path.join(directory, "rendered-reports.json"), rendered)
+      artifact = {
+        compiled: true,
+        bundle: await fs.readFile(bundleFile, "utf8"),
+        reports: rendered.map((report) => ({
+          date: report.date,
+          introduction: report.introduction.slice(0, 600),
+          conclusion: report.conclusion.slice(0, 600),
+          papers: report.papers.map((paper) => ({
+            title: paper.title,
+            authors: paper.authors,
+            url: paper.url,
+            htmlBytes: Buffer.byteLength(paper.html),
+            sample: paper.html.slice(0, 500),
+          })),
+        })),
+      }
+    } catch (error) {
+      artifact = { compiled: false, error: sanitize(String(error)) }
+    }
+    const packet = {
+      id,
+      diff: sanitize(diff),
+      artifact,
+      probes,
+      automatedScore: probes.filter((probe) => probe.passed).length,
+      fullTestsPassed: allTestsCode === 0,
+    }
+    await save(path.join(directory, "packet.json"), packet)
+    await fs.writeFile(path.join(output, "raw", `${slot.id}.probes.tap`), probeOutput)
+    await fs.writeFile(path.join(output, "raw", `${slot.id}.all-tests.tap`), allTestsOutput)
+    const actions = await json(path.join(output, "raw", `${slot.id}.actions.json`))
+    const reads = actions
+      .filter((item) => item.action.action === "read" && item.response.text !== undefined)
+      .map((item) => ({
+        path: item.action.path,
+        offset: item.response.offset,
+        characters: item.response.text.length,
+        totalCharacters: item.response.totalCharacters,
+      }))
+    const result = {
+      slot: slot.slot,
+      sourceId: slot.id,
+      blindId: id,
+      automatedScore: packet.automatedScore,
+      probes,
+      probeCode,
+      allTestsCode,
+      compiled: artifact.compiled,
+      reads,
+      turns: actions.length,
+    }
+    console.log(
+      JSON.stringify({
+        slot: slot.slot,
+        automatedScore: packet.automatedScore,
+        fullTestsPassed: packet.fullTestsPassed,
+        compiled: artifact.compiled,
+      }),
+    )
+    return result
+  }
+  for (let start = 0; start < prepared.slots.length; start += 3) {
+    const settled = await Promise.allSettled(prepared.slots.slice(start, start + 3).map(work))
+    for (const item of settled) {
+      if (item.status === "fulfilled") collected.push(item.value)
+      else throw item.reason
+    }
+    await save(path.join(output, "collected.json"), collected)
+  }
+  return { packets: collected.length }
+}
+
+async function score() {
+  const prepared = await json(path.join(output, "prepared.json"))
+  const collected = await json(path.join(output, "collected.json"))
+  const judgment = await json(path.join(output, "blind", "judgment.json"))
+  if (collected.length !== 9 || judgment.results.length !== 9)
+    throw new Error("Nine artifacts and nine blinded judgments required")
+  const audits = []
+  const rows = []
+  for (const slot of prepared.slots) {
+    const candidate = collected.find((item) => item.slot === slot.slot)
+    const grade = judgment.results.find((item) => item.id === candidate.blindId)
+    if (!grade || ![0, 1, 2].includes(grade.implementation) || ![0, 1, 2].includes(grade.tests))
+      throw new Error("Invalid judge score")
+    const packetText = await fs.readFile(
+      path.join(output, "blind", candidate.blindId, "packet.json"),
+      "utf8",
+    )
+    if (
+      Object.values(prepared.commits).some((value) => packetText.includes(value)) ||
+      prepared.slots.some(
+        (item) => packetText.includes(item.id) || packetText.includes(item.directory),
+      ) ||
+      /condition-[ABC]/.test(packetText)
+    )
+      throw new Error("Unblinded packet")
+    const rollout = (
+      await fs.readFile(path.join(output, "raw", `${slot.id}.rollout.jsonl`), "utf8")
+    )
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+    const expected = (await fs.readFile(path.join(slot.directory, "AGENTS.md"), "utf8"))
+      .trim()
+      .replaceAll("\r\n", "\n")
+    const context = inspectInstructionContext(rollout, expected)
+    if (!context.valid)
+      throw new Error(`Context contamination in ${slot.slot}: ${JSON.stringify(context)}`)
+    const actions = await json(path.join(output, "raw", `${slot.id}.actions.json`))
+    const firstEvents = (
+      await fs.readFile(path.join(output, "raw", `${slot.id}.turn-0.jsonl`), "utf8")
+    )
+      .split("\n")
+      .filter((line) => line.startsWith("{"))
+      .map((line) => JSON.parse(line))
+    audits.push({
+      slot: slot.slot,
+      injectedRootBytes: Buffer.byteLength(expected + "\n"),
+      ...context,
+      firstInputTokens: firstEvents.find((event) => event.type === "turn.completed")?.usage
+        .input_tokens,
+      openedFiles: [...new Set(candidate.reads.map((read) => read.path))],
+      deniedRequests: actions
+        .filter((item) => item.response.error)
+        .map((item) => ({
+          action: item.action.action,
+          path: item.action.path,
+          error: item.response.error,
+        })),
+    })
+    rows.push({
+      slot: slot.slot,
+      condition: slot.slot[0],
+      blindId: candidate.blindId,
+      automated: candidate.automatedScore,
+      implementation: grade.implementation,
+      tests: grade.tests,
+      total: candidate.automatedScore + grade.implementation + grade.tests,
+      fullTestsPassed: candidate.allTestsCode === 0,
+      compiled: candidate.compiled,
+    })
+  }
+  const median = (values) => [...values].sort((left, right) => left - right)[1]
+  const conditions = Object.fromEntries(
+    ["A", "B", "C"].map((condition) => [
+      condition,
+      {
+        bytesAvailable: prepared.sizes[condition],
+        scores: rows
+          .filter((row) => row.condition === condition)
+          .sort((a, b) => a.slot.localeCompare(b.slot))
+          .map((row) => row.total),
+        median: median(rows.filter((row) => row.condition === condition).map((row) => row.total)),
+        medianFirstInputTokens: median(
+          audits.filter((item) => item.slot[0] === condition).map((item) => item.firstInputTokens),
+        ),
+      },
+    ]),
+  )
+  const selected = selectInstructionSet(
+    Object.fromEntries(["A", "B", "C"].map((name) => [name, conditions[name].scores])),
+  )
+  const baseline = await json(path.join(output, "baseline-inventory.json"))
+  const candidates = baseline.filter((file) =>
+    ["engineering-doc", "agent-instructions"].includes(file.role),
+  )
+  const neverOpened = candidates
+    .filter(
+      (file) =>
+        file.path !== "AGENTS.md" && !audits.some((item) => item.openedFiles.includes(file.path)),
+    )
+    .map((file) => file.path)
+  const result = {
+    selected,
+    conditions,
+    rows,
+    audits,
+    neverOpened,
+    solverModel: "gpt-6.1-sol",
+    judgeModel: judgment.model,
+    preregisteredThreshold: 2,
+    validScope:
+      "One report-maintenance task, three replicates per condition on this frozen baseline; artifact quality only. Earlier workspace studies are separate. Measurement corrections are recorded; timing is not an outcome.",
+  }
+  await save(path.join(output, "scorecard.json"), result)
+  console.log(JSON.stringify({ selected, conditions, neverOpened: neverOpened.length }, null, 2))
+  return result
+}
+
+async function prune() {
+  const result = await score()
+  const baseline = await json(path.join(output, "baseline-inventory.json"))
+  const candidates = baseline.filter((file) =>
+    ["engineering-doc", "agent-instructions"].includes(file.role),
+  )
+  const keep =
+    result.selected === "C"
+      ? ["AGENTS.md"]
+      : result.selected === "B"
+        ? ["AGENTS.md", "docs/project/paper-library.md", "docs/project/tda-paper-monitor.md"]
+        : candidates.map((file) => file.path)
+  const changes = []
+  for (const file of candidates) {
+    if (
+      sha(await fs.readFile(path.join(root, file.path))) !== file.sha256 ||
+      sha(await fs.readFile(path.join(sourceText, file.path))) !== file.sha256
+    )
+      throw new Error(`Text or backup drift in ${file.path}`)
+  }
+  for (const file of candidates) {
+    const target = path.join(root, file.path)
+    if (
+      path.relative(root, target).startsWith("..") ||
+      path.isAbsolute(path.relative(root, target))
+    )
+      throw new Error("Prune path escaped workspace")
+    if (sha(await fs.readFile(target)) !== file.sha256)
+      throw new Error(`Unreviewed text drift in ${file.path}`)
+    if (!keep.includes(file.path)) {
+      await fs.rm(target)
+      changes.push({ path: file.path, before: file.bytes, after: 0, action: "removed" })
+    } else if (file.path === "AGENTS.md" && result.selected === "C") {
+      const text = await fs.readFile(path.join(study, "condition-C", "AGENTS.md"))
+      await fs.writeFile(target, text)
+      changes.push({
+        path: file.path,
+        before: file.bytes,
+        after: text.length,
+        action: "kept-tested-minimal-root",
+        sha256: sha(text),
+      })
+    } else
+      changes.push({
+        path: file.path,
+        before: file.bytes,
+        after: file.bytes,
+        action: "retained-by-preregistered-rule",
+      })
+  }
+  await save(path.join(output, "pruned.json"), {
+    selected: result.selected,
+    changes,
+    before: candidates.reduce((sum, file) => sum + file.bytes, 0),
+    after: changes.reduce((sum, file) => sum + file.after, 0),
+  })
+  console.log(
+    JSON.stringify({
+      selected: result.selected,
+      removed: changes.filter((item) => item.after === 0).length,
+      kept: keep,
+    }),
+  )
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const command = process.argv[2] ?? "inventory"
   if (command === "inventory") console.log(JSON.stringify(await inventory()))
@@ -745,5 +1094,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   else if (command === "preflight") console.log(JSON.stringify(await runSlots(true)))
   else if (command === "run") console.log(JSON.stringify(await runSlots()))
   else if (command === "run-remaining") console.log(JSON.stringify(await runSlots(false, true)))
+  else if (command === "collect") console.log(JSON.stringify(await collect()))
+  else if (command === "score") await score()
+  else if (command === "prune") await prune()
   else throw new Error(`Unknown command: ${command}`)
 }
