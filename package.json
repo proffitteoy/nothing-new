@@ -17,7 +17,7 @@
     "build": "npm run notes:build && next build",
     "postbuild": "node -e \"if (process.env.WORKERS_CI && process.env.NEXT_PRIVATE_STANDALONE !== 'true') require('node:child_process').execSync('npm run cf:build -- --skipNextBuild', { stdio: 'inherit' })\"",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "node scripts/check-repo-contracts.mjs && node scripts/agent-context-audit.mjs verify && eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "sync:obsidian": "node scripts/obsidian-sync.mjs && node scripts/assign-chatter-covers.mjs",
     "sync:obsidian:check": "node scripts/obsidian-sync.mjs --check && node scripts/assign-chatter-covers.mjs --check",

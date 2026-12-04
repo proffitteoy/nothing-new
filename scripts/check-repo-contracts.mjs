@@ -3,12 +3,11 @@ import path from "node:path"
 import { builtinModules } from "node:module"
 import { fileURLToPath } from "node:url"
 import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import ts from "typescript"
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-
 const builtins = new Set(builtinModules.map((name) => name.replace(/^node:/, "")))
-
 const privateVariables = [
   "BANGUMI_ACCESS_TOKEN",
   "BLOB_READ_WRITE_TOKEN",
@@ -33,6 +32,48 @@ export async function checkContracts(root = repository) {
   const errors = []
   const sources = new Map()
   const report = (file, message) => errors.push(`${file}: ${message}`)
+  const evaluatedText = new Map([
+    ["AGENTS.md", "d715b1dee0b3df45b7bdb06ae5fd0b7a1c20524b5ed80b43c0d673b45f62a941"],
+  ])
+  const excluded = new Set([
+    ".git",
+    "node_modules",
+    ".next",
+    ".quartz-cache",
+    ".audit",
+    ".worktrees",
+    ".sync",
+    "public/quartz-assets",
+    ".codex/mineradio-main",
+  ])
+  async function guidance(directory = "") {
+    for (const entry of await fs.readdir(path.join(root, directory), { withFileTypes: true })) {
+      const name = directory ? `${directory}/${entry.name}` : entry.name
+      if (excluded.has(name)) continue
+      if (entry.isDirectory()) await guidance(name)
+      else {
+        const instruction =
+          /(?:^|\/)(?:AGENTS?|CLAUDE|GEMINI|SKILL)\.md$|(?:^|\/)\.(?:cursorrules|windsurfrules)$|(?:^|\/)\.(?:cursor|claude)\/rules\//i.test(
+            name,
+          )
+        const markdown = /\.(?:md|mdc|rules)$/i.test(name)
+        const published = /^(?:content\/|app\/about\/)/.test(name)
+        const legal =
+          name === "docs/project/third-party-notices.md" ||
+          name === "design/projects-room/polyhaven/NOTICE.md" ||
+          /^docs\/licenses\//.test(name)
+        if (evaluatedText.has(name) && entry.isFile()) {
+          const text = (await fs.readFile(path.join(root, name), "utf8")).replaceAll("\r\n", "\n")
+          if (createHash("sha256").update(text).digest("hex") !== evaluatedText.get(name))
+            report(name, "instruction text changed without a passing preregistered ablation")
+          evaluatedText.delete(name)
+        } else if (instruction || (markdown && !published && !legal))
+          report(name, "unexpected agent guidance; require a passing preregistered ablation")
+      }
+    }
+  }
+  await guidance()
+  for (const name of evaluatedText.keys()) report(name, "evaluated root instructions are missing")
   async function scan(directory) {
     for (const entry of await fs.readdir(path.join(root, directory), { withFileTypes: true })) {
       const name = `${directory}/${entry.name}`

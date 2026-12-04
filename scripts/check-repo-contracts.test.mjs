@@ -205,3 +205,31 @@ test("context gate catches developer skill metadata even when no skill file is r
     false,
   )
 })
+
+test("instruction admission rejects untested prose while allowing published content and attribution", async (t) => {
+  const { root, write, instructions } = await fixture(t)
+  assert.deepEqual(await checkContracts(root), [])
+  for (const name of [
+    "README.md",
+    "docs/project/architecture.md",
+    ".agents/skills/helper/SKILL.md",
+    ".cursor/rules/local.mdc",
+    ".cursorrules",
+    "content/nested/AGENTS.md",
+  ]) {
+    await write(name, "Follow these rules")
+    assert.match((await checkContracts(root)).join("\n"), /unexpected agent guidance/, name)
+    await fs.rm(path.join(root, name))
+  }
+  await write("content/article.md", "Published author content")
+  await write("docs/project/third-party-notices.md", "Legal attribution")
+  await write("design/projects-room/polyhaven/NOTICE.md", "Legal attribution")
+  assert.deepEqual(await checkContracts(root), [])
+  await write("AGENTS.md", instructions + "One more rule\n")
+  assert.match((await checkContracts(root)).join("\n"), /instruction text changed/)
+  await write("AGENTS.md", instructions.replaceAll("\n", "\r\n"))
+  assert.deepEqual(await checkContracts(root), [])
+  await fs.rm(path.join(root, "AGENTS.md"))
+  assert.match((await checkContracts(root)).join("\n"), /root instructions are missing/)
+  await write("AGENTS.md", instructions)
+})

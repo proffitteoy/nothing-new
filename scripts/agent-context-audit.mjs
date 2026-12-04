@@ -15,20 +15,13 @@ import remarkGfm from "remark-gfm"
 import { toString } from "mdast-util-to-string"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-
 const output = path.join(root, ".audit", "agent-context-zero")
-
 const sha = (value) => createHash("sha256").update(value).digest("hex")
-
 const git = (...args) =>
   execFileSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true })
-
 const study = path.join(root, ".worktrees", "agent-context-eval-zero")
-
 const sourceText = path.join(root, ".worktrees", "agent-context-source")
-
 const json = async (file) => JSON.parse(await fs.readFile(file, "utf8"))
-
 const save = async (file, value) => {
   await fs.mkdir(path.dirname(file), { recursive: true })
   await fs.writeFile(file, JSON.stringify(value, null, 2) + "\n")
@@ -1086,10 +1079,147 @@ async function prune() {
   )
 }
 
+async function verifyPublished() {
+  const directory = path.join(root, "audit", "agent-context")
+  const results = await json(path.join(directory, "results.json"))
+  const protocol = await json(path.join(directory, "preregistered.json"))
+  const inventory = await json(path.join(directory, "inventory.json"))
+  const claims = (await fs.readFile(path.join(directory, "claims.jsonl"), "utf8"))
+    .split("\n")
+    .filter(Boolean)
+    .map(JSON.parse)
+  if (
+    sha(await fs.readFile(path.join(directory, "preregistered.json"))) !== results.protocolHash ||
+    sha(await fs.readFile(path.join(directory, "probes.ts"))) !== results.probesHash
+  )
+    throw new Error("Registered protocol or probes changed")
+  if (
+    protocol.replicatesPerCondition !== 3 ||
+    protocol.grading.automated !== 16 ||
+    protocol.grading.separateJudge !== 4 ||
+    results.threshold !== 2 ||
+    results.maximumScore !== 20
+  )
+    throw new Error("Registered rubric changed")
+  if (
+    results.rows.length !== 9 ||
+    results.judge.results.length !== 9 ||
+    results.audits.length !== 9 ||
+    results.receipts.length !== 9 ||
+    new Set(results.rows.map((row) => row.blindId)).size !== 9 ||
+    new Set(results.receipts.map((row) => row.session)).size !== 9
+  )
+    throw new Error("Nine independent submissions and judgments required")
+  const scores = {}
+  for (const condition of ["A", "B", "C"]) {
+    scores[condition] = []
+    for (let replicate = 1; replicate <= 3; replicate++) {
+      const slot = `${condition}${replicate}`
+      const row = results.rows.find((item) => item.slot === slot)
+      const grade = results.judge.results.find((item) => item.id === row?.blindId)
+      const context = results.audits.find((item) => item.slot === slot)
+      const receipt = results.receipts.find((item) => item.slot === slot)
+      if (
+        !row ||
+        !grade ||
+        !context ||
+        !receipt ||
+        !Number.isInteger(row.automated) ||
+        row.automated < 0 ||
+        row.automated > 16 ||
+        ![0, 1, 2].includes(grade.implementation) ||
+        ![0, 1, 2].includes(grade.tests) ||
+        row.implementation !== grade.implementation ||
+        row.tests !== grade.tests ||
+        row.total !== row.automated + grade.implementation + grade.tests
+      )
+        throw new Error(`Invalid score for ${slot}`)
+      if (
+        !context.valid ||
+        !context.rootMatches ||
+        context.skillEntries.length ||
+        context.globalRules ||
+        context.nativeCalls ||
+        receipt.models.length !== 1 ||
+        receipt.models[0] !== results.solverModel ||
+        receipt.availableBytes !== results.conditions[condition].bytesAvailable ||
+        receipt.changedFiles.some((file) => !["lib/papers.ts", "lib/papers.test.ts"].includes(file))
+      )
+        throw new Error(`Contaminated context or scope in ${slot}`)
+      scores[condition].push(row.total)
+    }
+    if (
+      JSON.stringify(scores[condition]) !== JSON.stringify(results.conditions[condition].scores) ||
+      [...scores[condition]].sort((a, b) => a - b)[1] !== results.conditions[condition].median
+    )
+      throw new Error("Inconsistent condition scores")
+  }
+  if (selectInstructionSet(scores) !== results.selected)
+    throw new Error("Pruning contradicts preregistered selection")
+  if (claims.length !== results.classification.units) throw new Error("Claim index changed")
+  for (const claim of claims)
+    if (
+      !Number.isInteger(claim.doc) ||
+      !inventory[claim.doc] ||
+      !["R", "M", "J"].includes(claim.kind) ||
+      claim.lines.length !== 2 ||
+      claim.lines.some((line) => !Number.isInteger(line) || line < 1) ||
+      !/^[a-f0-9]{64}$/.test(claim.sha256)
+    )
+      throw new Error("Invalid claim index")
+  for (const kind of ["R", "M", "J"])
+    if (
+      claims.filter((claim) => claim.kind === kind).length !==
+        results.classification.classes[kind] ||
+      inventory.reduce((sum, file) => sum + file.claims[kind], 0) !==
+        results.classification.classes[kind]
+    )
+      throw new Error("Claim totals changed")
+  if (
+    claims.filter((claim) => claim.reviewed).length !==
+      results.classification.manuallyReviewedMechanicalCandidates ||
+    results.independentFrozenOriginalTests.results.length !== 9 ||
+    results.independentFrozenOriginalTests.results.some((item) => item.code !== 0) ||
+    results.temporaryAuthenticationCopiesRemaining !== 0
+  )
+    throw new Error("Incomplete source review or execution receipts")
+  for (const file of results.retainedInstructions) {
+    const target = path.resolve(root, file.path)
+    if (!target.startsWith(root + path.sep)) throw new Error("Instruction path escaped repository")
+    const text = (await fs.readFile(target, "utf8")).replaceAll("\r\n", "\n")
+    if (sha(text) !== file.sha256 || Buffer.byteLength(text) !== file.bytes)
+      throw new Error("Retained instruction drift")
+  }
+  console.log(
+    JSON.stringify({
+      verified: true,
+      selected: results.selected,
+      medians: Object.fromEntries(
+        ["A", "B", "C"].map((name) => [name, results.conditions[name].median]),
+      ),
+      inventory: inventory.length,
+      indexedClaims: claims.length,
+      rawTranscriptsReplayed: false,
+    }),
+  )
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const command = process.argv[2] ?? "inventory"
-  if (command === "inventory") console.log(JSON.stringify(await inventory()))
-  else if (command === "claims") console.log(JSON.stringify(await claims()))
+  if (command === "inventory") {
+    const files = await inventory()
+    console.log(
+      JSON.stringify(
+        {
+          files: files.length,
+          agentFacing: files.filter((file) => /engineering-doc|agent-instructions/.test(file.role)),
+          output,
+        },
+        null,
+        2,
+      ),
+    )
+  } else if (command === "claims") console.log(JSON.stringify(await claims()))
   else if (command === "prepare") console.log(JSON.stringify(await prepare(), null, 2))
   else if (command === "preflight") console.log(JSON.stringify(await runSlots(true)))
   else if (command === "run") console.log(JSON.stringify(await runSlots()))
@@ -1097,5 +1227,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   else if (command === "collect") console.log(JSON.stringify(await collect()))
   else if (command === "score") await score()
   else if (command === "prune") await prune()
+  else if (command === "verify") await verifyPublished()
   else throw new Error(`Unknown command: ${command}`)
 }
