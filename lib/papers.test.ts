@@ -5,6 +5,113 @@ import snapshot from "../data/paper-library.json"
 import { compilePaperReports, normalizePaperMarkdown, renderPaperMarkdown } from "./papers"
 
 describe("TDA report publishing", () => {
+  it("accepts a single BOM and LF/CRLF without changing the uploaded payload", async () => {
+    const source = seedReports[0]
+    const lf = source.markdown.replaceAll("\r\n", "\n")
+    const expected = await compilePaperReports([source])
+    for (const markdown of [
+      lf,
+      lf.replaceAll("\n", "\r\n"),
+      "\uFEFF" + lf,
+      "\uFEFF" + lf.replaceAll("\n", "\r\n"),
+    ]) {
+      const entry = Object.freeze({ ...source, markdown })
+      const [actual] = await compilePaperReports(Object.freeze([entry]))
+      assert.deepEqual(
+        actual.papers.map((paper) => [paper.title, paper.url, paper.authors]),
+        expected[0].papers.map((paper) => [paper.title, paper.url, paper.authors]),
+      )
+      assert.equal(entry.markdown, markdown)
+    }
+  })
+
+  it("matches the whole first line and treats CR followed by LF as a valid newline", async () => {
+    const heading = "# TDA 每周新论文报告｜2026-11-02"
+    const body = "\n\n### 1. Test\n\nReadable body"
+    for (const markdown of [
+      heading + " suffix" + body,
+      heading + " " + body,
+      heading + "\t" + body,
+      heading + "\u00a0" + body,
+      " " + heading + body,
+      "\n" + heading + body,
+      "\uFEFF\uFEFF" + heading + body,
+      heading + "\rnot-LF" + body,
+    ]) {
+      await assert.rejects(compilePaperReports([{ path: "reports/2026-11-02.md", markdown }]))
+    }
+    assert.equal(
+      (
+        await compilePaperReports([
+          { path: "reports/2026-11-02.md", markdown: heading + "\r" + body },
+        ])
+      ).length,
+      1,
+    )
+    const [report] = await compilePaperReports([
+      {
+        path: "reports/2026-11-02.md",
+        markdown: (heading + body + "\n\n```md\nfirst\n# ordinary code\nlast\n```").replaceAll(
+          "\n",
+          "\r\n",
+        ),
+      },
+    ])
+    assert.match(report.papers[0].html.replaceAll("\r\n", "\n"), /first\n# ordinary code\nlast/)
+  })
+
+  it("keeps raw character and archive limits at their exact boundaries", async () => {
+    const prefix =
+      "\uFEFF# TDA 每周新论文报告｜2026-11-02\r\n\r\n### 1. Boundary\r\n\r\n```text\r\n"
+    const suffix = "\r\n```\r\n"
+    const padding = "x".repeat(200_000 - prefix.length - suffix.length)
+    const markdown = prefix + padding + suffix
+    const input = { path: "reports/2026-11-02.md", markdown }
+    const [report] = await compilePaperReports([input])
+    assert.ok(report.papers[0].html.includes(padding))
+    await assert.rejects(compilePaperReports([{ ...input, markdown: markdown + "x" }]))
+    const archive = Array.from({ length: 53 }, (_, index) => {
+      const date = new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10)
+      return {
+        path: `reports/${date}.md`,
+        markdown: `# TDA 每周新论文报告｜${date}\n\n### 1. Paper\n\nBody`,
+      }
+    })
+    assert.equal((await compilePaperReports(archive.slice(0, 52))).length, 52)
+    await assert.rejects(compilePaperReports(archive))
+  })
+
+  it("rejects oversized raw input before scanning or normalizing its text", async (t) => {
+    const split = String.prototype.split
+    const replace = String.prototype.replace
+    let oversizedOperations = 0
+    t.mock.method(
+      String.prototype,
+      "split",
+      function (this: string, ...args: Parameters<typeof split>) {
+        if (this.length > 200_000) oversizedOperations++
+        return Reflect.apply(split, this, args)
+      },
+    )
+    t.mock.method(
+      String.prototype,
+      "replace",
+      function (this: string, ...args: Parameters<typeof replace>) {
+        if (this.length > 200_000) oversizedOperations++
+        return Reflect.apply(replace, this, args)
+      },
+    )
+    for (const prefix of ["", "\uFEFF"]) {
+      await assert.rejects(
+        compilePaperReports([
+          { path: "reports/2026-11-02.md", markdown: prefix + "x".repeat(200_001) },
+        ]),
+        /report too large/,
+      )
+    }
+    assert.equal(oversizedOperations, 0)
+  })
+
   it("splits the real reports without losing reviews, links, or conclusions", async () => {
     const reports = await compilePaperReports([...seedReports].reverse())
     assert.deepEqual(

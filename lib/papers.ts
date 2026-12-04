@@ -246,14 +246,15 @@ export async function compilePaperReports(payload: unknown): Promise<PaperReport
         throw new Error("Invalid or duplicate report date")
       }
       dates.add(date)
-      if (
-        entry.markdown.length > 200_000 ||
-        !entry.markdown.startsWith(`# TDA 每周新论文报告｜${date}`)
-      ) {
+      if (entry.markdown.length > 200_000) {
+        throw new Error("Invalid report heading or report too large")
+      }
+      const markdown = entry.markdown.replace(/^\uFEFF/, "")
+      if (markdown.split(/\r?\n/, 1)[0] !== `# TDA 每周新论文报告｜${date}`) {
         throw new Error("Invalid report heading or report too large")
       }
 
-      const tree = parser.parse(normalizePaperMarkdown(entry.markdown))
+      const tree = parser.parse(normalizePaperMarkdown(markdown))
       const introduction: RootContent[] = []
       const conclusion: RootContent[] = []
       const papers: { title: string; children: RootContent[] }[] = []
