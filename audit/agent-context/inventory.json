@@ -1,0 +1,2810 @@
+[
+  {
+    "path": "AGENTS.md",
+    "bytes": 327,
+    "sha256": "e3447d84251880fb34cfae09131cb4c57471529bbfe60976a3245793cf621627",
+    "role": "agent-instructions",
+    "claims": {
+      "R": 1,
+      "M": 0,
+      "J": 2
+    },
+    "afterBytes": 115,
+    "disposition": "kept-tested-minimal-root"
+  },
+  {
+    "path": "app/about/about.md",
+    "bytes": 2733,
+    "sha256": "918cbb7aa13eab6d56321b7a4e6a18e791f6400c0feacf774e79cc443593e3c7",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2733,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "app/about/engineering.md",
+    "bytes": 1685,
+    "sha256": "93660cf3536cf14225c8722c5a2b770df981baed9adb1bd3d21d3f1c386094a4",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1685,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "app/about/research.md",
+    "bytes": 1081,
+    "sha256": "b68e36580925dbab92eb6d25dc5b24498e623b1c2ec630e4155dcdbe020308a9",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1081,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "CLAUDE.md",
+    "bytes": 11,
+    "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
+    "role": "agent-instructions",
+    "claims": {
+      "R": 1,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段一/leader的状态搭建.md",
+    "bytes": 6741,
+    "sha256": "fe6f3149676f264a64586536996f3983712d262c72f13f9f1bca23aa50432317",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 6741,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段一/worker的POC实现.md",
+    "bytes": 17009,
+    "sha256": "52d5e1b222fde956fff3d885aa2992df703c45c8998bd2dc73c62527e16b528b",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 17009,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段一/前端骨架的实现.md",
+    "bytes": 1589,
+    "sha256": "a9de810f32e8a770b14be73475935a1f0632807383c72bfe0041fedbd13c66c8",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1589,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段一/总目标.md",
+    "bytes": 2658,
+    "sha256": "20c5ebf7b46363ed0e3a21b7b91d4855a35893327ce403dcc2cf19400aaeb0da",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2658,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段三/前端设计.md",
+    "bytes": 6036,
+    "sha256": "8d2c8991b35c9fb858b56e9d314e7f220971544c8a38c2d6703a8247edb9da82",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 6036,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段三/后端逻辑优化.md",
+    "bytes": 13222,
+    "sha256": "74f86a094d1e88df9ebd31db9dd2c3b7b5e87848f8fdcf351931a89c06cb3fe9",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 13222,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段三/角色重构与现状分析.md",
+    "bytes": 3651,
+    "sha256": "b2510aa97ceb9dc1ee1862cbc4d5512e9f919bc2fe3c3ba2a9ff1a0ce9004d1a",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3651,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段二/tts.md",
+    "bytes": 1358,
+    "sha256": "9f229da325cb45bc2968427527a3054ed63ea13882bdf020abad6ec93fb73d2e",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1358,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段二/初次测试.md",
+    "bytes": 1104,
+    "sha256": "63d26add2991cdb5ee4af810dcb26fb285025a24e54b1adeae7051cf717e959a",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1104,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段二/现状分析.md",
+    "bytes": 2349,
+    "sha256": "e2a5f6ba33daf440b7d101cf813911ae9bd506e6fe21524194ddc5cbdd5ba337",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2349,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段二/链路的链接与闭环.md",
+    "bytes": 1489,
+    "sha256": "1b113f8acc6ef35178d40e23f1edf7491345d694ceced301e99f1fcbcd7b3ab1",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1489,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段四/Harness Engineering.md",
+    "bytes": 4502,
+    "sha256": "faf494aa708d1e471ed6fe91e92afce9ffab2948baba0bf47fe82fdda2dd410e",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4502,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段零/总目标.md",
+    "bytes": 8908,
+    "sha256": "e87aa5cb5bd6872f969c257430ba09aa39b643fb5ecfceb7b09de8bcf24f3928",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 8908,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/ai/ManiMind/阶段零/环境配置.md",
+    "bytes": 1536,
+    "sha256": "8bf8c90a37c88136ae6c0daa80a26a967748bb24fc8949fe504b7892074fbc74",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1536,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/index.md",
+    "bytes": 1323,
+    "sha256": "d01c9cd053deaa05a483393beefd05f2bb21964128282841daabf3c318df0f4a",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1323,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Calderón–Zygmund 定理.md",
+    "bytes": 5684,
+    "sha256": "9d82c315deb7aa39fe03f0626cf2c570fac5b20bc364c6cd523d7c4c5f4c5dec",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 5684,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Carleman不等式.md",
+    "bytes": 4254,
+    "sha256": "0a8bfe8f4d49c7bef39c190b92a4d288263a44538da269fe28a81a80a0f015a8",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4254,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Cesaro-Stolz定理.md",
+    "bytes": 1967,
+    "sha256": "9228acd1450e74ff0b94efefe2a8fff2b0c4aafe602223dff62cabb2b5803b81",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1967,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/f(x)=f(y)类型方程解集不同分支之间的交点问题.md",
+    "bytes": 6095,
+    "sha256": "857692429d93ce336144bc2ec8b83a8bd38bbf298e2276b803e3659674a7adf2",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 6095,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Fubini-Tonelli定理.md",
+    "bytes": 9527,
+    "sha256": "fc36f70c8ca14cb4c16b9d1499f3853db5eaa51a30b108ea19fd8cde5977a594",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 9527,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Littlewood三原理.md",
+    "bytes": 7390,
+    "sha256": "4418c2d1bec83f19217c7588cdcea379ff3519af396d28981059ba481eb9db4f",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 7390,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Lobachevsky 函数.md",
+    "bytes": 1822,
+    "sha256": "92584080bdf720e1891399f9b51b6ee803422d29b94f6e95048aafd44dc5520c",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1822,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Lp 范数收敛到无穷范数.md",
+    "bytes": 2533,
+    "sha256": "236a3b9e68e4e6fcc5a50e8e12a587a40fb2c8f6cc1b9805a83ad32b6bd18d78",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2533,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/n次幂矩阵.md",
+    "bytes": 9396,
+    "sha256": "64fd65319b3157f00dab2b98b5aaba7da6ed2162fab7906010628357300325f8",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 9396,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/n维球体的体积.md",
+    "bytes": 5907,
+    "sha256": "a80595e8c95bcea224b55680c7d748958fbd7dbe24b6cbfa9c16d6a487c1d78c",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 5907,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Re0微积分1：用牛顿迭代法求算术平方根.md",
+    "bytes": 14026,
+    "sha256": "4c0327eeba250e1d48cf1f11d60c287fab427ec24087539827b3bb0cf90d777b",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 14026,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Re0微积分2：自然底数e及其快速计算.md",
+    "bytes": 13110,
+    "sha256": "72d4b2b962367ec92ce9d4ea217c75289e05e2ad0c0a9e4a213c0fd62fe56258",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 13110,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Re0微积分3：广义平均值的极限.md",
+    "bytes": 7539,
+    "sha256": "3276ad7cbab6f6ba3dfa4a985a4bb1c74444b79c47ba7af3f95922126de58dbd",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 7539,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Riesz引理.md",
+    "bytes": 1697,
+    "sha256": "70e06f1df900c4c175064242b75a803b6bc390f82faac970e16c3bc259314ec5",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1697,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Riesz表示定理.md",
+    "bytes": 1190,
+    "sha256": "56994ba45edada04d3149080624c9cdf371807c4b7d1f856d9c6192762ada2ec",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1190,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Rolle定理在无界区间上的推广.md",
+    "bytes": 4550,
+    "sha256": "bf9c5ef480553acc46e80a28e43b3073f41b4afe4149abfa00e733a874689d9d",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4550,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/telescoping的用法.md",
+    "bytes": 194,
+    "sha256": "884431c9b65de3360048ffcfdb93388bc6c62f17c8fd9a478a7e7c9112ec8c9c",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 194,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Wallis公式,正弦函数Hadamard分解互相之间的关系.md",
+    "bytes": 4279,
+    "sha256": "6d414c30955d80ad83f542850ab20f1e39cbfa9aadd776a77b2a877baf482515",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4279,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/Wirtinger 算子.md",
+    "bytes": 5180,
+    "sha256": "bd5035bf41cd7c42d699fec237f85c7d43f4846ce5897a1e001d1e5c885773b8",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 5180,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/一个抽象的和的估计问题.md",
+    "bytes": 5435,
+    "sha256": "22be0df874dbfddee62d1a178fa55870042b87a3901fb632f0e1c7210020e45d",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 5435,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/一个递推序列的渐近问题.md",
+    "bytes": 3865,
+    "sha256": "ff36d42381f030296a53172dd89d56325e2d3941e212e7a8145aff960cfae7fb",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3865,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/一类给出端点信息的中值定理构造思路.md",
+    "bytes": 26550,
+    "sha256": "76127a44c594f27509e2f226ab88d9af0df14bb2298228afda6d797a1fff0bfa",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 26550,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/一致有界原理.md",
+    "bytes": 6189,
+    "sha256": "b0e75150163c01883b6d9372146e405da560cd37be7776968f60e9401e21da58",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 6189,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/一道上三角化题目.md",
+    "bytes": 3476,
+    "sha256": "c84e8760bee95823533885b7930e53bb4bfb93483a324f9e5d43271b8d836dbb",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3476,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/不动点理论.md",
+    "bytes": 12857,
+    "sha256": "b9df971948dea028dda70f750a60b06b18732bfea15540c02898646a2dad569a",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 12857,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/不定方程的整数解问题.md",
+    "bytes": 1460,
+    "sha256": "5ecd1373ef7cce39ef89404fb703cf5acbd338fc1f579b4e0bbe225ff9e74527",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1460,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/不适用于逐项估计求和的极限的例子.md",
+    "bytes": 2523,
+    "sha256": "8c9f5e044b963d7fd17df96836550149fdbaba1c385b8b5d89af5f0549af7d08",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2523,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/丢番图逼近.md",
+    "bytes": 4261,
+    "sha256": "f32b050ef535c7c7f1f5595260650ca3c1ae09d6860e5b31644c3940f914f789",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4261,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/中国剩余定理.md",
+    "bytes": 6507,
+    "sha256": "2c5784f2b6b4db9e73e102d1fd42648afbc5ce19ae169ceea77884e5392d67f8",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 6507,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/从几个极限问题去理解Landau符号.md",
+    "bytes": 9385,
+    "sha256": "7fe7fa3e8c45a0235128f65343dcc80e901a0f562b59edc33aaf1b10df5906cd",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 9385,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/代数基本定理.md",
+    "bytes": 3425,
+    "sha256": "b1253abb1c3eb87a9838f48fa55e9cbd4546e402662435a3e99149def677aad4",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3425,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/估计一个根式的和.md",
+    "bytes": 1201,
+    "sha256": "e873351070727f14d93cc66955ff020aa87660c4309b2f439627788960b87ae3",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1201,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/体现积分估计相较于和的估计优势的一个问题.md",
+    "bytes": 3129,
+    "sha256": "89f1e7f21ed1fc4ba57c1f71a8b2c6acf1e5ccae802cd1a87e6b4a9914611c6f",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3129,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/傅里叶逆变换公式.md",
+    "bytes": 3966,
+    "sha256": "e08cabdf3e657c24c35403e56a008c8dd1401133e8456dbc1ae874634cbb4dde",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3966,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/关于log的一个常用估计.md",
+    "bytes": 611,
+    "sha256": "85b8ec1e19c46d211e388045687f0cc12a953bc95f41fa6b11c5f762bb531460",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 611,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/关于log的一个积分.md",
+    "bytes": 2862,
+    "sha256": "a236b69f1751e595ffa71d0c82542f02b008f20288186dd366b409956391300f",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2862,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/函数与函数微分比值的极限.md",
+    "bytes": 1629,
+    "sha256": "ae850e42400f81ac2a3a8506ff9df4240535e104830109d0af384bb6ca58566b",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1629,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/函数在无数个区间上被控制是否意味着反常积分收敛.md",
+    "bytes": 2376,
+    "sha256": "686c198f7ffc4cdec830b0cef4c64525d8b654b7d0cdb3dded1b0651b7324f3e",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2376,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/函数沿着梯度方向下降的定量问题.md",
+    "bytes": 11153,
+    "sha256": "1d8f4dfda1c726fbffbf91b15412c9258a13d67f0a647c5eb0e2a8fdcc351b2f",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 11153,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/函数矩的约束条件下对范数的优化问题.md",
+    "bytes": 15436,
+    "sha256": "64520d6e022c220b3b5423005d285bab55f3a0806ee7612092ed50e5eff3a6a5",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 15436,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/分圆域与分圆多项式.md",
+    "bytes": 5574,
+    "sha256": "28d8316aecbbc4c8ba4859b4e47b3e61780455fea0e24889e6903ef1df3854b8",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 5574,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/分析学控制理论.md",
+    "bytes": 2738,
+    "sha256": "32cdbd31d9747bcab22a66b6c988d76eb1335a3ff6bb689b205cd05071359e7b",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2738,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/分段估计.md",
+    "bytes": 5360,
+    "sha256": "2e6d641ba96dd59d357ba44086d69624630faae95b4f78035c9eb8be5075f3f3",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 5360,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/分部积分与Cauchy-Schwarz不等式的结合.md",
+    "bytes": 3707,
+    "sha256": "3b8c2beb1d168a9d2fd4d3a874f9e033aa7214f41b844040d25f72e4d9022030",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3707,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/切比雪夫不等式.md",
+    "bytes": 765,
+    "sha256": "5c634f931178b3e9ccc4e28d91cca4cbdfbf3bc9cbc5be7215685473005e67cf",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 765,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/判断一个类交错级数的收敛性.md",
+    "bytes": 2229,
+    "sha256": "b06e2e7740b1247ff3b98b9d0e5c8b5d8dbdfb8bfdec88f211b647808b4cd104",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2229,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/利用相似的渐近判断积分收敛与发散性.md",
+    "bytes": 1068,
+    "sha256": "859d274dec8c62460f6a553e4fe97d68097399d67d803dc3e75dc51fbd0150c6",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1068,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/制造关于上下极限的不等式组.md",
+    "bytes": 4723,
+    "sha256": "2152c9a69cb7fc8c3c9e33c38305559cbca9f6273c465f61438daa6670f41ca0",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4723,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/勒贝格收敛定理.md",
+    "bytes": 2106,
+    "sha256": "0269fa6c6352daedefdab258d3bd04a48937fe3e98856025744c8a41ef0acdc1",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2106,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/单调有界函数几乎处处连续.md",
+    "bytes": 1798,
+    "sha256": "a670b6a5070e551b5291411b7b12136ed1d8fc00e023d5ceffc1c5b1e7ce7866",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1798,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/变量代换.md",
+    "bytes": 937,
+    "sha256": "7fb75f6814cbb8aed3d8de86e0bcb5e4dd2e68cebe1b8904f06e4e1c379b50f8",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 937,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/可微性.md",
+    "bytes": 4097,
+    "sha256": "2379d4c3df8e6d772ec51c623eba2c9c93d1b19720b10c1608740563db69fc57",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4097,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/可测集合线性变换后的测度.md",
+    "bytes": 3942,
+    "sha256": "a317bca1aa253d1fb884ca24bb9a4a807225aeefefaa8255af0f8bcebedeb081",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3942,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/可积未必有界.md",
+    "bytes": 1777,
+    "sha256": "03639ddbf28fabe364b0335de2f1112dc8e5ea617d400d6298b32de041c5f398",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1777,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/含参数一元函数的不等式.md",
+    "bytes": 10552,
+    "sha256": "6c6d410e55330d45245a12356d91212971637f83dedd6294c4837e8fa625d9f4",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 10552,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/周期性+渐近性质确定函数全局信息.md",
+    "bytes": 4249,
+    "sha256": "1317ec259e88e0044994bfaf33435aff3761b6cf092dc9340177a2a4ffb66b05",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4249,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/和的估计的经典例子.md",
+    "bytes": 1779,
+    "sha256": "91634c052242ed40f48403583d5b0724689fd02b0cbe14a98c1f6abf3f19026b",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1779,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/图像闭区间上的凸函数几何性质的一个命题.md",
+    "bytes": 2983,
+    "sha256": "e54201056b8567fde0b71d552d5c62a250998784d03c77f979500cb86033dbf3",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2983,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/基于分部求和法的和的估计.md",
+    "bytes": 12631,
+    "sha256": "dc1bf07096eb3fe6b102bd7e6642086aec41f373b2ee724ef762db6c88d3137f",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 12631,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/基于分部积分法的积分的估计.md",
+    "bytes": 4590,
+    "sha256": "fddc45d762750bc7182dc50d75c7919128a991acbcc4041afda5f72190f36bda",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4590,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/外测度与测度.md",
+    "bytes": 8298,
+    "sha256": "eb1af928adad1dd46eb827652192cffa92cb9667c1b45f3d28c956c692fccde7",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 8298,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/多项式函数列随着次数增大零点越来越靠近无穷远.md",
+    "bytes": 3041,
+    "sha256": "214ff13fffbc1d3b3b303131f51906f9efae093c5b14eaad2034a3044e27df5e",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3041,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/完全特征向量系.md",
+    "bytes": 3207,
+    "sha256": "60a6ca2a2941ac580066ddae41c844a16188437d28a6df1051c04ed9ea50a4dc",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3207,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/对一个含参数的和的估计以及控制收敛定理.md",
+    "bytes": 11805,
+    "sha256": "8d543370783e8c6e7c51c1bc25212fa15be518e8f16b6e06340f0734ac4c059c",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 11805,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/对一个含参数的和的估计以及控制收敛定理2.md",
+    "bytes": 2566,
+    "sha256": "d5ade98a0bcb73918fa11d056b3c3ee37bbd7d03831ba67dd90ee2f3509452db",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2566,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/对含参数方程根的估计.md",
+    "bytes": 19713,
+    "sha256": "064fba1e2ebdaad17f316dc73afdf0b19afffdd1f95a9699ad9c30e6a4fccc25",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 19713,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/对数化技巧及其推广.md",
+    "bytes": 2451,
+    "sha256": "443bffd95a006766e5ea468854934940e1dbd10be879fba3e8becbd936f738da",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2451,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/对误差的分析从而改进分段估计.md",
+    "bytes": 7403,
+    "sha256": "12ead20116e0767da2c3de990cea61449d58a5d799934d005c50add9a2ba1de1",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 7403,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/对闭区间上连续可微函数最大值的控制.md",
+    "bytes": 665,
+    "sha256": "6e544c8a044bd51732a4cc5361c9c50d640916cbf061afb7b5bc053939974749",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 665,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/层切糕.md",
+    "bytes": 966,
+    "sha256": "7ce309d46ac1dba34e46d9a1e7038e7be8c2a62b91a7bf58e686b503d76bd68b",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 966,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/带根号的三项迭代序列极限的存在性问题.md",
+    "bytes": 4685,
+    "sha256": "da5a0452730aa589f4c05b401c9c22dc745eed7553fec68190f0befadddf9b87",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4685,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/带绝对值的微分不等式.md",
+    "bytes": 7484,
+    "sha256": "a7b8c5041afaa6ff1cdd6cf3ad6f38a65ce06b1958b8256e34f7c7e5bcbaf3a6",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 7484,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/常见积分法.md",
+    "bytes": 3917,
+    "sha256": "46442f0cfcb5123f099cd12ea6e29e1793dd943f97e460d3eaa8aad472f343d9",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3917,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/幂等变换.md",
+    "bytes": 739,
+    "sha256": "1addcef48eb906f63a823413902a066565180602e833cddce55b76070290a59d",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 739,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/幂级数的收敛圆盘与半径.md",
+    "bytes": 11420,
+    "sha256": "39d5cbb53a0a35ff6ade3a756ce748e82e24ec632faa00adc30dc03cdf6d59c5",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 11420,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/打字机.md",
+    "bytes": 4947,
+    "sha256": "33285ca98768d48c6c78e00a083e7c6d0ce684e34c1790c2362cea56e2db8ea9",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4947,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/指示函数.md",
+    "bytes": 1316,
+    "sha256": "588deb69303d121af0ccf9fb49023b5fc0f40bc7d8bbbe7d7b42054afa36cfce",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1316,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/推广局部性质.md",
+    "bytes": 115,
+    "sha256": "6168ed9b8b3ae4a4c6d5773990a0f0b34dd16b3af63cd6faa0961e211d34f4ed",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 115,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/数域K上的多项式理论.md",
+    "bytes": 1791,
+    "sha256": "5a038bd5bcf6805da6fb8b96b1688c6bd1572979e4f6294f052992bc9a59fb8e",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1791,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/极大函数.md",
+    "bytes": 3085,
+    "sha256": "7df75aa4f0f560beaa1467bf9f2e37c162c723f6f7b01681c3f21e44fb644abc",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3085,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/柯西的反向归纳法.md",
+    "bytes": 6766,
+    "sha256": "31993393336fe8ff602ea5078a252bf9905e069b7b515cafcb12c2cbbb8afa12",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 6766,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/次指数衰减函数卷积的渐近行为分析.md",
+    "bytes": 10321,
+    "sha256": "203cf858492c6ebd34e453e637b8f95930f7ee3a8e93e47333ae20f465f04412",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 10321,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/欧拉公式.md",
+    "bytes": 1521,
+    "sha256": "5ea9bbfd1fa8e7f22806d66ee24b3d70af8e647394c2728485ebeba0beb510e6",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1521,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/正规子群的证明.md",
+    "bytes": 1186,
+    "sha256": "e87d1a00242b23b0e4aa06ed9a49e4f3627a1f20cce4895a4a0f82b2598d0b1f",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1186,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/特征值估计.md",
+    "bytes": 4889,
+    "sha256": "e7b427f7a7108ea04acde7356d5fae8ead2edef0cbcf649a3dec856cf7b8c7d6",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4889,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/特征值的降幂公式.md",
+    "bytes": 1807,
+    "sha256": "e1e610ae5270da429cadfe5ebfac9985a7a9daf13b063228f29c42fa33eb7bcb",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1807,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/矩阵分解.md",
+    "bytes": 36689,
+    "sha256": "13cbafe26d9d2127b22d0db7d36112c6c3f79d8e4cb61a09074ba09112eabaf5",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 36689,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/矩阵转化为标准型.md",
+    "bytes": 687,
+    "sha256": "9b7d71eb508d95acefae41d1f39e6cdf47baa6d69871f674132133fefb0bb9cc",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 687,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/积分与级数.md",
+    "bytes": 7695,
+    "sha256": "7281527c1b5cb5deec802bb805f4e2023d8ec7914fa3a5bcce2323511c596100",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 7695,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/积分伸缩.md",
+    "bytes": 8972,
+    "sha256": "7a91acc6b349af0cd9111fa6931c469f024204dfca3e5eda4a0464e17bec400e",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 8972,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/积分因子法与分项组合.md",
+    "bytes": 836,
+    "sha256": "b3072c2c7a3080e2be284a996e15501a89b1fb17899e8f76f8c1a1f4dbedf61d",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 836,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/空间完备性.md",
+    "bytes": 991,
+    "sha256": "13fd6d51c8072e0c3610d2ebb9b841200f4fce2ee398c54252e3acac199a0ab7",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 991,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/第一同构定理.md",
+    "bytes": 7515,
+    "sha256": "bba85b3f9964ed3c33bb88ee6e9275e91183ce86ea65088eaad503c52972c958",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 7515,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/类似于傅里叶系数的一个积分估计.md",
+    "bytes": 4138,
+    "sha256": "3307ba76a5062b3215c051fd4c8645d639ef03f1cb5292d97a08861954d024a6",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4138,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/自然数的r次幂的部分和估计.md",
+    "bytes": 6786,
+    "sha256": "76921b156d825f4bf8c1234d11f262433e667f581ff64fb1ed2ae08c7a69f59c",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 6786,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/行列式.md",
+    "bytes": 11156,
+    "sha256": "1dc88674fcbc53cf40c75d26322c934e239786000555572afbb344870707e018",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 11156,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/解的存在唯一性定理.md",
+    "bytes": 11724,
+    "sha256": "3ed07c624d44568452bd0b984fed3d7d797b48d57de8a124f1d108f483902c53",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 11724,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/计算闵可夫斯基和的一般范式.md",
+    "bytes": 3783,
+    "sha256": "9b538f36ce3c0225794f2e31f782ce8ded5c558f450e26493c389c74ca9feedb",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3783,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/证明一个具有部分周期性的含参数积分的非负性.md",
+    "bytes": 1602,
+    "sha256": "2079ee801aedbfa5278146da135f8e10f56ca5bd8c24df92a48e460a43807c1b",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1602,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/证明有限群存在一个满足特定Index条件的正规子群.md",
+    "bytes": 1898,
+    "sha256": "5d9fefb1be2f87b688fafcc4bb84fb1d97fef6c3481c491f9a605e91c210cc12",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1898,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/转置与伴随.md",
+    "bytes": 2952,
+    "sha256": "2394b459892a03354b783b82e62239239490c610d69c83e14ef042ca93ab86e2",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2952,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/递推序列确定渐近系数但Stolz失灵的情况.md",
+    "bytes": 4580,
+    "sha256": "e3d5bb0bb75ef45f6ad72908bb97652ff3b705476d551b91328b93ede1b39482",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4580,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/通过逼近的方法证明函数是下凸的.md",
+    "bytes": 4050,
+    "sha256": "9f667197311bc9cc134f4324a0bbd8a3810f362f4c27ebda8df429c718cf4aa9",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4050,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/部分积的上界估计与Gautschi不等式.md",
+    "bytes": 3852,
+    "sha256": "7a49052006b165c24083fdddfc00480c9fceba721e5e6772df99c6c8f51b6e1d",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3852,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/雅可比行列式.md",
+    "bytes": 4766,
+    "sha256": "b70fa6732979f0e19f4a42299ad75b4a54d81c6cd86c974da97ab8cf50618421",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4766,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/非单群证明.md",
+    "bytes": 5930,
+    "sha256": "e7a52cf437440c51caff49d48be58401acf04a308fe5f90b1e6f1e84ce8a63e7",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 5930,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/非负函数广义黎曼积分收敛意味着什么.md",
+    "bytes": 11307,
+    "sha256": "1fcf6fbe966fc91609d2e5fedb73f9e64703253dac9f387c0c38b688b62ab77f",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 11307,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/非负序列差分的约束条件导致序列收敛.md",
+    "bytes": 1493,
+    "sha256": "f510a0ff29c23ba30dd99d9f7577c29db96b1cb96f7a9f9176cf78b08ec5fa98",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1493,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/math/黎曼积分与黎曼和.md",
+    "bytes": 1984,
+    "sha256": "db5457ae4353b678239d871cdfed0278eb70eb2e974427ab21da04b86e7a67c8",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1984,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/AI4MATH何去何从.md",
+    "bytes": 4238,
+    "sha256": "41438feea95e490a81568f9cc1e57264c8f37d0f982840556e91f4d8b2a2ed68",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4238,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/ai学习的原则.md",
+    "bytes": 4303,
+    "sha256": "28d354bbfe1822470534706d85f4a00194a7e1fc977787ae16815e10b2db7e97",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4303,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/CNN验证码识别杂记.md",
+    "bytes": 7381,
+    "sha256": "5c564c62845fcff3c84d4b719cdd1173b1623e245b6791f4204b8c7764bf4eba",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 7381,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/kali.md",
+    "bytes": 1361,
+    "sha256": "30253a875282a49c64a764b75f9d739b4a70f7301afaaef8abbb3c057a055088",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1361,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/linux服务器使用指南.md",
+    "bytes": 6706,
+    "sha256": "1f3f1be3c7671aa480fc5ca305db16634a4ed8ec9db25ed058a94545f882605e",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 6706,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/math4ai.md",
+    "bytes": 20340,
+    "sha256": "0c3ac0ccb94c82fc56f5a937e55e2f5f36e3d72ad3c85c1aafcb0b1c3ed3fd4a",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 20340,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/Quartz 部署架构.md",
+    "bytes": 4115,
+    "sha256": "7b7904a1f2839d34686768ea80a11dc2198d50c7157d773f2363468727ccbb16",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4115,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/什么是好的研究.md",
+    "bytes": 4874,
+    "sha256": "9468363170695d8def006903cfd70d74cf68c28f54ccb42bdf64a13ecca3af2f",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4874,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/使用AI辅助学习的技巧.md",
+    "bytes": 1300,
+    "sha256": "2280b5201f0443beaadaadeb28be174b996313900d8901a0cfe694d4b8090443",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1300,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/修gudhi非对称bug杂记.md",
+    "bytes": 70,
+    "sha256": "704794bdbc997be41a4ed240f96ec7e4c1d3a5832e7c1979258972684d84287f",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 70,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/利用shiny架构制作绘图工具.md",
+    "bytes": 1446,
+    "sha256": "9cc69563f3bba0578703ab375d3e6e367cdd72d5d12379a84cac6cb169b31b19",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1446,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/如何读一篇论文.md",
+    "bytes": 2164,
+    "sha256": "7a4c725dedceede1dc76bbabf4f9488c53c6a0fb6123939c506ff2286d8af0cd",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2164,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/我们应该对未来说些什么？.md",
+    "bytes": 4116,
+    "sha256": "d55ba3225a31e2c90d0d0266336d936fc9a081413d89221751d4dbea6fc941a8",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4116,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/爬取文章.md",
+    "bytes": 2983,
+    "sha256": "d7aada7508bddd0ee2a44eafa47ff7399a691de920b0e3fddd449c00176d7e1c",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2983,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/记笔记的原则.md",
+    "bytes": 2547,
+    "sha256": "f80b994503bdae151dfb20d5b7065b8e58482a90dbf23de28fad98c7b879d2d8",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2547,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/配色基础.md",
+    "bytes": 3779,
+    "sha256": "6a7e7e387793f023921af42093995114f872c79cde379a23e7b8eb055b884293",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3779,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/misc/配色理论.md",
+    "bytes": 3951,
+    "sha256": "9ac1d6f19380d623f2db7a42e0961a3b8eba3f3c9a3c17926e1578b0a4dccfdf",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3951,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/reverse/1000Click.md",
+    "bytes": 671,
+    "sha256": "84e44ca937e76892867fdff9f69ef1ffa967b06ed1e816277e5274349a116834",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 671,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/reverse/666.md",
+    "bytes": 2151,
+    "sha256": "ab484139899e816523204a924279ef4e5e0a344421c85c4936b195f47642bbb2",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2151,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/reverse/Reversing-x64Elf-100.md",
+    "bytes": 550,
+    "sha256": "2966023f853b78e848c64756df9022f8f5b905d82c0bb0872350fddce8934638",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 550,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/reverse/走迷宫.md",
+    "bytes": 3426,
+    "sha256": "da4c4b77221d8f742187899c431d7408cc883bb559cfaebe25b16e6bfb0efdc6",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3426,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/script/从菲尔兹奖看现代数学中拓扑学和复分析的发展--mathpix扫描识别版.md",
+    "bytes": 61662,
+    "sha256": "e6b6174d6b43314fde7e09487dfc548b5be0ac4d0de1be36dbc5c43d0a38545d",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 61662,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/script/讨论班板书截屏.md",
+    "bytes": 222,
+    "sha256": "5e65ecf4171c91397aedf183180380ca9ad688e254e2ca1774665952221b905d",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 222,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/数据共线性问题.md",
+    "bytes": 4230,
+    "sha256": "d6b49a34b3ec82663223f9b953ac7a8053afd294abaee32510e436f7e59be7e3",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4230,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/数据处理.md",
+    "bytes": 4757,
+    "sha256": "9bc220f72aaabc28bb6621af488e2245929f8e3d5601bfb12df8a52679dce13d",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4757,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/时间序列分析.md",
+    "bytes": 3170,
+    "sha256": "3ce8a62bfd33b7df648a185e3460cc380c33993732741a802f7d9077e95765dd",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3170,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/暂缺.md",
+    "bytes": 516,
+    "sha256": "af9fbaf85990c39da9fa3cf599542f74f35d7d52d1cffd7cf7fb52dc2d4db742",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 516,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/杂项.md",
+    "bytes": 4103,
+    "sha256": "70540af7c2b3aa624714e4c6dad60e9cbac9749d7bbe300599ec58d47b693e41",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4103,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/概率论.md",
+    "bytes": 2555,
+    "sha256": "cecc4b673ccc1cc1025e9b4b5680ddc9cf7c9dcf50c9d137a1f057def7afac88",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2555,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/神经网络.md",
+    "bytes": 3335,
+    "sha256": "5a53a388705903e5efab6d402abe3d06a23fdf7c2397e9cf84338c88734b6c16",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3335,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/聚类.md",
+    "bytes": 4275,
+    "sha256": "771985b0c9d6d85fc939d7f4102e946e2dc845a12a89ca39a9d068f9d0fe02d8",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4275,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/读优秀论文杂记/ARIMA-LSTM 混合时间序列模型.md",
+    "bytes": 1382,
+    "sha256": "e096694f1bbdc2905652d73c0f0b83c18a2d58d10cab06789b6574771a0da0fa",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1382,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/读优秀论文杂记/CCCP 与 DCA.md",
+    "bytes": 2426,
+    "sha256": "0934f344d272f9a552f67039950106dd18f9c2cbf483ff4982941e3d3c3506b1",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2426,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/读优秀论文杂记/二维守恒型方程的差分放缩.md",
+    "bytes": 6412,
+    "sha256": "955dbe75b9c113ea58d11cf5c0501226f210d6f5fa6f559eab529656cebf41a0",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 6412,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/读优秀论文杂记/凸化松弛.md",
+    "bytes": 6820,
+    "sha256": "8be042531c59b97c375b2e68825bb890ef5a7b34c41708ea47669120c5690185",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 6820,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/读优秀论文杂记/基于计算几何与带阈值启发式搜索的无人机无源定位模型.md",
+    "bytes": 10414,
+    "sha256": "06e90fe14768efa6f68262d4d354da5966d995c527743c1a30cf4492570c6d86",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 10414,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/读优秀论文杂记/对智能算法的优化.md",
+    "bytes": 4567,
+    "sha256": "ace4472f48fae30af4ba5ac935f326d99b17f741c4deb60b1a6d2615efce19ba",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4567,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/读优秀论文杂记/局部近似求解.md",
+    "bytes": 3663,
+    "sha256": "c3eb22437cb526b021f87cae731f0be29254b9523112acd78d1a31015e8b545a",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3663,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/读优秀论文杂记/拉普拉斯变换.md",
+    "bytes": 1733,
+    "sha256": "3531f3b7c9e23ea0722e4e9f661a423c761697b2827976405cb614fbdad70b3f",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1733,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/读优秀论文杂记/无导数局部优化.md",
+    "bytes": 4884,
+    "sha256": "25698a86eb20c4b7cf496171ca4619beebefea6ae1a890362c28b2589bf25f97",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4884,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/读优秀论文杂记/智能算法.md",
+    "bytes": 22434,
+    "sha256": "dbf173dca3ecb0100e030bfff86bd6410a27889714e2097a5b76d0d071496d6b",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 22434,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/读优秀论文杂记/波浪能装置输出功率最大化模型.md",
+    "bytes": 22600,
+    "sha256": "92cf2e0d9b9144d6b16c9082de316c296cbbfc91c79718ff64ba40f1c70b169a",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 22600,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/读优秀论文杂记/蒙特卡洛与鲁棒性.md",
+    "bytes": 12299,
+    "sha256": "3b5fdc4bdc0c500f9f59f663a934e7e5896c7865df1c34f565982f0d0080338b",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 12299,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "content/数学建模/读优秀论文杂记/龙格-库塔.md",
+    "bytes": 2063,
+    "sha256": "c09ea4e380cf2defcf5444e6e559a37eae3b33a9632baf32c31b2438901ff1fe",
+    "role": "published-content",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 2063,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "design/projects-room/polyhaven/NOTICE.md",
+    "bytes": 4907,
+    "sha256": "4891f09159cf7b9e59f5dcc8182f472b18a99220c2c36b10a9335425ea17ecb8",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4907,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "docs/licenses/Abyssal-Garden-MIT.txt",
+    "bytes": 1076,
+    "sha256": "b108a76735ab7cc0eab686fc3e85ca668bdb8866977093846d01bac5b6440453",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1076,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "docs/licenses/Mineradio-GPL-3.0.txt",
+    "bytes": 28529,
+    "sha256": "c4d8bfbb3a560aebaa544ad5e7b34513f9f3322d15d8860622f8065702b48c58",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 28529,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "docs/licenses/MmzMing-Graph-MIT.txt",
+    "bytes": 1262,
+    "sha256": "866c6c17daa64068ab8eaa93f396a096009531ec01355a86613c88101487bd90",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1262,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "docs/licenses/Quartz-MIT.txt",
+    "bytes": 1066,
+    "sha256": "3553b1bda6785a2fdb0ccb5f1c93ea0b7969ae1456d0bb734964ae73ef02a1dc",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1066,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "docs/product-design-audit/audit.md",
+    "bytes": 17166,
+    "sha256": "c95b87e03c1e13e6addaac4558c6c804c25d6e419c892b41898d906bc2774782",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 169
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/about-profile.md",
+    "bytes": 5700,
+    "sha256": "61fdfa98eeaaf0d7fbf2f2745d3f783af6334215fde7208bcb7eb682233f2bbe",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 53
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/about-restructure.md",
+    "bytes": 1167,
+    "sha256": "f95254afd2672882fad76b0a5e373a90ebc2c71cdbcf265ecf562c5fb76d9812",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 17,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/architecture-refactor-2026-12-02.md",
+    "bytes": 9993,
+    "sha256": "0f6b4f91675802182577e4d0100f2d1ebdf73d5ec02a3b3a2884a363fe6636d5",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 87,
+      "M": 3,
+      "J": 27
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/blue-theme.md",
+    "bytes": 9593,
+    "sha256": "31c9de67a8b3f886d704cd77ca0903993cc3099d34b35525e984a799d9f840d9",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 51,
+      "M": 0,
+      "J": 55
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/chatter-magazine.md",
+    "bytes": 6073,
+    "sha256": "fcc57b415a9954cb216b58ec50ebb9f7119d4dc0de45e2ca37383bacfa2d6189",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 45,
+      "M": 0,
+      "J": 28
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/codebase-architecture-audit-2026-11-12.md",
+    "bytes": 53702,
+    "sha256": "8e6af9a1b6cc6ab7b5fcd0343472e753778f1680ed6f3a7c2df2972c25331b6f",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 549
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/friends-preview.md",
+    "bytes": 5770,
+    "sha256": "d7d582c0dd1520adda72e842cce8b39fb4f9baeff069d4db08ec950ff4d7dbaa",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 44,
+      "M": 0,
+      "J": 18
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/frontend refactoring.md",
+    "bytes": 31717,
+    "sha256": "5dcbef28b94c8b6df0ed69c4e22098caa26bed6bcc106dd189faead3e30b3674",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 467
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/home-mode-panels.md",
+    "bytes": 4837,
+    "sha256": "3c4052155078f319ada5501f60fd436a45e71ebd16a281e4638811f666516c1e",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 58
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/home-music-renewal.md",
+    "bytes": 9359,
+    "sha256": "7c72b1faa577b54158cbe0122cfce6dd97ff797aa96291b653ff4513139415a6",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 65,
+      "M": 4,
+      "J": 40
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/home-scene.md",
+    "bytes": 82179,
+    "sha256": "f503d94c585f3843407df0a0b25e48ca6f40e8fc6657582b1707d18e649a3988",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 223,
+      "M": 1,
+      "J": 606
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/image-performance-audit.md",
+    "bytes": 4441,
+    "sha256": "42dbfabc58e2b1fa87e0c052d01fdecdd90422a1958738b66bc5ed77b85f3401",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 50,
+      "M": 1,
+      "J": 1
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/index.md",
+    "bytes": 3882,
+    "sha256": "520975df2dce85c60022bf654df191151cc587108483e1bfcea44662720879f5",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 29,
+      "M": 0,
+      "J": 7
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/music-particle-medium-restoration.md",
+    "bytes": 20098,
+    "sha256": "8711d8c21b13a2e615759606f4c62549d37db877324dd786f3eec87cff23daac",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 212
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/navigation-renewal.md",
+    "bytes": 7794,
+    "sha256": "1a4d3182df30c3eff88d5f5e32f25517bb54aa6dee8ded78a946d898ca2bcc2f",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 47,
+      "M": 0,
+      "J": 43
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/Nothing_New_观景窗首页_视觉与开发方案_2026-11-17.md",
+    "bytes": 53011,
+    "sha256": "95cd87d6b2edc12111541f1c06526c98ee5d628d32de58242cf71c729a625865",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 511
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/Nothing_New_首页重构_设计与开发规范_v2_2026-11-17.md",
+    "bytes": 22098,
+    "sha256": "3dc18b4d0bfcfddf814c4741d09ac7d1e65f5a3a6b01eaee5067cd946142d856",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 221
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/obsidian-sync.md",
+    "bytes": 6412,
+    "sha256": "5e414ccbf84368e7561af9bdbadc9ca62495d5b48f27a6939f884a0aa88f2d84",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 71,
+      "M": 0,
+      "J": 5
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/paper-library.md",
+    "bytes": 20278,
+    "sha256": "c67f4dd8aa568f5f12eb13eb4c97ecfeb8a4cfb510123e486ebc5655ea98e69a",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 200,
+      "M": 4,
+      "J": 15
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/profile-renewal.md",
+    "bytes": 6430,
+    "sha256": "1624075dbafcf767317efcd82b4db47d258206d80617e986138eb612dda1f70f",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 64
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/projects-3d-research.md",
+    "bytes": 45212,
+    "sha256": "83e4a62379da8e781c959c64641fe05df24953f6df5d385bf9258da145b6dac7",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 451
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/projects-room.md",
+    "bytes": 46810,
+    "sha256": "ac4e34fa6f3265c85b3d2c94cf6edabc5ce51b530307775e0feb7cc8ec906081",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 483
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/site-startup.md",
+    "bytes": 20938,
+    "sha256": "308f269248a3b1e193dbbf79380540fc9bf45d0bf61b61dc75427add05df53ad",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 153,
+      "M": 2,
+      "J": 72
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/spectral-field-runtime.md",
+    "bytes": 2898,
+    "sha256": "cb1845408e98005538ae38f90c92be98e28c974e7a9e913e7b4be0a5bebf9ff6",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 19,
+      "M": 2,
+      "J": 3
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/tda-paper-monitor.md",
+    "bytes": 13922,
+    "sha256": "f214c93b33ef1699926865f3bebaa229977206273df1586075b5e3c6e0e0eed7",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 99,
+      "M": 2,
+      "J": 59
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "docs/project/third-party-notices.md",
+    "bytes": 10556,
+    "sha256": "fd44f74c87ef61439f33aef7d268c5caf76da9f4d224ad295f941c83c8a69532",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 10556,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "docs/project/vercel-origin-transfer-migration.md",
+    "bytes": 13452,
+    "sha256": "1ee8165705d1edbd02bda4dcb0b74ae3bcf9369ab16d2057a5f960c68e143100",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 117,
+      "M": 3,
+      "J": 25
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "LICENSE.txt",
+    "bytes": 28529,
+    "sha256": "c4d8bfbb3a560aebaa544ad5e7b34513f9f3322d15d8860622f8065702b48c58",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 28529,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "public/home-river/NOTICE.txt",
+    "bytes": 5067,
+    "sha256": "1c6759c004f063f2cb319446940875f65b20aea1a35a7a12471efd905ad0172e",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 5067,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "public/home-window/NOTICE-ambient.txt",
+    "bytes": 10391,
+    "sha256": "98c4de33c9a04fe2f07076547cdcc92cee56486e61a4ec4501bf80ed1c377b9f",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 10391,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "public/home-window/NOTICE-day-study.txt",
+    "bytes": 3371,
+    "sha256": "ce1f67233d3cf6b612ede414a277cf5b7a09bebaeb554b7914f9fb7cf7d9faf5",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3371,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "public/home-window/NOTICE-observation-room-open.txt",
+    "bytes": 3234,
+    "sha256": "da63441612a93d411df2ba4b9cf84412b1e76beb0af6a4d07265e4766e6c1061",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 3234,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "public/home-window/NOTICE-observation-room.txt",
+    "bytes": 1723,
+    "sha256": "110a7e6b506a108b7e891d8472986f8e1ff5240087eb3ec357d26e9397d67e39",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1723,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "public/home-window/NOTICE-periphery.txt",
+    "bytes": 4075,
+    "sha256": "857d08fed42df363295d11f43cf6293d6ccf73bb66d32a46b79b52f92da66b31",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 4075,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "public/home-window/NOTICE.txt",
+    "bytes": 1271,
+    "sha256": "67960d1d48c92d077866a900506e987003d7f042b74792973d948384ebfd43c9",
+    "role": "legal-provenance",
+    "claims": {
+      "R": 0,
+      "M": 0,
+      "J": 0
+    },
+    "afterBytes": 1271,
+    "disposition": "preserved-outside-agent-instructions"
+  },
+  {
+    "path": "README.md",
+    "bytes": 20316,
+    "sha256": "88a0927c52a00bbe5493c1aaed7dba59507cfaa9b4d2ad09a84782e58be768ca",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 162,
+      "M": 2,
+      "J": 6
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  },
+  {
+    "path": "scripts/README.md",
+    "bytes": 12255,
+    "sha256": "8497ddfbff59df4575ff8e2ad9f99cabe2dd670bf0050da96b800fef103b3089",
+    "role": "engineering-doc",
+    "claims": {
+      "R": 111,
+      "M": 1,
+      "J": 6
+    },
+    "afterBytes": 0,
+    "disposition": "removed"
+  }
+]

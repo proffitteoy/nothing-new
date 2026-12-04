@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.bat text eol=crlf
+audit/agent-context/claims.jsonl linguist-generated=true
+audit/agent-context/inventory.json linguist-generated=true
