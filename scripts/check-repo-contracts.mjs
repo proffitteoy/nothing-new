@@ -50,8 +50,11 @@ export async function checkContracts(root = repository) {
     ].find((candidate) => sources.has(candidate))
   }
   const edges = new Map()
-
+  let audioCount = 0
+  let providerCount = 0
   for (const [name, source] of sources) {
+    if (/^app\/music\/(?:page|route)\.[cm]?[jt]sx?$/.test(name))
+      report(name, "the retired standalone music route must stay absent")
     const imports = []
     edges.set(name, imports)
     function visit(node) {
@@ -60,7 +63,19 @@ export async function checkContracts(root = repository) {
         privateVariables.some((key) => node.text === `NEXT_PUBLIC_${key}`)
       )
         report(name, "private credentials must not use NEXT_PUBLIC_")
-
+      if (
+        ["components/CloudPlayer.tsx", "components/LyricBar.tsx"].includes(name) &&
+        ts.isCallExpression(node) &&
+        /^(?:(?:window|globalThis)\.)?(?:setInterval|requestAnimationFrame)$|^(?:Date|performance)\.now$/.test(
+          node.expression.getText(source),
+        )
+      )
+        report(name, "playback time belongs to MusicProvider")
+      if (
+        ts.isStringLiteralLike(node) &&
+        ["/music", "blog-theme", "blog-theme-override-until", "performanceMode"].includes(node.text)
+      )
+        report(name, "retired route and appearance persistence must not return")
       let imported
       if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly) {
         const bindings = node.importClause?.namedBindings
@@ -86,16 +101,43 @@ export async function checkContracts(root = repository) {
         imported = node.arguments[0]
       if (imported && ts.isStringLiteralLike(imported)) {
         const target = imported.text
-
+        if (/(?:^|\/)quartz(?:\/|$)/.test(target))
+          report(name, "Next runtime must consume emitted artifacts, not Quartz implementation")
+        if (/(?:^|\/)SpectralFieldRuntime(?:\.[cm]?[jt]s)?$/.test(target))
+          report(name, "detached spectral runtime must not create a second scene owner")
         imports.push({ target, resolved: resolve(name, target) })
       } else if (imported) {
         imports.push({ target: "<computed import>" })
       }
-
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        if (node.tagName.getText(source) === "audio") {
+          audioCount++
+          if (name !== "components/MusicProvider.tsx")
+            report(name, "audio belongs to MusicProvider")
+        }
+        if (node.tagName.getText(source) === "MusicProvider") {
+          providerCount++
+          if (name !== "app/layout.tsx") report(name, "MusicProvider belongs to the root layout")
+        }
+      }
+      if (ts.isNewExpression(node) && node.expression.getText(source) === "Audio")
+        report(name, "use the shared MusicProvider audio element")
+      if (
+        ts.isCallExpression(node) &&
+        /(?:^|\.)createElement$/.test(node.expression.getText(source)) &&
+        node.arguments[0] &&
+        ts.isStringLiteralLike(node.arguments[0]) &&
+        node.arguments[0].text === "audio"
+      )
+        report(name, "use the shared MusicProvider audio element")
       ts.forEachChild(node, visit)
     }
     visit(source)
   }
+  if (audioCount !== 1)
+    report("components/MusicProvider.tsx", `expected one shared audio element, found ${audioCount}`)
+  if (providerCount !== 1)
+    report("app/layout.tsx", `expected one root MusicProvider, found ${providerCount}`)
 
   const visited = new Set()
   function browser(name, origin) {
@@ -151,6 +193,21 @@ export async function checkContracts(root = repository) {
       browser(name, name)
   }
 
+  async function styles(directory) {
+    for (const entry of await fs.readdir(path.join(root, directory), { withFileTypes: true })) {
+      const name = `${directory}/${entry.name}`
+      if (entry.isDirectory()) await styles(name)
+      else if (/\.(?:css|scss)$/.test(name)) {
+        const css = (await fs.readFile(path.join(root, name), "utf8")).replace(
+          /\/\*[\s\S]*?\*\//g,
+          "",
+        )
+        if (/prefers-color-scheme|(?:^|[},])\s*\.dark(?:[\s.:[{])|\[data-theme\s*=/.test(css))
+          report(name, "pages have one appearance; use the authored palette")
+      }
+    }
+  }
+  for (const directory of ["app", "components"]) await styles(directory)
   return [...new Set(errors)]
 }
 

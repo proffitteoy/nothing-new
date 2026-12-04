@@ -57,3 +57,30 @@ test("client dependency checks reject transitive server imports and private envi
   )
   assert.deepEqual(await checkContracts(root), [])
 })
+
+test("runtime checks preserve one audio owner and reject retired scene and appearance paths", async (t) => {
+  const { root, write } = await fixture(t)
+  for (const [mutation, diagnostic] of [
+    ["export const audio = new Audio()", /shared MusicProvider/],
+    ['export const audio = document.createElement("audio")', /shared MusicProvider/],
+    ["export const view = <audio />", /audio belongs/],
+    ["export const view = <MusicProvider />", /MusicProvider belongs/],
+    ['import { x } from "../quartz/plugins"', /emitted artifacts/],
+    ['import("../components/field/SpectralFieldRuntime")', /second scene owner/],
+    ['export const href = "/music"', /retired route/],
+    ['localStorage.getItem("blog-theme")', /appearance persistence/],
+  ]) {
+    await write("lib/shared.tsx", mutation)
+    assert.match((await checkContracts(root)).join("\n"), diagnostic, mutation)
+  }
+  await write("lib/shared.tsx", "export const title = 'public'")
+  await write("components/LyricBar.tsx", "setInterval(() => {}, 100)")
+  assert.match((await checkContracts(root)).join("\n"), /playback time/)
+  await write("components/LyricBar.tsx", "export const text = '歌词'")
+  await write("components/theme.css", ".dark { color: white }")
+  assert.match((await checkContracts(root)).join("\n"), /one appearance/)
+  await write("components/theme.css", "@media (prefers-color-scheme: dark) { .x { color: white } }")
+  assert.match((await checkContracts(root)).join("\n"), /one appearance/)
+  await write("components/theme.css", "/* old .dark rules */ .x { color: white }")
+  assert.deepEqual(await checkContracts(root), [])
+})
