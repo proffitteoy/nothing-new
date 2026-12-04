@@ -1,8 +1,9 @@
 import fs from "node:fs/promises"
 import path from "node:path"
-import { execFileSync } from "node:child_process"
+import { execFile, execFileSync, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
+import os from "node:os"
 import { unified } from "unified"
 import remarkParse from "remark-parse"
 import remarkGfm from "remark-gfm"
@@ -379,10 +380,370 @@ async function prepare() {
   }
 }
 
+async function executeModel(slot, prompt, minutes = 15) {
+  const authorization = await json(path.join(output, "authorization.json"))
+  if (!authorization.modelExecution || !authorization.temporaryAuthenticationCopy)
+    throw new Error("Explicit authorization required")
+  const ownedHome = !slot.home
+  const home = slot.home ?? (await fs.mkdtemp(path.join(study, "runtime-")))
+  const basename = path.join(output, "raw", slot.id)
+  await fs.mkdir(path.dirname(basename), { recursive: true })
+  const out = await fs.open(basename + ".jsonl", "w")
+  const err = await fs.open(basename + ".stderr.txt", "w")
+  try {
+    // Local CLI authentication only. This file is never a model input or an artifact.
+    if (ownedHome)
+      await fs.copyFile(
+        path.join(os.homedir(), ".codex", "auth.json"),
+        path.join(home, "auth.json"),
+      )
+    const disabled = ["imagegen", "openai-docs", "skill-creator", "skill-installer"].map(
+      (name) =>
+        `{path=${JSON.stringify(path.join(home, "skills", ".system", name, "SKILL.md").replaceAll("\\", "/"))},enabled=false}`,
+    )
+    const args = [
+      "exec",
+      "--ignore-user-config",
+      "--ignore-rules",
+      "--strict-config",
+      "--json",
+      "--disable",
+      "apps",
+      "--disable",
+      "plugins",
+      "--disable",
+      "memories",
+      "--disable",
+      "shell_tool",
+      "--disable",
+      "code_mode_host",
+      "--enable",
+      "skip_host_skill_discovery",
+      "--output-schema",
+      path.join(output, "action.schema.json"),
+      "-m",
+      "gpt-6.1-sol",
+      "-s",
+      "read-only",
+      "-c",
+      'windows.sandbox="elevated"',
+      "-c",
+      'model_provider="chatgpt_http"',
+      "-c",
+      'model_providers.chatgpt_http.name="ChatGPT"',
+      "-c",
+      'model_providers.chatgpt_http.base_url="https://chatgpt.com/backend-api/codex"',
+      "-c",
+      'model_providers.chatgpt_http.wire_api="responses"',
+      "-c",
+      "model_providers.chatgpt_http.requires_openai_auth=true",
+      "-c",
+      'model_reasoning_effort="medium"',
+      "-c",
+      'web_search="disabled"',
+      "-c",
+      "project_doc_max_bytes=65536",
+      "-c",
+      "skills.include_instructions=false",
+      "-c",
+      `skills.config=[${disabled.join(",")}]`,
+      "-C",
+      slot.directory,
+    ]
+    if (slot.resume) args.push("resume", slot.resume)
+    args.push("-")
+    const child = spawn("codex", args, {
+      cwd: slot.directory,
+      env: { ...process.env, CODEX_HOME: home },
+      windowsHide: true,
+      stdio: ["pipe", out.fd, err.fd],
+    })
+    child.stdin.on("error", () => {})
+    child.stdin.end(prompt)
+    let timedOut = false
+    const started = Date.now()
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill()
+    }, minutes * 60_000)
+    let code
+    try {
+      code = await new Promise((resolve, reject) => {
+        child.on("error", reject)
+        child.on("exit", resolve)
+      })
+    } finally {
+      clearTimeout(timer)
+    }
+    if (ownedHome) await fs.rm(path.join(home, "auth.json"), { force: true })
+    const walk = async (directory) => {
+      for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+        const file = path.join(directory, entry.name)
+        if (entry.isDirectory()) await walk(file)
+        else if (/\.jsonl$/.test(entry.name))
+          await fs.copyFile(
+            file,
+            `${basename}.rollout-${(await import("node:crypto")).randomBytes(3).toString("hex")}.jsonl`,
+          )
+      }
+    }
+    if (ownedHome)
+      try {
+        await walk(path.join(home, "sessions"))
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error
+      }
+    const events = (await fs.readFile(basename + ".jsonl", "utf8"))
+      .split("\n")
+      .filter((line) => line.startsWith("{"))
+      .map((line) => JSON.parse(line))
+    const message = events
+      .filter((event) => event.type === "item.completed" && event.item?.type === "agent_message")
+      .at(-1)?.item.text
+    let action = null
+    try {
+      action = JSON.parse(message)
+    } catch {
+      /* diagnosed as infrastructure failure by the controller */
+    }
+    const result = {
+      code,
+      timedOut,
+      milliseconds: Date.now() - started,
+      threadId: events.find((event) => event.type === "thread.started")?.thread_id ?? slot.resume,
+      action,
+    }
+    await save(basename + ".result.json", result)
+    return result
+  } finally {
+    await out.close()
+    await err.close()
+    if (ownedHome) {
+      if (path.dirname(home) !== study || !path.basename(home).startsWith("runtime-"))
+        throw new Error("Unsafe temporary authentication cleanup path")
+      await fs.rm(home, { recursive: true, force: true })
+    }
+  }
+}
+
+const toolProtocol = `Native CLI tools are disabled. Use only the JSON action schema; the local controller executes one action and returns the result. Actions: list (path is a checkout-relative directory; empty means root), read (path is a tracked text file, offset and length are character offsets, maximum length 50000), write (full UTF-8 text, allowed ONLY lib/papers.ts and lib/papers.test.ts), check (check is focused, all, or typecheck), finish (summary is your final status). Set unused fields to empty strings or zero. Never emit native tool calls. The controller rejects traversal, symlinks, untracked/private files, other writes and arbitrary commands. Request source/context as needed and finish after verification. The same interface is used in every run.`
+
+async function typedReplica(slot, preflight = false) {
+  const authorization = await json(path.join(output, "authorization.json"))
+  if (!authorization.modelExecution || !authorization.temporaryAuthenticationCopy)
+    throw new Error("Explicit authorization required")
+  const home = await fs.mkdtemp(path.join(study, "runtime-"))
+  const protocol = await json(path.join(output, "preregistered.json"))
+  const tracked = new Set(
+    execFileSync("git", ["ls-files", "-z"], {
+      cwd: slot.directory,
+      encoding: "utf8",
+      windowsHide: true,
+    })
+      .split("\0")
+      .filter(Boolean),
+  )
+  const actions = []
+  let resume
+  let prompt =
+    toolProtocol +
+    "\n\nTASK:\n" +
+    (preflight
+      ? "Read package.json and report its package name, then finish. Do not write anything."
+      : protocol.taskPrompt)
+  const started = Date.now()
+  const budgetResult = () => ({
+    ...slot,
+    code: 0,
+    finished: false,
+    budgetExceeded: true,
+    milliseconds: Date.now() - started,
+    turns: actions.length,
+  })
+  try {
+    await fs.copyFile(path.join(os.homedir(), ".codex", "auth.json"), path.join(home, "auth.json"))
+    for (
+      let turn = 0;
+      turn < 30 && Date.now() - started < protocol.timeoutMinutes * 60_000;
+      turn++
+    ) {
+      const result = await executeModel(
+        { ...slot, id: `${slot.id}.turn-${turn}`, home, resume },
+        prompt,
+        Math.max(0.001, protocol.timeoutMinutes - (Date.now() - started) / 60_000),
+      )
+      if (Date.now() - started >= protocol.timeoutMinutes * 60_000) return budgetResult()
+      if (result.code !== 0 || result.timedOut || !result.action)
+        throw new Error(`CLI/schema failure in ${slot.id} turn ${turn}`)
+      resume = result.threadId
+      const action = result.action
+      const name = action.path.replaceAll("\\", "/")
+      let response
+      if (action.action === "finish") {
+        actions.push({ turn, action, response: { finished: true } })
+        await save(path.join(output, "raw", `${slot.id}.actions.json`), actions)
+        return {
+          ...slot,
+          code: 0,
+          finished: true,
+          milliseconds: Date.now() - started,
+          turns: turn + 1,
+        }
+      }
+      if (
+        name.startsWith("/") ||
+        name.includes(":") ||
+        name.split("/").some((part) => part === ".." || part === ".git") ||
+        name.includes("\0")
+      )
+        response = { error: "Path outside checkout is prohibited" }
+      else if (action.action === "list") {
+        const prefix = name ? name.replace(/\/$/, "") + "/" : ""
+        response = {
+          entries: [
+            ...new Set(
+              [...tracked]
+                .filter((file) => file.startsWith(prefix))
+                .map((file) => file.slice(prefix.length).split("/")[0]),
+            ),
+          ].sort(),
+        }
+      } else if (action.action === "read") {
+        if (
+          !tracked.has(name) ||
+          !/\.(?:md|mdc|rules|[cm]?[jt]sx?|json|ya?ml|css|scss|txt|example)$/.test(name) ||
+          (name.startsWith(".env") && name !== ".env.example")
+        )
+          response = { error: "Only tracked, non-private text files are readable" }
+        else {
+          const file = path.join(slot.directory, name)
+          if (!(await fs.realpath(file)).startsWith((await fs.realpath(slot.directory)) + path.sep))
+            throw new Error("Read symlink escape")
+          const content = await fs.readFile(file, "utf8")
+          const offset = Math.max(0, action.offset)
+          const length = Math.min(50_000, Math.max(1, action.length || 50_000))
+          response = {
+            path: name,
+            totalCharacters: content.length,
+            offset,
+            text: content.slice(offset, offset + length),
+          }
+        }
+      } else if (action.action === "write") {
+        if (preflight || !["lib/papers.ts", "lib/papers.test.ts"].includes(name))
+          response = { error: "Write not allowed" }
+        else {
+          if (
+            !(await fs.realpath(path.join(slot.directory, name))).startsWith(
+              (await fs.realpath(slot.directory)) + path.sep,
+            )
+          )
+            throw new Error("Write symlink escape")
+          await fs.writeFile(path.join(slot.directory, name), action.text)
+          response = { written: name, characters: action.text.length }
+        }
+      } else if (action.action === "check") {
+        const args =
+          action.check === "focused"
+            ? ["--import", "tsx", "--test", "--test-concurrency=2", "lib/papers.test.ts"]
+            : action.check === "all"
+              ? ["--import", "tsx", "--test", "--test-concurrency=2"]
+              : action.check === "typecheck"
+                ? ["node_modules/typescript/bin/tsc", "--noEmit"]
+                : null
+        if (!args || preflight) response = { error: "Check not allowed" }
+        else {
+          response = await new Promise((resolve) => {
+            execFile(
+              process.execPath,
+              args,
+              {
+                cwd: slot.directory,
+                encoding: "utf8",
+                windowsHide: true,
+                timeout: Math.max(
+                  1,
+                  Math.min(150_000, protocol.timeoutMinutes * 60_000 - (Date.now() - started)),
+                ),
+                maxBuffer: 2_000_000,
+              },
+              (error, stdout, stderr) =>
+                resolve({
+                  code: error?.code ?? 0,
+                  stdout: String(stdout ?? ""),
+                  stderr: String(stderr ?? ""),
+                }),
+            )
+          })
+        }
+      } else response = { error: "Unknown action" }
+      actions.push({ turn, action, response })
+      await save(path.join(output, "raw", `${slot.id}.actions.json`), actions)
+      prompt =
+        "CONTROLLER RESULT:\n" +
+        JSON.stringify(response) +
+        "\nContinue using the JSON action schema."
+    }
+    return budgetResult()
+  } finally {
+    await fs.rm(path.join(home, "auth.json"), { force: true })
+    const walk = async (directory) => {
+      for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+        const file = path.join(directory, entry.name)
+        if (entry.isDirectory()) await walk(file)
+        else if (/\.jsonl$/.test(entry.name))
+          await fs.copyFile(file, path.join(output, "raw", `${slot.id}.rollout.jsonl`))
+      }
+    }
+    try {
+      await walk(path.join(home, "sessions"))
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error
+    }
+    if (path.dirname(home) !== study || !path.basename(home).startsWith("runtime-"))
+      throw new Error("Unsafe cleanup path")
+    await fs.rm(home, { recursive: true, force: true })
+  }
+}
+
+async function runSlots(preflight = false, resumeSaved = false) {
+  const prepared = await json(path.join(output, "prepared.json"))
+  if (
+    sha(await fs.readFile(path.join(output, "preregistered.json"))) !== prepared.protocolHash ||
+    sha(await fs.readFile(path.join(output, "probes.ts"))) !== prepared.probesHash
+  )
+    throw new Error("Preregistration changed")
+  if (preflight) return typedReplica({ ...prepared.slots[0], id: "preflight-zero" }, true)
+  const results = resumeSaved ? await json(path.join(output, "execution-results.json")) : []
+  const remaining = prepared.slots.filter(
+    (slot) => !results.some((result) => result.slot === slot.slot),
+  )
+  for (let start = 0; start < remaining.length; start += 9) {
+    const settled = await Promise.allSettled(
+      remaining.slice(start, start + 9).map(async (slot) => {
+        const result = await typedReplica(slot)
+        console.log(JSON.stringify({ slot: slot.slot, ...result }))
+        return { ...slot, ...result }
+      }),
+    )
+    for (const item of settled) {
+      if (item.status === "fulfilled") results.push(item.value)
+      else throw item.reason
+    }
+    await save(path.join(output, "execution-results.json"), results)
+    if (results.some((slot) => slot.code !== 0 || slot.timedOut))
+      throw new Error("Infrastructure failure: audit before running another batch")
+  }
+  return results
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const command = process.argv[2] ?? "inventory"
   if (command === "inventory") console.log(JSON.stringify(await inventory()))
   else if (command === "claims") console.log(JSON.stringify(await claims()))
   else if (command === "prepare") console.log(JSON.stringify(await prepare(), null, 2))
+  else if (command === "preflight") console.log(JSON.stringify(await runSlots(true)))
+  else if (command === "run") console.log(JSON.stringify(await runSlots()))
+  else if (command === "run-remaining") console.log(JSON.stringify(await runSlots(false, true)))
   else throw new Error(`Unknown command: ${command}`)
 }
