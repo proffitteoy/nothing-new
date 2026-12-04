@@ -31,6 +31,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     ".sync/**",
     ".worktrees/**",
+    ".audit/**",
     ".codex/**",
     "content/**",
     "quartz/**",

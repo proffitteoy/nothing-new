@@ -1,0 +1,59 @@
+import assert from "node:assert/strict"
+import fs from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
+import test from "node:test"
+import { checkContracts } from "./check-repo-contracts.mjs"
+
+async function fixture(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "repo-contract-"))
+  t.after(async () => {
+    assert.equal(path.dirname(root), path.resolve(os.tmpdir()))
+    await fs.rm(root, { recursive: true, force: true })
+  })
+  async function write(name, content) {
+    await fs.mkdir(path.dirname(path.join(root, name)), { recursive: true })
+    await fs.writeFile(path.join(root, name), content)
+  }
+  const instructions = await fs.readFile(new URL("../AGENTS.md", import.meta.url), "utf8")
+  const scripts = {
+    build: "npm run notes:build && next build",
+    "notes:build": "node quartz/bootstrap-cli.mjs build",
+  }
+  await write("AGENTS.md", instructions)
+  await write(
+    "components/MusicProvider.tsx",
+    "export function MusicProvider() { return <audio /> }",
+  )
+  await write("app/layout.tsx", "export default function Layout() { return <MusicProvider /> }")
+  await write("lib/shared.tsx", "export const title = 'public'")
+  await write("components/Client.tsx", '"use client"; export { title } from "../lib/shared"')
+  await write("package.json", JSON.stringify({ scripts }))
+  for (const asset of ["avatar.jpg", "background.png", "about-cover.png", "profile-studio.png"])
+    await write(`public/${asset}`, "test asset")
+  return { root, write, scripts, instructions }
+}
+
+test("client dependency checks reject transitive server imports and private environment access", async (t) => {
+  const { root, write } = await fixture(t)
+  assert.deepEqual(await checkContracts(root), [])
+  for (const [mutation, diagnostic] of [
+    ['export { readFile } from "node:fs"', /server dependency node:fs/],
+    ['import "server-only"', /server dependency server-only/],
+    ["export const secret = process.env.BLOB_READ_WRITE_TOKEN", /private or computed/],
+    ["export const secret = process.env.NEXT_PUBLIC_PAPERS_SYNC_SECRET", /private credentials/],
+    ['export const secret = process.env["BANGUMI_ACCESS_TOKEN"]', /private or computed/],
+    ["const { SECRET } = process.env", /private environment object/],
+    ['export const env = process["env"]', /private environment object/],
+    ['export const secret = process["env"]["TOKEN"]', /private or computed/],
+    ["export const loader = import(variable)", /computed import/],
+  ]) {
+    await write("lib/shared.tsx", mutation)
+    assert.match((await checkContracts(root)).join("\n"), diagnostic, mutation)
+  }
+  await write(
+    "lib/shared.tsx",
+    'import type { S } from "node:fs"; export const title = process.env.NEXT_PUBLIC_TITLE',
+  )
+  assert.deepEqual(await checkContracts(root), [])
+})
