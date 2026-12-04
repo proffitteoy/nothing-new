@@ -4,7 +4,7 @@
 
 ## 目录说明
 
-- `home-scene-preview.py`：首页总装、边缘交互、谱场与移动分流验证；当前双侧导航与底部音乐使用 `--mode navigation` 验收，`--mode preload` 验证空缓存时七张预览图在开场期间加载、首次展开就绪且悬停不再请求，`--mode preview` 截取真实首页。`--mode snapshots` 会更新 `public/page-previews/` 六张本地新版页面截图；本地番剧服务不可用时只借用正式站公开真实快照和封面，不使用旧版线上页面或合成夹具。其他证据默认写入忽略目录 `.sync/tmp-home-scene-evidence/`。详见[首页总装](../docs/project/home-scene.md)。
+- `home-scene-preview.py`：保留多代首页验收和实验模式。`coupled-window`、`navigation`、`matrix` 仍依赖已退役的论文摘要与双层 dialog，不能作为现行首页整套通过的证据。`preload`、`preview`、`snapshots` 保留原用途，但本轮未复验；`snapshots` 会更新 `public/page-previews/`，本地番剧不可用时会读取正式站公开快照和封面。其他证据默认写入 `.sync/tmp-home-scene-evidence/`。实际已验证范围见[清理与治理记录](../docs/project/code-cleanup-2026-12-04.md)。
 - `celestial-preview.py`：已退役的 #49 入口，旧选项明确报停，不再生成或清理 Next 路由；历史来源与当前替代检查见[日月记录](../docs/project/home-mode-panels.md)。
 - `profile-preview.py`：#47 首页个人信息退场与联系操作测试，详见[个人区调整](../docs/project/profile-renewal.md)。
 - `home-music-preview.py`：#48 音乐控制与舞台歌词测试，详见[音乐](../docs/project/home-music-renewal.md)。
@@ -15,7 +15,7 @@
 
 - `friends-preview.py`：#57 的可选 Python Playwright 验收，`npm run test:friends` 检查原位覆盖、按需加载、全部友链与申请操作。默认只写忽略目录 `.sync/tmp-friends-evidence/`；显式加 `--capture-homepages` 才会访问公开友链并更新 `public/friends-previews/` 的首页快照及来源清单。[使用说明](../docs/project/friends-preview.md)。
 
-- `paper-monitor-preview.py`：可选 Python Playwright 验收周报封面、单列目录和双层阅读，`npm run test:papers` 执行交互检查；[使用说明](../docs/project/tda-paper-monitor.md)。原始截图和检查记录写入 Git 忽略的 `.sync/tmp-paper-monitor/`；`--compare` 会更新两张入库的压缩对照图，不修改业务数据或线上状态。
+- `paper-monitor-preview.py`：旧周报封面、目录和双层阅读的验收参考，仍依赖 `#tda-issue-dialog` 与 `#tda-paper-dialog`。`npm run test:papers` 仍指向该旧脚本，尚未适配现行 `/papers`，不能据此声称当前论文页通过。原始记录写入 `.sync/tmp-paper-monitor/`；`--compare` 会更新两张入库对照图，不修改业务数据或线上状态。本轮真实论文页与焦点检查见[治理记录](../docs/project/code-cleanup-2026-12-04.md)。
 
 - `navigation-preview.py`：使用可选的 Python Playwright 截取八个栏目，并检查桌面／手机导航；运行 `npm run test:navigation` 前先按[导航验收说明](../docs/project/navigation-renewal.md)安装浏览器依赖。仅在本地写入已被 Git 忽略的 `docs/images/navigation-renewal/` 截图，不改业务数据或线上环境。
 
@@ -67,7 +67,7 @@ npm run covers:check
 
 ## 首页动态回归
 
-生产预览运行后，用 `python scripts/home-scene-preview.py --mode coupled-window --url http://127.0.0.1:3196 --output .sync/tmp-coupled-window` 检查实际室内/湖水合成、零响应与前后帧、预览不遮入口、指针、论文阅读、唯一音乐和静态退化。默认模式为 `coupled-window`；旧静态/光雾模式仅为历史实验。依赖 Playwright、Pillow 和已安装 Chrome；输出目录会写截图、视频和 JSON，音乐/周报是本地夹具，不发布夹具，也不验证外部服务可用性。当前验证边界见 [首页说明](../docs/project/home-scene.md)。
+`home-scene-preview.py` 的默认模式仍为 `coupled-window`，但该模式及 `navigation`、`matrix` 的旧双层论文阅读断言已经与现行页面不符，不能直接用它们判定通过。场景连接和分阶段加载使用 `projects-preview.py --connection-only`、`--loading-only`，开场检查见下一节；本轮没有宣称这些完整矩阵、动态 GPU 或冷缓存预加载全部通过。历史模式依赖 Playwright、Pillow 和 Chrome，会向输出目录写入截图、视频和 JSON；其音乐/周报夹具不验证外部服务。当前实现背景见[首页说明](../docs/project/home-scene.md)，本轮实际验证见[治理记录](../docs/project/code-cleanup-2026-12-04.md)。
 
 ## 首页开场验收
 

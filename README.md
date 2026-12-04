@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://nothing-new.cn"><img alt="在线站点" src="https://img.shields.io/badge/在线访问-nothing--new.cn-6366f1?style=flat-square"></a>
-  <img alt="Next.js 16.2.1" src="https://img.shields.io/badge/Next.js-16.2.1-000000?style=flat-square&logo=next.js">
+  <img alt="Next.js 16.4.5" src="https://img.shields.io/badge/Next.js-16.4.5-000000?style=flat-square&logo=next.js">
   <img alt="React 19.2.4" src="https://img.shields.io/badge/React-19.2.4-61DAFB?style=flat-square&logo=react&logoColor=111827">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white">
   <a href="./LICENSE.txt"><img alt="GPL-3.0 License" src="https://img.shields.io/badge/License-GPL--3.0-2563eb?style=flat-square"></a>
@@ -64,7 +64,7 @@
 - **全站组件色卡**：内页采用青蓝为主的多色色雾、深青交互、中性白阅读面和深色正文，栏目与会话均保持一致；禁用米黄、奶油白、暖灰纸张与浅琥珀底色；首页保留场景色卡，素材保留原色，见[全站配色规范](docs/project/blue-theme.md)。
 - **桌面文字可读性**：清理重复标签、常驻操作教程和技术错误详情，逐组件改善字号与局部阅读面；文章、个人介绍、项目描述及素材保留原样。笔记目录的自动摘要复用构建后的公式渲染，显式作者摘要与旧产物保持兼容，见[文字与文案约定](docs/project/blue-theme.md#桌面文字与文案2026-11-16)。
 - **界面与场景**：不按时间、系统配色或历史缓存切换外观；首页默认用单一 WebGL2 合成器处理水面局部采样，减少动态或无 WebGL 时回退完整静态房间。当前约定见[全站配色规范](docs/project/blue-theme.md)，旧天体与显示开关仅保留[历史设计记录](docs/project/home-mode-panels.md)。
-- **导航与侧栏**：首页左右各四入口，六个页面入口支持点击文字或截图直接跳转，悬停展开当前页面预览；论文和联系保留点击固定，论文保留两层阅读。标签固定，预览向内展开；内页导航及手机圆盘见[导航视觉更新与验收](docs/project/navigation-renewal.md)。
+- **导航与侧栏**：首页左右各四入口，七个页面入口支持点击文字或截图直接跳转，悬停展开页面预览；论文封面直达 `/papers`，联系入口保留点击固定。标签固定，预览向内展开；内页导航及手机圆盘见[导航视觉更新与验收](docs/project/navigation-renewal.md)。
 - **论文库与 TDA 文献雷达**：`/papers` 默认展示周报，已读论文按 Zotero 文件夹关系图与目录浏览，并在详情中展示关联公开笔记，支持搜索与历期阅读。图谱来源及索引流程见[论文系统](docs/project/paper-library.md)。首页论文封面直达论文库，监控仓库继续动态推送，无需每周重新部署，配置见[周报上传说明](docs/project/tda-paper-monitor.md)。
 - **首页音乐控制**：播放、切歌和进度绘入木窗台材质，随场景透视与遮挡，歌词位于控件下方。[接口、隔离预览与验证边界](docs/project/home-music-renewal.md)。
 - **音乐播放**：桌面首页显示底部控件或首次打开项目页耳机面板时加载歌单，不自动播放；加载后由根 Provider/audio 保留跨页状态，首次加载、空歌单及失败均有反馈，支持重试。
