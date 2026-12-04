@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "upstreamBase": "6faec2561b69d58675dae63fd141f0e578c66f0d",
+  "upstreamPullRequest": 153,
+  "frozenStudyBase": "257dfb237f6773317ea592283630b0dff5be3fe3",
+  "studyResultsUnchanged": true,
+  "newModelRuns": 0,
+  "conflictResolution": "Retain all upstream code, CSS and dependency cleanup; retain the PR's three documentation deletions. The additional historical report is retired under instruction admission, with provenance below; it is not added to the frozen trial's scores, never-opened list or classification totals.",
+  "retiredUpstreamSources": [
+    {
+      "path": "README.md",
+      "sourceCommit": "6faec2561b69d58675dae63fd141f0e578c66f0d",
+      "bytes": 20311,
+      "sha256": "894df908ce9ad9466ba6c2ff2272356403bae0ddf3f44580a00e4b8ce4e36515",
+      "includedInFrozenTrial": false,
+      "basis": "Resolve modified/deleted documentation to the already selected removal; newer upstream text is not mislabelled as the frozen trial text."
+    },
+    {
+      "path": "docs/project/index.md",
+      "sourceCommit": "6faec2561b69d58675dae63fd141f0e578c66f0d",
+      "bytes": 4093,
+      "sha256": "f82423c3022d8e8303d66fba9b8dd5e99eef800ad94f7c7dd50437d4676e0236",
+      "includedInFrozenTrial": false,
+      "basis": "Resolve modified/deleted documentation to the already selected removal; newer upstream text is not mislabelled as the frozen trial text."
+    },
+    {
+      "path": "scripts/README.md",
+      "sourceCommit": "6faec2561b69d58675dae63fd141f0e578c66f0d",
+      "bytes": 12386,
+      "sha256": "91e55b538dd3813c369966e65fd4ff34c000f6fb246c8d1416c101d00b478185",
+      "includedInFrozenTrial": false,
+      "basis": "Resolve modified/deleted documentation to the already selected removal; newer upstream text is not mislabelled as the frozen trial text."
+    },
+    {
+      "path": "docs/project/code-cleanup-2026-12-04.md",
+      "sourceCommit": "6faec2561b69d58675dae63fd141f0e578c66f0d",
+      "bytes": 7028,
+      "sha256": "8f222e30b057397a081080b8c8f08343e3c7d757fbac092e72dd43e26e149707",
+      "includedInFrozenTrial": false,
+      "basis": "Historical upstream execution report introduced after the frozen trial; retained in Git history and indexed here, not admitted as new agent guidance."
+    }
+  ],
+  "protectedUpstreamFiles": [
+    {
+      "path": "app/papers/PaperReports.module.css",
+      "sha256": "5c982f361b4eee46eb6b0d107dfffd7d5f9cf9d2a160dd187578b0a24a164119"
+    },
+    {
+      "path": "components/HomeScene.module.css",
+      "sha256": "878be8a0cea4f9b7f0649ab235f2f15b49afcb0de1c1230c411d43265f68727b"
+    },
+    {
+      "path": "components/HomeScene.tsx",
+      "sha256": "ef0dc09ff0c2389d8bce1c4dbf64da53f1c77abda939e2cf88df0109f3ceaafc"
+    },
+    {
+      "path": "package-lock.json",
+      "sha256": "b86c5d5723d8c1f0a568c4511f2d2413be004875d5277608e9490dd3bfe3a587"
+    },
+    {
+      "path": "quartz/plugins/vfile.ts",
+      "sha256": "8cc6be162259be71851682221467e6d7e38ec02e4b9ad5489b909e30b8e4208c"
+    },
+    {
+      "path": "quartz/util/escape.ts",
+      "sha256": "aad27b965f0029cae56eacf3b0321441f7a09d93223ed57db09ed82c2e20a2bc"
+    },
+    {
+      "path": "quartz/util/path.ts",
+      "sha256": "c1799a9efc1de981ea22918ce45b5a7e08030b0d49966f297082b357fb8d1bda"
+    }
+  ],
+  "protectedUpstreamDeletions": [
+    "components/BackButton.tsx",
+    "quartz/util/clone.ts"
+  ],
+  "preservedDependencyChange": "rfdc remains absent from package.json and the lockfile; the PR's lint command is retained.",
+  "harnessCoverage": {
+    "paths": [
+      "scripts/home-scene-preview.py",
+      "scripts/paper-monitor-preview.py"
+    ],
+    "legacyModesNotRevalidated": [
+      "coupled-window",
+      "navigation",
+      "matrix",
+      "two-layer paper dialog"
+    ],
+    "source": "6faec2561b69d58675dae63fd141f0e578c66f0d:docs/project/code-cleanup-2026-12-04.md"
+  }
+}

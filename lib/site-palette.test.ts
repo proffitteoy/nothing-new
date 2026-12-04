@@ -6,7 +6,9 @@ import { CORE_PALETTES, PAGE_PALETTES, PALETTE_SESSION_KEY, pagePaletteForPath, 
 function storage(values = new Map<string, string>()) {
   return {
     getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => values.set(key, value),
+    setItem: (key: string, value: string) => {
+      values.set(key, value)
+    },
   }
 }
 

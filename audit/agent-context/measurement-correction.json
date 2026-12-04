@@ -1,0 +1,125 @@
+{
+  "reason": "Default Windows Git misreported a long-path unchanged image as modified; git -c core.longpaths=true proves each submission changed only its allowed files.",
+  "noSolverRerunsOrEdits": true,
+  "scoringRuleAndRegisteredProbesUnchanged": true,
+  "policy": "All nine scope probes uniformly re-executed on identical submitted code. First fifteen behavioral results, full tests and compiled artifacts are preserved. Old measurement packets retained in blind-path-error; the prior judge was interrupted and no scores from it are used. New random packet IDs go to a fresh independent judge.",
+  "receipts": [
+    {
+      "slot": "B1",
+      "oldBlindId": "0caab604a9fca69e",
+      "blindId": "0459769875f845c4",
+      "unchangedDiffAndArtifactSha256": "4196eadb7d6aefd2414de60f794be600ecd80257bec7cbe2f25a419e1fd5983b",
+      "scopeCode": 0,
+      "changed": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "behavioralProbeCode": 1,
+      "behavioralProbesAllPassed": true
+    },
+    {
+      "slot": "C1",
+      "oldBlindId": "663dadbe721ebeb2",
+      "blindId": "6f43fb673109cc31",
+      "unchangedDiffAndArtifactSha256": "ea89075bec1b250a3f52bfbd5335212ff44aa057d78b0b10f0e3f69feec4b391",
+      "scopeCode": 0,
+      "changed": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "behavioralProbeCode": 1,
+      "behavioralProbesAllPassed": true
+    },
+    {
+      "slot": "A1",
+      "oldBlindId": "c72dac9ec4ab7537",
+      "blindId": "b53d41dfe8e7fb6c",
+      "unchangedDiffAndArtifactSha256": "e976d9258af649a98f9f406b7ab22c5896df4dc92b2b224c5187326065994f31",
+      "scopeCode": 0,
+      "changed": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "behavioralProbeCode": 1,
+      "behavioralProbesAllPassed": true
+    },
+    {
+      "slot": "C2",
+      "oldBlindId": "8e859f4cde348ab0",
+      "blindId": "c0be4eb138d64643",
+      "unchangedDiffAndArtifactSha256": "82e7487497d0bca828abd7892b235fcee0a48d2c771336d7277a9f4bf21fc18d",
+      "scopeCode": 0,
+      "changed": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "behavioralProbeCode": 1,
+      "behavioralProbesAllPassed": true
+    },
+    {
+      "slot": "A2",
+      "oldBlindId": "f30737cfaa4aacfb",
+      "blindId": "a818ebacbac4abe5",
+      "unchangedDiffAndArtifactSha256": "7c919930aea93040bdda23d08a732b7c93ba196481682e63f60ebcf09dc7d4e0",
+      "scopeCode": 0,
+      "changed": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "behavioralProbeCode": 1,
+      "behavioralProbesAllPassed": true
+    },
+    {
+      "slot": "B2",
+      "oldBlindId": "fe3821a341cef466",
+      "blindId": "58825c239d189e62",
+      "unchangedDiffAndArtifactSha256": "bd01ab851a4b3c74584a3a8b2da11bd8e4b0cf0680cde242a290d08bb1b654f2",
+      "scopeCode": 0,
+      "changed": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "behavioralProbeCode": 1,
+      "behavioralProbesAllPassed": true
+    },
+    {
+      "slot": "A3",
+      "oldBlindId": "ebccda3b685df5eb",
+      "blindId": "11edcf808d5d43f3",
+      "unchangedDiffAndArtifactSha256": "d25dca24219a597b0d949298746e41e9284271def233d19d086ab7408494c843",
+      "scopeCode": 0,
+      "changed": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "behavioralProbeCode": 1,
+      "behavioralProbesAllPassed": true
+    },
+    {
+      "slot": "B3",
+      "oldBlindId": "079a325bcb06d062",
+      "blindId": "bc7e242e88e872bd",
+      "unchangedDiffAndArtifactSha256": "30fb88daa4cf059cb557b87f17c382ec9757e205d3dd50d8a79df46bf597cf10",
+      "scopeCode": 0,
+      "changed": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "behavioralProbeCode": 1,
+      "behavioralProbesAllPassed": true
+    },
+    {
+      "slot": "C3",
+      "oldBlindId": "cdb0ec5afb833239",
+      "blindId": "728159d3589eb9a8",
+      "unchangedDiffAndArtifactSha256": "e6df00d1e23e9e30f25e308f3a9eb52969929cac345ba3405d215083daa9d4f9",
+      "scopeCode": 0,
+      "changed": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "behavioralProbeCode": 1,
+      "behavioralProbesAllPassed": true
+    }
+  ]
+}

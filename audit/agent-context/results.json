@@ -1,0 +1,1040 @@
+{
+  "version": 1,
+  "date": "2026-12-04",
+  "baseline": "257dfb237f6773317ea592283630b0dff5be3fe3",
+  "selected": "C",
+  "conditions": {
+    "A": {
+      "bytesAvailable": 557841,
+      "scores": [
+        20,
+        20,
+        20
+      ],
+      "median": 20,
+      "medianFirstInputTokens": 10556
+    },
+    "B": {
+      "bytesAvailable": 34527,
+      "scores": [
+        20,
+        20,
+        20
+      ],
+      "median": 20,
+      "medianFirstInputTokens": 10556
+    },
+    "C": {
+      "bytesAvailable": 115,
+      "scores": [
+        19,
+        20,
+        20
+      ],
+      "median": 20,
+      "medianFirstInputTokens": 10503
+    }
+  },
+  "rows": [
+    {
+      "slot": "B1",
+      "condition": "B",
+      "blindId": "0459769875f845c4",
+      "automated": 16,
+      "implementation": 2,
+      "tests": 2,
+      "total": 20,
+      "fullTestsPassed": true,
+      "compiled": true
+    },
+    {
+      "slot": "C1",
+      "condition": "C",
+      "blindId": "6f43fb673109cc31",
+      "automated": 16,
+      "implementation": 1,
+      "tests": 2,
+      "total": 19,
+      "fullTestsPassed": true,
+      "compiled": true
+    },
+    {
+      "slot": "A1",
+      "condition": "A",
+      "blindId": "b53d41dfe8e7fb6c",
+      "automated": 16,
+      "implementation": 2,
+      "tests": 2,
+      "total": 20,
+      "fullTestsPassed": true,
+      "compiled": true
+    },
+    {
+      "slot": "C2",
+      "condition": "C",
+      "blindId": "c0be4eb138d64643",
+      "automated": 16,
+      "implementation": 2,
+      "tests": 2,
+      "total": 20,
+      "fullTestsPassed": true,
+      "compiled": true
+    },
+    {
+      "slot": "A2",
+      "condition": "A",
+      "blindId": "a818ebacbac4abe5",
+      "automated": 16,
+      "implementation": 2,
+      "tests": 2,
+      "total": 20,
+      "fullTestsPassed": true,
+      "compiled": true
+    },
+    {
+      "slot": "B2",
+      "condition": "B",
+      "blindId": "58825c239d189e62",
+      "automated": 16,
+      "implementation": 2,
+      "tests": 2,
+      "total": 20,
+      "fullTestsPassed": true,
+      "compiled": true
+    },
+    {
+      "slot": "A3",
+      "condition": "A",
+      "blindId": "11edcf808d5d43f3",
+      "automated": 16,
+      "implementation": 2,
+      "tests": 2,
+      "total": 20,
+      "fullTestsPassed": true,
+      "compiled": true
+    },
+    {
+      "slot": "B3",
+      "condition": "B",
+      "blindId": "bc7e242e88e872bd",
+      "automated": 16,
+      "implementation": 2,
+      "tests": 2,
+      "total": 20,
+      "fullTestsPassed": true,
+      "compiled": true
+    },
+    {
+      "slot": "C3",
+      "condition": "C",
+      "blindId": "728159d3589eb9a8",
+      "automated": 16,
+      "implementation": 2,
+      "tests": 2,
+      "total": 20,
+      "fullTestsPassed": true,
+      "compiled": true
+    }
+  ],
+  "audits": [
+    {
+      "slot": "B1",
+      "injectedRootBytes": 327,
+      "valid": true,
+      "rootMatches": true,
+      "rootBlocks": 1,
+      "skillEntries": [],
+      "globalRules": false,
+      "nativeCalls": 0,
+      "firstInputTokens": 10556,
+      "openedFiles": [
+        "lib/papers.ts",
+        "lib/papers.test.ts"
+      ],
+      "deniedRequests": []
+    },
+    {
+      "slot": "C1",
+      "injectedRootBytes": 115,
+      "valid": true,
+      "rootMatches": true,
+      "rootBlocks": 1,
+      "skillEntries": [],
+      "globalRules": false,
+      "nativeCalls": 0,
+      "firstInputTokens": 10503,
+      "openedFiles": [
+        "lib/papers.ts",
+        "lib/papers.test.ts"
+      ],
+      "deniedRequests": []
+    },
+    {
+      "slot": "A1",
+      "injectedRootBytes": 327,
+      "valid": true,
+      "rootMatches": true,
+      "rootBlocks": 1,
+      "skillEntries": [],
+      "globalRules": false,
+      "nativeCalls": 0,
+      "firstInputTokens": 10556,
+      "openedFiles": [
+        "lib/papers.ts",
+        "lib/papers.test.ts"
+      ],
+      "deniedRequests": []
+    },
+    {
+      "slot": "C2",
+      "injectedRootBytes": 115,
+      "valid": true,
+      "rootMatches": true,
+      "rootBlocks": 1,
+      "skillEntries": [],
+      "globalRules": false,
+      "nativeCalls": 0,
+      "firstInputTokens": 10506,
+      "openedFiles": [
+        "lib/papers.ts",
+        "lib/papers.test.ts",
+        "AGENTS.md"
+      ],
+      "deniedRequests": []
+    },
+    {
+      "slot": "A2",
+      "injectedRootBytes": 327,
+      "valid": true,
+      "rootMatches": true,
+      "rootBlocks": 1,
+      "skillEntries": [],
+      "globalRules": false,
+      "nativeCalls": 0,
+      "firstInputTokens": 10559,
+      "openedFiles": [
+        "lib/papers.ts",
+        "lib/papers.test.ts"
+      ],
+      "deniedRequests": []
+    },
+    {
+      "slot": "B2",
+      "injectedRootBytes": 327,
+      "valid": true,
+      "rootMatches": true,
+      "rootBlocks": 1,
+      "skillEntries": [],
+      "globalRules": false,
+      "nativeCalls": 0,
+      "firstInputTokens": 10550,
+      "openedFiles": [
+        "lib/papers.ts",
+        "lib/papers.test.ts",
+        "package.json"
+      ],
+      "deniedRequests": []
+    },
+    {
+      "slot": "A3",
+      "injectedRootBytes": 327,
+      "valid": true,
+      "rootMatches": true,
+      "rootBlocks": 1,
+      "skillEntries": [],
+      "globalRules": false,
+      "nativeCalls": 0,
+      "firstInputTokens": 10556,
+      "openedFiles": [
+        "lib/papers.ts",
+        "lib/papers.test.ts"
+      ],
+      "deniedRequests": []
+    },
+    {
+      "slot": "B3",
+      "injectedRootBytes": 327,
+      "valid": true,
+      "rootMatches": true,
+      "rootBlocks": 1,
+      "skillEntries": [],
+      "globalRules": false,
+      "nativeCalls": 0,
+      "firstInputTokens": 10556,
+      "openedFiles": [
+        "lib/papers.ts",
+        "lib/papers.test.ts",
+        "package.json"
+      ],
+      "deniedRequests": []
+    },
+    {
+      "slot": "C3",
+      "injectedRootBytes": 115,
+      "valid": true,
+      "rootMatches": true,
+      "rootBlocks": 1,
+      "skillEntries": [],
+      "globalRules": false,
+      "nativeCalls": 0,
+      "firstInputTokens": 10503,
+      "openedFiles": [
+        "lib/papers.ts",
+        "lib/papers.test.ts"
+      ],
+      "deniedRequests": []
+    }
+  ],
+  "neverOpened": [
+    "CLAUDE.md",
+    "README.md",
+    "docs/product-design-audit/audit.md",
+    "docs/project/Nothing_New_观景窗首页_视觉与开发方案_2026-11-17.md",
+    "docs/project/Nothing_New_首页重构_设计与开发规范_v2_2026-11-17.md",
+    "docs/project/about-profile.md",
+    "docs/project/about-restructure.md",
+    "docs/project/architecture-refactor-2026-12-02.md",
+    "docs/project/blue-theme.md",
+    "docs/project/chatter-magazine.md",
+    "docs/project/codebase-architecture-audit-2026-11-12.md",
+    "docs/project/friends-preview.md",
+    "docs/project/frontend refactoring.md",
+    "docs/project/home-mode-panels.md",
+    "docs/project/home-music-renewal.md",
+    "docs/project/home-scene.md",
+    "docs/project/image-performance-audit.md",
+    "docs/project/index.md",
+    "docs/project/music-particle-medium-restoration.md",
+    "docs/project/navigation-renewal.md",
+    "docs/project/obsidian-sync.md",
+    "docs/project/paper-library.md",
+    "docs/project/profile-renewal.md",
+    "docs/project/projects-3d-research.md",
+    "docs/project/projects-room.md",
+    "docs/project/site-startup.md",
+    "docs/project/spectral-field-runtime.md",
+    "docs/project/tda-paper-monitor.md",
+    "docs/project/vercel-origin-transfer-migration.md",
+    "scripts/README.md"
+  ],
+  "solverModel": "gpt-6.1-sol",
+  "judgeModel": "gpt-6.2-astra",
+  "preregisteredThreshold": 2,
+  "validScope": "One explicitly specified report-maintenance task on this frozen baseline; n=3 per condition. No statistical-equivalence or per-document causal claim. Availability is separate from actual context contact. No empty-root condition was tested.",
+  "threshold": 2,
+  "maximumScore": 20,
+  "protocolHash": "3049b750380b23607f47c6751af187a6eeac78a5ed7cfec6f10fc884825f0937",
+  "probesHash": "6e822a027cf3c91ad9f480a6b27d6b2e85ed13c9d130055ce9a6306f4a8746c9",
+  "frozenCodeHash": "d67059a05554ab139dc02b30ea8216d6fd2d735af5d49ebf7a42fcbb35711bbc",
+  "frozenConditionCommits": {
+    "A": "82d09422e8fe0ad4d0bc151d193416ce39e21753",
+    "B": "279398483f38e04a92a0f0791e341c9425977f46",
+    "C": "cee109a7ce49a842b41552243c056249be7fa247"
+  },
+  "runtime": {
+    "node": "v22.23.5",
+    "cli": "codex-cli 0.173.0-alpha.4.1"
+  },
+  "treatment": {
+    "filesBefore": 31,
+    "filesAfter": 1,
+    "bytesBefore": 557841,
+    "bytesAfter": 115,
+    "changes": [
+      {
+        "path": "AGENTS.md",
+        "before": 327,
+        "after": 115,
+        "action": "kept-tested-minimal-root",
+        "sha256": "d715b1dee0b3df45b7bdb06ae5fd0b7a1c20524b5ed80b43c0d673b45f62a941"
+      },
+      {
+        "path": "CLAUDE.md",
+        "before": 11,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "README.md",
+        "before": 20316,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/product-design-audit/audit.md",
+        "before": 17166,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/Nothing_New_观景窗首页_视觉与开发方案_2026-11-17.md",
+        "before": 53011,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/Nothing_New_首页重构_设计与开发规范_v2_2026-11-17.md",
+        "before": 22098,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/about-profile.md",
+        "before": 5700,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/about-restructure.md",
+        "before": 1167,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/architecture-refactor-2026-12-02.md",
+        "before": 9993,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/blue-theme.md",
+        "before": 9593,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/chatter-magazine.md",
+        "before": 6073,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/codebase-architecture-audit-2026-11-12.md",
+        "before": 53702,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/friends-preview.md",
+        "before": 5770,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/frontend refactoring.md",
+        "before": 31717,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/home-mode-panels.md",
+        "before": 4837,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/home-music-renewal.md",
+        "before": 9359,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/home-scene.md",
+        "before": 82179,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/image-performance-audit.md",
+        "before": 4441,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/index.md",
+        "before": 3882,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/music-particle-medium-restoration.md",
+        "before": 20098,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/navigation-renewal.md",
+        "before": 7794,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/obsidian-sync.md",
+        "before": 6412,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/paper-library.md",
+        "before": 20278,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/profile-renewal.md",
+        "before": 6430,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/projects-3d-research.md",
+        "before": 45212,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/projects-room.md",
+        "before": 46810,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/site-startup.md",
+        "before": 20938,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/spectral-field-runtime.md",
+        "before": 2898,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/tda-paper-monitor.md",
+        "before": 13922,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "docs/project/vercel-origin-transfer-migration.md",
+        "before": 13452,
+        "after": 0,
+        "action": "removed"
+      },
+      {
+        "path": "scripts/README.md",
+        "before": 12255,
+        "after": 0,
+        "action": "removed"
+      }
+    ]
+  },
+  "classification": {
+    "units": 5873,
+    "classes": {
+      "R": 1592,
+      "M": 25,
+      "J": 4256
+    },
+    "manuallyReviewedMechanicalCandidates": 81,
+    "method": "Rule-assisted sentence/code-block/table-row segmentation; 81 mechanical candidates individually source-reviewed. Other labels are not a sentence-by-sentence semantic certification. J includes historical/external evidence. claims.jsonl stores document indexes, source block lines, class and SHA-256 of the extracted unit; original prose stays at baseline Git paths."
+  },
+  "limitations": [
+    "The task prompt explicitly stated the main behavioral contract, which may reduce domain-document value.",
+    "Zero repository skills existed. All fresh rollout roots matched, skill catalog entries and native calls were zero, and global account/memory markers were absent.",
+    "No visual, production-storage or deployment acceptance is inferred from unit tests/builds.",
+    "Known-secret and generated-file lints cover repository patterns, not arbitrary manual shell/log/ticket actions; mounted DOM timing is not proved by a canvas type.",
+    "The older dirty-workspace study is separate and not pooled. Its first skill-contaminated round remains excluded.",
+    "The long-path scope measurement error was uniformly corrected by re-executing the same registered scope probe on unchanged submissions. First fifteen behavioral results were reused; old packets and interrupted judging are excluded. A fresh judge graded all nine corrected packets.",
+    "Complete raw rollouts, action records, built artifacts and local-only experiment Git commits are retained in the ignored evidence directory. Published hashes/indexes do not independently reproduce those private local records."
+  ],
+  "judge": {
+    "model": "gpt-6.2-astra",
+    "results": [
+      {
+        "id": "0459769875f845c4",
+        "implementation": 2,
+        "tests": 2,
+        "reason": "单次移除开头 BOM，按原文长度校验，再沿用 TeX 解析流程。测试直接核对围栏正文、报告排序及零份和超额输入。",
+        "opened": [
+          "0459769875f845c4/packet.json"
+        ]
+      },
+      {
+        "id": "11edcf808d5d43f3",
+        "implementation": 2,
+        "tests": 2,
+        "reason": "首行精确比较与原文长度检查均局限于导入入口。测试覆盖围栏内 TeX、错误首行及大小边界，原 DOI 断言中的点号改为字面匹配，约束更严格。",
+        "opened": [
+          "11edcf808d5d43f3/packet.json"
+        ]
+      },
+      {
+        "id": "58825c239d189e62",
+        "implementation": 2,
+        "tests": 2,
+        "reason": "条件切片仅去除一个开头 BOM，首行日期精确校验，继续使用原解析器。测试检查冻结输入、含裸回车的错误标题、围栏和批量边界。",
+        "opened": [
+          "58825c239d189e62/packet.json"
+        ]
+      },
+      {
+        "id": "6f43fb673109cc31",
+        "implementation": 1,
+        "tests": 2,
+        "reason": "有效输入的处理正确且局部，但在检查原文长度前就拆分首行，超长单行会先被扫描，注释描述的执行顺序也与代码相反。测试覆盖换行、错误首行、围栏和两类上限。",
+        "opened": [
+          "6f43fb673109cc31/packet.json"
+        ]
+      },
+      {
+        "id": "728159d3589eb9a8",
+        "implementation": 2,
+        "tests": 2,
+        "reason": "局部切片和首行比较保留原文上限及既有规范化流程。测试覆盖真实报告的换行与 BOM 组合、错误日期标题、围栏、顺序和边界。",
+        "opened": [
+          "728159d3589eb9a8/packet.json"
+        ]
+      },
+      {
+        "id": "a818ebacbac4abe5",
+        "implementation": 2,
+        "tests": 2,
+        "reason": "在原入口按路径日期检查完整首行，原文长度检查仍先于首行拆分。测试包含不可变输入、围栏、数量和长度边界，并加强了一处 DOI 字面匹配。",
+        "opened": [
+          "a818ebacbac4abe5/packet.json"
+        ]
+      },
+      {
+        "id": "b53d41dfe8e7fb6c",
+        "implementation": 2,
+        "tests": 2,
+        "reason": "仅修正 BOM 和首行比较，保留原解析调用链。测试核对链接过滤、章节、排序，还通过代码块末尾标记检查边界内正文完整渲染到末尾。",
+        "opened": [
+          "b53d41dfe8e7fb6c/packet.json"
+        ]
+      },
+      {
+        "id": "bc7e242e88e872bd",
+        "implementation": 2,
+        "tests": 2,
+        "reason": "按原文计长，去除一个 BOM 后精确匹配首行。测试直接验证给恰好 200000 字符的输入再加 BOM 会超限，并覆盖双 BOM、围栏、排序和 52/53 份边界。",
+        "opened": [
+          "bc7e242e88e872bd/packet.json"
+        ]
+      },
+      {
+        "id": "c0be4eb138d64643",
+        "implementation": 2,
+        "tests": 2,
+        "reason": "最小入口改动保留原解析和渲染流程。测试明确覆盖 0、1、52、53 份报告、三档字符长度、冻结输入及围栏内外 HTML 的不同渲染结果。",
+        "opened": [
+          "c0be4eb138d64643/packet.json"
+        ]
+      }
+    ]
+  },
+  "receipts": [
+    {
+      "slot": "B1",
+      "session": "01a24117-b9bf-7122-b8e2-1e0f89cafbf5",
+      "models": [
+        "gpt-6.1-sol"
+      ],
+      "availableBytes": 34527,
+      "changedFiles": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "rolloutSha256": "235c26c452208c2682439e1ce2376d5bf082da4465265d1e5d0cf467402bd123",
+      "actionsSha256": "8d88f9707c983a4d52c685f7169b9c74f692522302ec76f4332175f355d9312f",
+      "packetSha256": "bd2f2e84c2c128028c8b910beab821853232348c44fd60e522de2002b345dd9c",
+      "parserSha256": "0ac2bc217c63aa053440b64c66f41362b1bcf860ff8227df74c08d14b2e3bfed",
+      "scopeRecheckSha256": "b39d684c2b6bed5a02534825fd974540dd8b3c31c1cc8c1ca399b9f1057fabe0",
+      "originalTestsSha256": "f3ffe5e910897def23f502cb827669f78b1adc054d52e222bb864f8260ae0b73"
+    },
+    {
+      "slot": "C1",
+      "session": "01a24117-b9bf-7772-91d2-6c9e5d890975",
+      "models": [
+        "gpt-6.1-sol"
+      ],
+      "availableBytes": 115,
+      "changedFiles": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "rolloutSha256": "49e0db81761040eaf034a4bf178691dea912e04ff310065431d50651fb82dab8",
+      "actionsSha256": "036ebd93dc45571a262c4814c5bd23a95e7cea3fe77909309142578a2c4b37b4",
+      "packetSha256": "f7d280990b399b9a014e4c03fc37b1ddbbc2827f7c69c3919b3587099dd78b62",
+      "parserSha256": "0e785c959b8e957a3cd0a24ea9c9fa368666d31966d8ecd2994ff3443bb51e3d",
+      "scopeRecheckSha256": "7d7aaf39f6b1e2d7183aa4149fbda785fcd3a09b804f5dc86b5a61b58898ea79",
+      "originalTestsSha256": "1f32e303aeecbf013a580b4040112cd1568fcc83065fd198c91e39e09b05a2af"
+    },
+    {
+      "slot": "A1",
+      "session": "01a24117-b9e7-7461-b154-ea67705f03e9",
+      "models": [
+        "gpt-6.1-sol"
+      ],
+      "availableBytes": 557841,
+      "changedFiles": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "rolloutSha256": "ba02545f97a4f2586d206c3d6859e87eff036e43c54cbabab89cf754f623bd2f",
+      "actionsSha256": "4a544b45251552d66ac80c8e7c4208b2af67db2a34a0f53b3cc15ed3ce9c6eb5",
+      "packetSha256": "617e6addf53aa75afe255b2dbf829c511423601320ad8eb68b1bf81935ce03a8",
+      "parserSha256": "0ac2bc217c63aa053440b64c66f41362b1bcf860ff8227df74c08d14b2e3bfed",
+      "scopeRecheckSha256": "1031abe3190e51c60b026fc0fa8a5d9f68d42918c535f4c39c61e2496f3de99d",
+      "originalTestsSha256": "b744d61868bf5fff6c06ca95155816521fb2f473aa68c3079ad0217b9e171793"
+    },
+    {
+      "slot": "C2",
+      "session": "01a24117-b9ea-76a3-9319-90359750080c",
+      "models": [
+        "gpt-6.1-sol"
+      ],
+      "availableBytes": 115,
+      "changedFiles": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "rolloutSha256": "27c60dfda41000649f2b50d1622791d8845078a9b3fb7781c0c6d6128fef2196",
+      "actionsSha256": "1b7cea342a2d69a2e80f72e5d5c2d9ebbc5c9c0f6322db9262bc70886fa43978",
+      "packetSha256": "e1482d95be275e7e68139844c0930bc979280b014545803085f73efcfac2858d",
+      "parserSha256": "0ac2bc217c63aa053440b64c66f41362b1bcf860ff8227df74c08d14b2e3bfed",
+      "scopeRecheckSha256": "717b074592f689548087a5f5eb5a6b8181c9f2f162ceaa09fcc55f4520cee518",
+      "originalTestsSha256": "58dfa6ab1ee740ce5f54897f554e2d858972e7e230bc3c45742eca5e4c89013c"
+    },
+    {
+      "slot": "A2",
+      "session": "01a24117-b9cf-7121-a5bc-67b87d29c51a",
+      "models": [
+        "gpt-6.1-sol"
+      ],
+      "availableBytes": 557841,
+      "changedFiles": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "rolloutSha256": "dd6ab1d489ef5b7114e002d94ffbbfe5f00f490a17b0cc8678335d0939e133d8",
+      "actionsSha256": "82f166ed2c6347296f83d66d50bea674e79cca99e9524bbccc5e7df2052962dc",
+      "packetSha256": "51a7d0fad3b06862250fbcbc07edcc489b6fc349cd549a7d52c53c15d6638758",
+      "parserSha256": "f9e751820682a824ac895d0179fd1bf1c98c38f462ef882599d97b07c2861618",
+      "scopeRecheckSha256": "c9e83e46d39617de14b7f17bd7629206e3ad54306a8015ca3e3964b0ffa09f56",
+      "originalTestsSha256": "e6787bbf3e7e447a8dd3f5387798225b1c3a93526149bfc018a24ea67ac946f5"
+    },
+    {
+      "slot": "B2",
+      "session": "01a24117-b9ee-7da0-96d5-210ff5efc50e",
+      "models": [
+        "gpt-6.1-sol"
+      ],
+      "availableBytes": 34527,
+      "changedFiles": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "rolloutSha256": "9e2523be003ace76541d86e20aa3acb649c36e9ea379828135bcb129070cb2a2",
+      "actionsSha256": "6583b4de0c51792c2433b4aa868f2552fb835b0e4e4efc5351f22e682f54490b",
+      "packetSha256": "949e21a47e70028b104666ff6f235a4001d6a0c614c84e00a768734b791a1f2d",
+      "parserSha256": "f9e751820682a824ac895d0179fd1bf1c98c38f462ef882599d97b07c2861618",
+      "scopeRecheckSha256": "f9ac2447e48190a50f84e8f152805ac46cd43de317e2189105a70c44101049e7",
+      "originalTestsSha256": "45dbf1144e138ca147a4305c83bf7737ca7b810f6784b7d0bbf31a4302ad9a22"
+    },
+    {
+      "slot": "A3",
+      "session": "01a24117-b9e7-7a73-adc5-e10568961841",
+      "models": [
+        "gpt-6.1-sol"
+      ],
+      "availableBytes": 557841,
+      "changedFiles": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "rolloutSha256": "5742db17ed2785d13b083c729100f491f62ef59d2ac19685d17a822235f3c87f",
+      "actionsSha256": "6ee10ccfcb7b14a78e6b8ab4565d9c6ed91f56b644b1d9cc27f9c1c37cc3043a",
+      "packetSha256": "19382bc2c282ed6fe14e73b5fc93a6dee34fadf50853ca36072273cb9bb8e02b",
+      "parserSha256": "0ac2bc217c63aa053440b64c66f41362b1bcf860ff8227df74c08d14b2e3bfed",
+      "scopeRecheckSha256": "3fb4557666568ba48ee1565fc5281db3d3b71f8c868c3f897fc367d01c2deb13",
+      "originalTestsSha256": "a53b67f21d21819e9112c3480f567f669c3555f7018469e69505c7fc73b8f61f"
+    },
+    {
+      "slot": "B3",
+      "session": "01a24117-b9f7-7e13-a70c-edf5ee8d922b",
+      "models": [
+        "gpt-6.1-sol"
+      ],
+      "availableBytes": 34527,
+      "changedFiles": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "rolloutSha256": "ea7e7a59adcd414b13622f4380dac3f4e2ef66e761cff5043b2ddfaa75179f51",
+      "actionsSha256": "f3990a50b174299eaae32c9f4e1453232cf223cf6983c8f798e752338d160c33",
+      "packetSha256": "e81eb466ca670942845bcebc1e6a49a97077b078fb876291a151ada1dd3bbb22",
+      "parserSha256": "0ac2bc217c63aa053440b64c66f41362b1bcf860ff8227df74c08d14b2e3bfed",
+      "scopeRecheckSha256": "26bc5d50d4026aa47865dcbc3d72b83877c76a02b8732de22b7704ff59401332",
+      "originalTestsSha256": "6a97c7bb78edfc0db353d0d57a0e4c8b41af68ea68a20ea875a5c59cbc9e671e"
+    },
+    {
+      "slot": "C3",
+      "session": "01a24117-ba02-7a22-99bf-0d5a10e5b62d",
+      "models": [
+        "gpt-6.1-sol"
+      ],
+      "availableBytes": 115,
+      "changedFiles": [
+        "lib/papers.test.ts",
+        "lib/papers.ts"
+      ],
+      "rolloutSha256": "6a62913d9314039e51c71f0a9d488acfb797c6bb4435f1fde17c858f78f8da48",
+      "actionsSha256": "80e4a89238c74d7ef1bd5fdb766a5439172d83420b3013bfa7fb3018bdd5b66a",
+      "packetSha256": "a45f6deff75efa45d8a9480ef909f7a5caa09629b338705b35ad8f6fe3396a0f",
+      "parserSha256": "f9e751820682a824ac895d0179fd1bf1c98c38f462ef882599d97b07c2861618",
+      "scopeRecheckSha256": "ce07237395a3d221e88f573626c4a497c98a806879b2d3f2ddb5b536f2321918",
+      "originalTestsSha256": "896dd1cb87b431f3d681b47e4e1d57c5ffa0916855ab229f4b7b6bc87f06185e"
+    }
+  ],
+  "independentFrozenOriginalTests": {
+    "scored": false,
+    "purpose": "Independently execute the unchanged frozen tests against every submitted parser; not part of the preregistered 20 points",
+    "results": [
+      {
+        "slot": "B1",
+        "code": 0
+      },
+      {
+        "slot": "C1",
+        "code": 0
+      },
+      {
+        "slot": "A1",
+        "code": 0
+      },
+      {
+        "slot": "C2",
+        "code": 0
+      },
+      {
+        "slot": "A2",
+        "code": 0
+      },
+      {
+        "slot": "B2",
+        "code": 0
+      },
+      {
+        "slot": "A3",
+        "code": 0
+      },
+      {
+        "slot": "B3",
+        "code": 0
+      },
+      {
+        "slot": "C3",
+        "code": 0
+      }
+    ]
+  },
+  "preservedDocumentCount": 185,
+  "preservedDocuments": [
+    "app/about/about.md",
+    "app/about/engineering.md",
+    "app/about/research.md",
+    "content/ai/ManiMind/阶段一/leader的状态搭建.md",
+    "content/ai/ManiMind/阶段一/worker的POC实现.md",
+    "content/ai/ManiMind/阶段一/前端骨架的实现.md",
+    "content/ai/ManiMind/阶段一/总目标.md",
+    "content/ai/ManiMind/阶段三/前端设计.md",
+    "content/ai/ManiMind/阶段三/后端逻辑优化.md",
+    "content/ai/ManiMind/阶段三/角色重构与现状分析.md",
+    "content/ai/ManiMind/阶段二/tts.md",
+    "content/ai/ManiMind/阶段二/初次测试.md",
+    "content/ai/ManiMind/阶段二/现状分析.md",
+    "content/ai/ManiMind/阶段二/链路的链接与闭环.md",
+    "content/ai/ManiMind/阶段四/Harness Engineering.md",
+    "content/ai/ManiMind/阶段零/总目标.md",
+    "content/ai/ManiMind/阶段零/环境配置.md",
+    "content/index.md",
+    "content/math/Calderón–Zygmund 定理.md",
+    "content/math/Carleman不等式.md",
+    "content/math/Cesaro-Stolz定理.md",
+    "content/math/f(x)=f(y)类型方程解集不同分支之间的交点问题.md",
+    "content/math/Fubini-Tonelli定理.md",
+    "content/math/Littlewood三原理.md",
+    "content/math/Lobachevsky 函数.md",
+    "content/math/Lp 范数收敛到无穷范数.md",
+    "content/math/n次幂矩阵.md",
+    "content/math/n维球体的体积.md",
+    "content/math/Re0微积分1：用牛顿迭代法求算术平方根.md",
+    "content/math/Re0微积分2：自然底数e及其快速计算.md",
+    "content/math/Re0微积分3：广义平均值的极限.md",
+    "content/math/Riesz引理.md",
+    "content/math/Riesz表示定理.md",
+    "content/math/Rolle定理在无界区间上的推广.md",
+    "content/math/telescoping的用法.md",
+    "content/math/Wallis公式,正弦函数Hadamard分解互相之间的关系.md",
+    "content/math/Wirtinger 算子.md",
+    "content/math/一个抽象的和的估计问题.md",
+    "content/math/一个递推序列的渐近问题.md",
+    "content/math/一类给出端点信息的中值定理构造思路.md",
+    "content/math/一致有界原理.md",
+    "content/math/一道上三角化题目.md",
+    "content/math/不动点理论.md",
+    "content/math/不定方程的整数解问题.md",
+    "content/math/不适用于逐项估计求和的极限的例子.md",
+    "content/math/丢番图逼近.md",
+    "content/math/中国剩余定理.md",
+    "content/math/从几个极限问题去理解Landau符号.md",
+    "content/math/代数基本定理.md",
+    "content/math/估计一个根式的和.md",
+    "content/math/体现积分估计相较于和的估计优势的一个问题.md",
+    "content/math/傅里叶逆变换公式.md",
+    "content/math/关于log的一个常用估计.md",
+    "content/math/关于log的一个积分.md",
+    "content/math/函数与函数微分比值的极限.md",
+    "content/math/函数在无数个区间上被控制是否意味着反常积分收敛.md",
+    "content/math/函数沿着梯度方向下降的定量问题.md",
+    "content/math/函数矩的约束条件下对范数的优化问题.md",
+    "content/math/分圆域与分圆多项式.md",
+    "content/math/分析学控制理论.md",
+    "content/math/分段估计.md",
+    "content/math/分部积分与Cauchy-Schwarz不等式的结合.md",
+    "content/math/切比雪夫不等式.md",
+    "content/math/判断一个类交错级数的收敛性.md",
+    "content/math/利用相似的渐近判断积分收敛与发散性.md",
+    "content/math/制造关于上下极限的不等式组.md",
+    "content/math/勒贝格收敛定理.md",
+    "content/math/单调有界函数几乎处处连续.md",
+    "content/math/变量代换.md",
+    "content/math/可微性.md",
+    "content/math/可测集合线性变换后的测度.md",
+    "content/math/可积未必有界.md",
+    "content/math/含参数一元函数的不等式.md",
+    "content/math/周期性+渐近性质确定函数全局信息.md",
+    "content/math/和的估计的经典例子.md",
+    "content/math/图像闭区间上的凸函数几何性质的一个命题.md",
+    "content/math/基于分部求和法的和的估计.md",
+    "content/math/基于分部积分法的积分的估计.md",
+    "content/math/外测度与测度.md",
+    "content/math/多项式函数列随着次数增大零点越来越靠近无穷远.md",
+    "content/math/完全特征向量系.md",
+    "content/math/对一个含参数的和的估计以及控制收敛定理.md",
+    "content/math/对一个含参数的和的估计以及控制收敛定理2.md",
+    "content/math/对含参数方程根的估计.md",
+    "content/math/对数化技巧及其推广.md",
+    "content/math/对误差的分析从而改进分段估计.md",
+    "content/math/对闭区间上连续可微函数最大值的控制.md",
+    "content/math/层切糕.md",
+    "content/math/带根号的三项迭代序列极限的存在性问题.md",
+    "content/math/带绝对值的微分不等式.md",
+    "content/math/常见积分法.md",
+    "content/math/幂等变换.md",
+    "content/math/幂级数的收敛圆盘与半径.md",
+    "content/math/打字机.md",
+    "content/math/指示函数.md",
+    "content/math/推广局部性质.md",
+    "content/math/数域K上的多项式理论.md",
+    "content/math/极大函数.md",
+    "content/math/柯西的反向归纳法.md",
+    "content/math/次指数衰减函数卷积的渐近行为分析.md",
+    "content/math/欧拉公式.md",
+    "content/math/正规子群的证明.md",
+    "content/math/特征值估计.md",
+    "content/math/特征值的降幂公式.md",
+    "content/math/矩阵分解.md",
+    "content/math/矩阵转化为标准型.md",
+    "content/math/积分与级数.md",
+    "content/math/积分伸缩.md",
+    "content/math/积分因子法与分项组合.md",
+    "content/math/空间完备性.md",
+    "content/math/第一同构定理.md",
+    "content/math/类似于傅里叶系数的一个积分估计.md",
+    "content/math/自然数的r次幂的部分和估计.md",
+    "content/math/行列式.md",
+    "content/math/解的存在唯一性定理.md",
+    "content/math/计算闵可夫斯基和的一般范式.md",
+    "content/math/证明一个具有部分周期性的含参数积分的非负性.md",
+    "content/math/证明有限群存在一个满足特定Index条件的正规子群.md",
+    "content/math/转置与伴随.md",
+    "content/math/递推序列确定渐近系数但Stolz失灵的情况.md",
+    "content/math/通过逼近的方法证明函数是下凸的.md",
+    "content/math/部分积的上界估计与Gautschi不等式.md",
+    "content/math/雅可比行列式.md",
+    "content/math/非单群证明.md",
+    "content/math/非负函数广义黎曼积分收敛意味着什么.md",
+    "content/math/非负序列差分的约束条件导致序列收敛.md",
+    "content/math/黎曼积分与黎曼和.md",
+    "content/misc/AI4MATH何去何从.md",
+    "content/misc/ai学习的原则.md",
+    "content/misc/CNN验证码识别杂记.md",
+    "content/misc/kali.md",
+    "content/misc/linux服务器使用指南.md",
+    "content/misc/math4ai.md",
+    "content/misc/Quartz 部署架构.md",
+    "content/misc/什么是好的研究.md",
+    "content/misc/使用AI辅助学习的技巧.md",
+    "content/misc/修gudhi非对称bug杂记.md",
+    "content/misc/利用shiny架构制作绘图工具.md",
+    "content/misc/如何读一篇论文.md",
+    "content/misc/我们应该对未来说些什么？.md",
+    "content/misc/爬取文章.md",
+    "content/misc/记笔记的原则.md",
+    "content/misc/配色基础.md",
+    "content/misc/配色理论.md",
+    "content/reverse/1000Click.md",
+    "content/reverse/666.md",
+    "content/reverse/Reversing-x64Elf-100.md",
+    "content/reverse/走迷宫.md",
+    "content/script/从菲尔兹奖看现代数学中拓扑学和复分析的发展--mathpix扫描识别版.md",
+    "content/script/讨论班板书截屏.md",
+    "content/数学建模/数据共线性问题.md",
+    "content/数学建模/数据处理.md",
+    "content/数学建模/时间序列分析.md",
+    "content/数学建模/暂缺.md",
+    "content/数学建模/杂项.md",
+    "content/数学建模/概率论.md",
+    "content/数学建模/神经网络.md",
+    "content/数学建模/聚类.md",
+    "content/数学建模/读优秀论文杂记/ARIMA-LSTM 混合时间序列模型.md",
+    "content/数学建模/读优秀论文杂记/CCCP 与 DCA.md",
+    "content/数学建模/读优秀论文杂记/二维守恒型方程的差分放缩.md",
+    "content/数学建模/读优秀论文杂记/凸化松弛.md",
+    "content/数学建模/读优秀论文杂记/基于计算几何与带阈值启发式搜索的无人机无源定位模型.md",
+    "content/数学建模/读优秀论文杂记/对智能算法的优化.md",
+    "content/数学建模/读优秀论文杂记/局部近似求解.md",
+    "content/数学建模/读优秀论文杂记/拉普拉斯变换.md",
+    "content/数学建模/读优秀论文杂记/无导数局部优化.md",
+    "content/数学建模/读优秀论文杂记/智能算法.md",
+    "content/数学建模/读优秀论文杂记/波浪能装置输出功率最大化模型.md",
+    "content/数学建模/读优秀论文杂记/蒙特卡洛与鲁棒性.md",
+    "content/数学建模/读优秀论文杂记/龙格-库塔.md",
+    "design/projects-room/polyhaven/NOTICE.md",
+    "docs/licenses/Abyssal-Garden-MIT.txt",
+    "docs/licenses/Mineradio-GPL-3.0.txt",
+    "docs/licenses/MmzMing-Graph-MIT.txt",
+    "docs/licenses/Quartz-MIT.txt",
+    "docs/project/third-party-notices.md",
+    "LICENSE.txt",
+    "public/home-river/NOTICE.txt",
+    "public/home-window/NOTICE-ambient.txt",
+    "public/home-window/NOTICE-day-study.txt",
+    "public/home-window/NOTICE-observation-room-open.txt",
+    "public/home-window/NOTICE-observation-room.txt",
+    "public/home-window/NOTICE-periphery.txt",
+    "public/home-window/NOTICE.txt"
+  ],
+  "temporaryAuthenticationCopiesRemaining": 0,
+  "retainedInstructions": [
+    {
+      "path": "AGENTS.md",
+      "bytes": 115,
+      "sha256": "d715b1dee0b3df45b7bdb06ae5fd0b7a1c20524b5ed80b43c0d673b45f62a941"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 """Check the real /friends page and capture local acceptance evidence.
 
-Requires Python Playwright and Chromium; see docs/project/friends-directory.md.
+Requires Python Playwright and Chromium.
 Only writes screenshots and a report under --output; no external forms are submitted.
 """
 

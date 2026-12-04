@@ -9,5 +9,4 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.parse_known_args()
 parser.exit(2, "celestial-preview.py is retired; no files were changed. "
             "Use scripts/projects-preview.py for current theme controls, "
-            "or scripts/home-scene-preview.py --help for homepage checks. "
-            "See docs/project/home-mode-panels.md.\n")
+            "or scripts/home-scene-preview.py --help for homepage checks.\n")

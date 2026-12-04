@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import sharp from "sharp"
 import { test } from "node:test"
 import {
   createHomeVisitClock,
@@ -6,6 +8,7 @@ import {
   homeImageRect,
   homeOpeningRevealPath,
   HOME_PERSON,
+  HOME_IMAGE_SIZE,
   homeProjectProgress,
   homeProjectScroll,
 } from "./home-scene"
@@ -228,4 +231,12 @@ test("the opening grows below the ridge into the lake before the sky, without cl
     }
   assert.equal(homeOpeningRevealPath(-1, ridge), homeOpeningRevealPath(0, ridge))
   assert.equal(homeOpeningRevealPath(2, ridge), homeOpeningRevealPath(1, ridge))
+})
+
+test("the authored background dimensions match the cover projection and protection mask", async () => {
+  const image = await sharp(
+    readFileSync(new URL("../public/background.png", import.meta.url)),
+  ).metadata()
+  assert.equal(image.width, HOME_IMAGE_SIZE.width)
+  assert.equal(image.height, HOME_IMAGE_SIZE.height)
 })

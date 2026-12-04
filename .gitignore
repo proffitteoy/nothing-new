@@ -11,6 +11,7 @@ private/
 .sync/tmp-*/
 .codex/
 /.worktrees/
+/.audit/
 docs/product-design-audit/*.log
 .env*
 !.env.example
