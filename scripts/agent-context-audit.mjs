@@ -17,6 +17,8 @@ const sha = (value) => createHash("sha256").update(value).digest("hex")
 const git = (...args) =>
   execFileSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true })
 
+const study = path.join(root, ".worktrees", "agent-context-eval-zero")
+
 const sourceText = path.join(root, ".worktrees", "agent-context-source")
 
 const json = async (file) => JSON.parse(await fs.readFile(file, "utf8"))
@@ -240,9 +242,147 @@ export async function claims() {
   }
 }
 
+async function prepare() {
+  const protocol = await json(path.join(output, "preregistered.json"))
+  const inventory = await json(path.join(output, "baseline-inventory.json"))
+  const treatments = inventory
+    .filter((file) => ["engineering-doc", "agent-instructions"].includes(file.role))
+    .map((file) => file.path)
+  const tracked = new Set(git("ls-files", "-z").split("\0"))
+  const files = [
+    ...new Set([
+      ...tracked,
+      ...git("ls-files", "--others", "--exclude-standard", "-z").split("\0"),
+    ]),
+  ]
+    .filter((name) => name && !/^(?:\.audit|\.worktrees|\.codex|\.git|node_modules)\//.test(name))
+    .filter((name) => !name.startsWith(".sync/") || tracked.has(name))
+    .filter((name) => name !== "scripts/agent-context-audit.mjs")
+    .filter((name) => !/\.(?:blend|blend1|zip)$/i.test(name))
+  await fs.mkdir(study, { recursive: true })
+  const baseline = path.join(study, "baseline")
+  await fs.mkdir(baseline)
+  for (const file of files) {
+    await fs.mkdir(path.dirname(path.join(baseline, file)), { recursive: true })
+    await fs.copyFile(path.join(root, file), path.join(baseline, file))
+  }
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: git("config", "user.name").trim(),
+    GIT_AUTHOR_EMAIL: git("config", "user.email").trim(),
+    GIT_COMMITTER_NAME: git("config", "user.name").trim(),
+    GIT_COMMITTER_EMAIL: git("config", "user.email").trim(),
+  }
+  const execute = (cwd, ...args) =>
+    execFileSync("git", ["-c", "core.autocrlf=false", "-c", "core.longpaths=true", ...args], {
+      cwd,
+      env,
+      encoding: "utf8",
+      windowsHide: true,
+    })
+  execute(baseline, "init", "--initial-branch=study")
+  execute(baseline, "add", "--all")
+  execute(baseline, "commit", "-m", "冻结代理文本消融的公共代码基线")
+  let codeHash = null
+  const commits = {}
+  const sizes = {}
+  for (const condition of ["A", "B", "C"]) {
+    const conditionRoot = path.join(study, `condition-${condition}`)
+    execute(study, "clone", "--quiet", "--shared", baseline, conditionRoot)
+    for (const file of treatments) {
+      const kept =
+        condition === "A" ||
+        (condition === "B" &&
+          [
+            "AGENTS.md",
+            "docs/project/paper-library.md",
+            "docs/project/tda-paper-monitor.md",
+          ].includes(file)) ||
+        (condition === "C" && file === "AGENTS.md")
+      if (!kept) await fs.rm(path.join(conditionRoot, file), { force: true })
+      else await fs.copyFile(path.join(sourceText, file), path.join(conditionRoot, file))
+    }
+    if (condition === "C")
+      await fs.writeFile(path.join(conditionRoot, "AGENTS.md"), protocol.minimalRoot)
+    execute(conditionRoot, "add", "--all")
+    execute(conditionRoot, "commit", "--allow-empty", "-m", "设定独立文本条件")
+    commits[condition] = execute(conditionRoot, "rev-parse", "HEAD").trim()
+    if (execute(conditionRoot, "status", "--porcelain").trim())
+      throw new Error("Unclean condition snapshot")
+    execute(conditionRoot, "remote", "remove", "origin")
+    const hash = sha(
+      (
+        await Promise.all(
+          files
+            .filter((file) => !treatments.includes(file))
+            .sort()
+            .map(
+              async (file) => `${file}\0${sha(await fs.readFile(path.join(conditionRoot, file)))}`,
+            ),
+        )
+      ).join("\n"),
+    )
+    if (codeHash === null) codeHash = hash
+    else if (hash !== codeHash) throw new Error("Non-treatment code mismatch")
+    sizes[condition] = 0
+    for (const file of treatments) {
+      try {
+        sizes[condition] += (await fs.stat(path.join(conditionRoot, file))).size
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error
+      }
+    }
+  }
+  const slots = []
+  for (const slot of protocol.runOrder) {
+    const id = (await import("node:crypto")).randomBytes(8).toString("hex")
+    const directory = path.join(study, id)
+    const condition = slot[0]
+    execute(
+      study,
+      "clone",
+      "--quiet",
+      "--shared",
+      path.join(study, `condition-${condition}`),
+      directory,
+    )
+    execute(directory, "remote", "remove", "origin")
+    await fs.symlink(
+      path.join(root, "node_modules"),
+      path.join(directory, "node_modules"),
+      "junction",
+    )
+    await fs.appendFile(path.join(directory, ".git", "info", "exclude"), "\n.eval-changed.json\n")
+    if (execute(directory, "status", "--porcelain").trim()) throw new Error("Unclean replica")
+    slots.push({ slot, id, directory, commit: commits[condition] })
+  }
+  const receipt = {
+    codeHash,
+    commits,
+    sizes,
+    slots,
+    protocolHash: sha(await fs.readFile(path.join(output, "preregistered.json"))),
+    probesHash: sha(await fs.readFile(path.join(output, "probes.ts"))),
+    runtime: {
+      node: process.version,
+      cli: execFileSync("codex", ["--version"], { encoding: "utf8", windowsHide: true }).trim(),
+    },
+  }
+  await save(path.join(output, "prepared.json"), receipt)
+  return {
+    codeHash,
+    commits,
+    sizes,
+    replicas: slots.length,
+    protocolHash: receipt.protocolHash,
+    probesHash: receipt.probesHash,
+  }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const command = process.argv[2] ?? "inventory"
   if (command === "inventory") console.log(JSON.stringify(await inventory()))
   else if (command === "claims") console.log(JSON.stringify(await claims()))
+  else if (command === "prepare") console.log(JSON.stringify(await prepare(), null, 2))
   else throw new Error(`Unknown command: ${command}`)
 }
