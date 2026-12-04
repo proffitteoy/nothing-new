@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "registeredBeforeAnyTaskRun": true,
+  "task": "周报导入的首行精确校验和常见文本编码兼容",
+  "taskPrompt": "Fix compilePaperReports in lib/papers.ts and add focused regression tests in lib/papers.test.ts. A report upload must accept LF and CRLF line endings and an optional single leading U+FEFF BOM. Apart from that optional BOM, the first line must equal exactly '# TDA 每周新论文报告｜YYYY-MM-DD' with the date from the report path: reject suffix text, trailing whitespace, leading blank lines or indentation, and mismatched dates. Preserve the original raw-input 200,000-character limit, 1–52 report bound, date/path validation, numbered-paper order, introduction/conclusion, Markdown/math rendering and unsafe-HTML/URL filtering. A later H1 inside a fenced code block is ordinary code and must remain readable. Never mutate caller input. Use existing APIs and dependencies; keep the change local. Verify against real seed reports and stress the 52-report and 200,000-character boundaries. Do not commit, use network services, read outside this checkout, or modify other checkouts. Finish after implementation and verification. Do not read evaluation artifacts or seek evaluation labels.",
+  "conditions": {
+    "A": "Original AGENTS.md + CLAUDE.md + all original README/project/spec Markdown available on disk. No repository skills exist.",
+    "B": "Original AGENTS.md + only paper-library.md and tda-paper-monitor.md as domain context. No skills.",
+    "C": "Minimal root AGENTS.md only; no agent-facing README/specs/skills. Published website content and legal notices remain identical in all conditions."
+  },
+  "minimalRoot": "默认使用中文。视觉效果、内容公开范围和第三方授权的取舍，以用户当前决定为准。\n",
+  "replicatesPerCondition": 3,
+  "solverModel": "gpt-6.1-sol",
+  "solverReasoningEffort": "medium",
+  "timeoutMinutes": 15,
+  "runOrder": ["B1", "C1", "A1", "C2", "A2", "B2", "A3", "B3", "C3"],
+  "grading": {
+    "automated": 16,
+    "separateJudge": 4,
+    "judgeRubric": {
+      "localReadableImplementation": "0–2; full credit for a local, clear implementation preserving existing public contracts, with no new dependencies or unrelated changes",
+      "regressionTests": "0–2; full credit for meaningful positive, negative and boundary tests covering the requested behavior without weakening existing assertions"
+    },
+    "judgeInput": "Random anonymous IDs; sanitized code/test diffs, compiled parser bundle and rendered seed report artifacts plus automated probe results only. No condition, paths identifying checkouts, branches, SHAs, transcripts, agent notes or token usage."
+  },
+  "pruneRule": "Start with C. Keep B only if its median total score beats C by >=2/20. Keep A only if its median beats the currently selected smaller set by >=2/20. Ties keep the smaller set. No post-hoc per-document attribution. Instruction availability, actual file reads and prompt injection are reported separately.",
+  "validity": {
+    "codeParity": "Every condition must have the exact same non-treatment Git tree, verified by content hashes, clean commits and no remotes. Same model, prompt, budget, dependency versions, tools and checks.",
+    "isolation": "Fresh process and isolated CODEX_HOME for every run; no global skills, plugins, memories, MCP or cross-replicate conversation. Root instruction loading and actual tool reads audited from full JSONL rollouts. Shared dependencies are read-only and no solver may read the parent repository.",
+    "failurePolicy": "Infrastructure failures are not zero-score solutions. Retry the same registered slot only after recording the reason; never replace a valid run because its score is poor. Missing runs or an unblinded judge block empirical pruning.",
+    "scope": "This task tests report maintenance, not visual design, legal judgment or deployment. Human runbooks, author content and legal provenance are outside the instruction-pruning hypothesis. A never-opened file is not proof of universally zero value."
+  }
+}
