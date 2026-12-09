@@ -120,6 +120,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.VSMShadowMap
+    // Include shadow and reflected draws in the published frame diagnostics.
+    renderer.info.autoReset = false
     const scene = new THREE.Scene()
     const environmentScene = new RoomEnvironment()
     const pmrem = new THREE.PMREMGenerator(renderer)
@@ -146,6 +148,9 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     daylight.shadow.radius = 4
     daylight.shadow.blurSamples = 8
     daylight.shadow.needsUpdate = true
+    // Camera motion and water animation do not change room shadow casters.
+    // Preserve the full VSM map, updating it when a caster actually changes.
+    daylight.shadow.autoUpdate = !unified
     scene.add(daylight, daylight.target)
     const camera = new THREE.PerspectiveCamera(47, 1, 0.05, unified ? 700 : 35)
     const controls = new OrbitControls(camera, canvas)
@@ -435,7 +440,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       // Native hit areas and picking use the pose before renderer.render does.
       // Reduced motion may draw only this frame, so no stale view matrix can remain.
       camera.updateMatrixWorld()
-      daylight.shadow.autoUpdate = !unified || navigationRef.current.progress.current <= 0
       world?.update(
         navigationRef.current.progress.current,
         visibleTime,
@@ -453,6 +457,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       for (const wall of walls) {
         const outside = wallCamera[wall.axis] * wall.sign > (wall.axis === "x" ? 1.95 : 1.5)
         const goal = outside ? 0 : 1
+        const previousOpacity = wall.material.opacity
         const difference = goal - wall.material.opacity
         wall.material.opacity =
           isReduced() || !reportedReady
@@ -467,6 +472,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           wall.material.needsUpdate = true
         }
         wall.object.visible = wall.material.opacity > 0.005
+        if (wall.material.opacity !== previousOpacity) daylight.shadow.needsUpdate = true
         changing ||= Math.abs(goal - wall.material.opacity) > 0.005
       }
       for (const [id, object] of targets) {
@@ -474,8 +480,13 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         const active = id === highlighted && !latest.current.paused
         const lift =
           active && ["rumor", "gudhi", "animeko"].includes(id) && !isReduced() ? 0.008 : 0
-        object.position.y = base.y + (id === "rumor" ? lift : 0)
-        object.position.z = base.z + (["gudhi", "animeko"].includes(id) ? lift * 2 : 0)
+        const y = base.y + (id === "rumor" ? lift : 0)
+        const z = base.z + (["gudhi", "animeko"].includes(id) ? lift * 2 : 0)
+        if (object.position.y !== y || object.position.z !== z) {
+          object.position.y = y
+          object.position.z = z
+          daylight.shadow.needsUpdate = true
+        }
         object.traverse((child) => {
           if (
             child instanceof THREE.Mesh &&
@@ -499,6 +510,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         const outdoors = unified && camera.position.z > 12
         scene.environment = outdoors ? null : environment.texture
         daylight.visible = !outdoors
+        renderer.info.reset()
         renderer.render(scene, camera)
         if (!reportedReady) {
           reportedReady = true
@@ -555,7 +567,10 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         homeLook.distanceToSquared(homePointer) > 0.000001
       )
         schedule()
-      else if (unified && ready && !isReduced()) idleTimer = setTimeout(schedule, 1000 / 20)
+      else if (unified && ready && !isReduced())
+        // Budget from the start of this frame. Waiting another 50ms after a
+        // slow draw compounded the delay, instead of maintaining the 20Hz idle cadence.
+        idleTimer = setTimeout(schedule, Math.max(0, 1000 / 20 - (performance.now() - now)))
     }
 
     function update() {
@@ -608,6 +623,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       camera.aspect = aspect
       camera.updateProjectionMatrix()
       world?.resize(width, height)
+      daylight.shadow.needsUpdate = true
       if (world)
         scene.getObjectByName("rear-floor-window")?.traverse((object) => {
           if (!(object instanceof THREE.Mesh)) return
