@@ -151,6 +151,23 @@ test("build checks reject deploy hooks, cycles, missing assets and tracked priva
   )
 })
 
+test("Workers output is not source guidance and must not be tracked", async (t) => {
+  const { root, write } = await fixture(t)
+  for (const directory of [".open-next", ".wrangler"]) {
+    await write(`${directory}/README.md`, "Generated dependency documentation")
+  }
+  assert.deepEqual(await checkContracts(root), [])
+  execFileSync("git", ["init", "--quiet"], { cwd: root, windowsHide: true })
+  for (const directory of [".open-next", ".wrangler"]) {
+    execFileSync("git", ["add", "--force", directory], { cwd: root, windowsHide: true })
+    assert.ok(
+      (await checkContracts(root)).includes(
+        `${directory}/README.md: generated output must not be tracked`,
+      ),
+    )
+  }
+})
+
 test("scope checks keep unchanged Windows long paths out of the submitted diff", async (t) => {
   const { root, write } = await fixture(t)
   execFileSync("git", ["init", "--quiet"], { cwd: root, windowsHide: true })
