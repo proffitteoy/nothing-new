@@ -126,7 +126,11 @@ export async function buildRiverWorld(
       if (!materials.has(key)) {
         const material = own(source.clone())
         material.forceSinglePass = true
-        material.transparent = true
+        // Terrain, rocks and grass use coverage discard and finish with alpha
+        // one. Keep them in the opaque queue so nearer surfaces reject hidden
+        // fragments before the expensive terrain shader runs. Only tree fades
+        // need blending while the landscape is being revealed.
+        material.transparent = Math.abs(detail) === 1
         material.depthWrite = true
         ;(material as THREE.MeshBasicMaterial).fog = false
         if (material instanceof THREE.MeshBasicMaterial) material.toneMapped = false
