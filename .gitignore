@@ -12,12 +12,11 @@ private/
 .codex/
 /.worktrees/
 /.audit/
-docs/product-design-audit/*.log
 .env*
 !.env.example
 
-# Local navigation visual acceptance screenshots (do not commit binary captures)
-/docs/images/navigation-renewal/
+# UI verification captures are generated output.
+/docs/images/
 
 /.open-next/
 /.wrangler/
