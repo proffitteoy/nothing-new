@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { ChevronRight, FileText, Folder, Search } from "lucide-react"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 
 import type { NoteSearchRecord, NoteSection, NoteTreeNode } from "@/lib/notes/types"
 
@@ -32,10 +32,7 @@ function ExplorerFolder({ node, currentPath }: { node: NoteTreeNode; currentPath
             className="h-3.5 w-3.5 shrink-0 transition-transform group-open/folder:rotate-90"
             aria-hidden="true"
           />
-          <Folder
-            className="h-3.5 w-3.5 shrink-0 text-[var(--site-muted)]"
-            aria-hidden="true"
-          />
+          <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--site-muted)]" aria-hidden="true" />
           <span className="truncate">{node.title}</span>
         </summary>
         <ul className="ml-[0.9rem] border-l border-[var(--site-line)] pl-2">
@@ -91,16 +88,16 @@ function ExplorerPanel({
 }) {
   const sectionTitle = section === "blog" ? "笔记" : "杂谈"
   const [query, setQuery] = useState("")
-  const [records, setRecords] = useState<NoteSearchRecord[]>([])
-  const [results, setResults] = useState<NoteSearchRecord[]>([])
+  const [searchData, setSearchData] = useState<{
+    records: NoteSearchRecord[]
+    index: SearchIndex
+  } | null>(null)
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState(false)
-  const indexRef = useRef<SearchIndex | null>(null)
   const loadingRef = useRef<Promise<void> | null>(null)
-  const recordsRef = useRef<NoteSearchRecord[]>([])
 
   const ensureSearch = useCallback(async () => {
-    if (indexRef.current) return
+    if (searchData) return
     if (loadingRef.current) return loadingRef.current
 
     setLoading(true)
@@ -126,50 +123,42 @@ function ExplorerPanel({
         }) as SearchIndex
 
         searchRecords.forEach((record, id) => index.add({ ...record, id }))
-        recordsRef.current = searchRecords
-        setRecords(searchRecords)
-        indexRef.current = index
+        setSearchData({ records: searchRecords, index })
       })
       .catch(() => setLoadError(true))
-      .finally(() => setLoading(false))
+      .finally(() => {
+        loadingRef.current = null
+        setLoading(false)
+      })
 
     return loadingRef.current
-  }, [section])
+  }, [section, searchData])
 
-  const runSearch = useCallback((value: string) => {
-    const normalized = value.trim().toLocaleLowerCase("zh-CN")
-    if (!normalized || !indexRef.current) {
-      setResults([])
-      return
-    }
+  const results = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase("zh-CN")
+    if (!normalized || !searchData) return []
+    const { records, index } = searchData
 
-    const directMatches = recordsRef.current.filter((record) =>
+    const directMatches = records.filter((record) =>
       `${record.title} ${record.tags.join(" ")}`.toLocaleLowerCase("zh-CN").includes(normalized),
     )
-    const ids = indexRef.current
+    const ids = index
       .search(normalized, { limit: 10 })
       .flatMap((group) => group.result)
       .map(Number)
       .filter(Number.isInteger)
-    const indexedMatches = ids.map((id) => recordsRef.current[id]).filter(Boolean)
-    setResults(
-      [...directMatches, ...indexedMatches]
-        .filter(
-          (record, index, all) => all.findIndex((item) => item.route === record.route) === index,
-        )
-        .slice(0, 10),
-    )
-  }, [])
+    const indexedMatches = ids.map((id) => records[id]).filter(Boolean)
+    return [...directMatches, ...indexedMatches]
+      .filter(
+        (record, index, all) => all.findIndex((item) => item.route === record.route) === index,
+      )
+      .slice(0, 10)
+  }, [query, searchData])
 
-  async function handleQuery(value: string) {
+  function handleQuery(value: string) {
     setQuery(value)
-    await ensureSearch()
-    runSearch(value)
+    void ensureSearch()
   }
-
-  useEffect(() => {
-    if (query) runSearch(query)
-  }, [query, records, runSearch])
 
   return (
     <div>
@@ -180,7 +169,7 @@ function ExplorerPanel({
           </h2>
         </div>
         <span className="text-[11px] text-[var(--site-muted)] md:text-xs">
-          {records.length || ""}
+          {searchData?.records.length || ""}
         </span>
       </div>
 
@@ -195,7 +184,7 @@ function ExplorerPanel({
           type="search"
           value={query}
           onFocus={() => void ensureSearch()}
-          onChange={(event) => void handleQuery(event.target.value)}
+          onChange={(event) => handleQuery(event.target.value)}
           placeholder={`搜索${sectionTitle}`}
           autoComplete="off"
           className="h-10 w-full rounded-lg border border-[var(--core-border)] bg-[var(--core-surface)] pl-9 pr-3 text-sm text-[var(--core-ink)] outline-none transition-colors placeholder:text-[var(--core-muted)] focus:border-[var(--site-accent)] focus:ring-2 focus:ring-[var(--site-accent)]/20"
@@ -209,9 +198,7 @@ function ExplorerPanel({
           </p>
         ) : query ? (
           loading ? (
-            <p className="px-2 py-2 text-xs text-[var(--site-muted)]">
-              正在搜索…
-            </p>
+            <p className="px-2 py-2 text-xs text-[var(--site-muted)]">正在搜索…</p>
           ) : results.length > 0 ? (
             <ul className="space-y-1" aria-label={`${sectionTitle}搜索结果`}>
               {results.map((result) => (
@@ -231,9 +218,7 @@ function ExplorerPanel({
               ))}
             </ul>
           ) : (
-            <p className="px-2 py-2 text-xs text-[var(--site-muted)]">
-              没有匹配的笔记。
-            </p>
+            <p className="px-2 py-2 text-xs text-[var(--site-muted)]">没有匹配的笔记。</p>
           )
         ) : (
           <ul className="space-y-0.5" aria-label={`${sectionTitle}目录树`}>
@@ -282,9 +267,7 @@ export default function NoteExplorer({
         data-field-obstacle
         className="rounded-xl border border-[var(--site-line)] bg-[var(--site-surface)] p-4 shadow-sm lg:hidden"
       >
-        <summary className="cursor-pointer font-bold text-[var(--site-ink)]">
-          探索笔记
-        </summary>
+        <summary className="cursor-pointer font-bold text-[var(--site-ink)]">探索笔记</summary>
         <div className="mt-4 border-t border-[var(--site-line)] pt-4">
           {mobileOpen && (
             <ExplorerPanel

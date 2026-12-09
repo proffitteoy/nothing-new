@@ -39,6 +39,8 @@ export async function checkContracts(root = repository) {
     ".git",
     "node_modules",
     ".next",
+    ".open-next",
+    ".wrangler",
     ".quartz-cache",
     ".audit",
     ".worktrees",
@@ -300,7 +302,16 @@ export async function checkContracts(root = repository) {
     await fs.access(path.join(root, ".git"))
     const generated = execFileSync(
       "git",
-      ["ls-files", "-z", "--", ".next", ".quartz-cache", "public/quartz-assets"],
+      [
+        "ls-files",
+        "-z",
+        "--",
+        ".next",
+        ".open-next",
+        ".wrangler",
+        ".quartz-cache",
+        "public/quartz-assets",
+      ],
       { cwd: root, encoding: "utf8", windowsHide: true },
     )
       .split("\0")

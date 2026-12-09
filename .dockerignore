@@ -1,10 +1,16 @@
 node_modules
 .next
+.open-next
+.wrangler
 .quartz-cache
 .git
 .github
+.worktrees
+.audit
+.codex
 .env*
 !.env.example
+.dev.vars*
 .sync
 .obsidian
 private
