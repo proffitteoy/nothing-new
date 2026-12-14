@@ -25,7 +25,7 @@ import CloudPlayer from "./CloudPlayer"
 import LyricBar from "./LyricBar"
 import ProfileActions from "./ProfileActions"
 import { ToastProvider } from "./ToastProvider"
-import HomeSpectralCanvas from "./HomeSpectralCanvas"
+import HomeScenePoster from "./HomeScenePoster"
 import { useHomeProjectState } from "./HomeProjectNavigation"
 import styles from "./HomeScene.module.css"
 import projectsPreview from "../public/page-previews/projects.webp"
@@ -144,7 +144,6 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
         data-unified={navigation.enabled}
         data-home-music-dragging={draggingMusic}
         aria-label="Nothing New 山湖观景窗"
-        data-home-quality="loading"
         onKeyDown={(event) => {
           if (event.key === "Escape" && !(event.target as Element).closest("dialog")) {
             close(true)
@@ -152,7 +151,7 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
         }}
       >
         <h1 className="sr-only">阿の宝藏之地 · Nothing New</h1>
-        <HomeSpectralCanvas />
+        <HomeScenePoster />
         <div ref={controls} data-home-ui style={{ opacity: "var(--home-navigation-opacity, 1)" }}>
           {rails.map(({ side, entries }) => (
             <nav

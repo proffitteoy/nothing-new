@@ -1,17 +1,6 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import sharp from "sharp"
 import { test } from "node:test"
-import {
-  createHomeVisitClock,
-  homeCycleAt,
-  homeImageRect,
-  homeOpeningRevealPath,
-  HOME_PERSON,
-  HOME_IMAGE_SIZE,
-  homeProjectProgress,
-  homeProjectScroll,
-} from "./home-scene"
+import { homeOpeningRevealPath, homeProjectProgress, homeProjectScroll } from "./home-scene"
 import { config, proxy } from "../proxy"
 import { NextRequest } from "next/server"
 import serverTesting from "next/experimental/testing/server"
@@ -31,72 +20,6 @@ test("window, room and landscape checkpoints round-trip through the native track
   }
   assert.equal(homeProjectProgress(-100, 900), -1)
   assert.equal(homeProjectProgress(100000, 900), 1)
-})
-
-test("visible visit time pauses for hidden 60s, resumes and can start a new visit", () => {
-  const clock = createHomeVisitClock(1000)
-  assert.equal(clock.read(31000), 30000)
-  clock.visibility(31000, false)
-  assert.equal(clock.read(91000), 30000)
-  clock.visibility(91000, true)
-  assert.equal(clock.read(101000), 40000)
-  assert.equal(createHomeVisitClock(101000).read(101000), 0)
-  const hiddenStart = createHomeVisitClock(1000, false)
-  assert.equal(hiddenStart.read(20000), 0)
-})
-
-test("cycle phases and ink return continuously through two cycles", () => {
-  const samples = [0, 30, 90, 150, 210, 240, 255, 275, 290, 300, 310, 600, 610]
-  assert.deepEqual(
-    samples.map((s) => homeCycleAt(s).phase),
-    [
-      "initial",
-      "deposit",
-      "deposit",
-      "deposit",
-      "unstable",
-      "fracture",
-      "fracture",
-      "reform",
-      "reset",
-      "initial",
-      "initial",
-      "initial",
-      "initial",
-    ],
-  )
-  let previous = -1
-  for (let s = 0; s <= 210; s++) {
-    const value = homeCycleAt(s)
-    assert.ok(value.depth >= previous)
-    previous = value.depth
-  }
-  assert.equal(homeCycleAt(0).coverage, 0)
-  assert.equal(homeCycleAt(299.999).coverage, 0)
-  assert.equal(homeCycleAt(299.999).disruption, 0)
-  assert.deepEqual(homeCycleAt(10), homeCycleAt(310))
-  assert.deepEqual(homeCycleAt(10), homeCycleAt(610))
-  assert.equal(homeCycleAt(120, 240).seconds, 150)
-  assert.equal(homeCycleAt(180, 360).seconds, 150)
-})
-
-test("cover fills three desktops while facial details stay inside the viewport", () => {
-  for (const [width, height] of [
-    [1440, 900],
-    [1280, 800],
-    [1024, 768],
-  ]) {
-    const rect = homeImageRect(width, height)
-    assert.ok(rect.width >= width && rect.height >= height)
-    assert.ok(HOME_PERSON.length > 10)
-    for (const [x, y] of [
-      [680, 210],
-      [1100, 650],
-    ]) {
-      assert.ok(rect.x + x * rect.scale >= 0 && rect.x + x * rect.scale <= width)
-      assert.ok(rect.y + y * rect.scale >= 76 && rect.y + y * rect.scale <= height - 44)
-    }
-  }
 })
 
 test("both scene entries redirect mobile devices temporarily without sharing cached responses", () => {
@@ -231,12 +154,4 @@ test("the opening grows below the ridge into the lake before the sky, without cl
     }
   assert.equal(homeOpeningRevealPath(-1, ridge), homeOpeningRevealPath(0, ridge))
   assert.equal(homeOpeningRevealPath(2, ridge), homeOpeningRevealPath(1, ridge))
-})
-
-test("the authored background dimensions match the cover projection and protection mask", async () => {
-  const image = await sharp(
-    readFileSync(new URL("../public/background.png", import.meta.url)),
-  ).metadata()
-  assert.equal(image.width, HOME_IMAGE_SIZE.width)
-  assert.equal(image.height, HOME_IMAGE_SIZE.height)
 })

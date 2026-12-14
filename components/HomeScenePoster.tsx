@@ -8,16 +8,8 @@ import landscape from "../public/home-window/convict-lake-day-study.webp"
 import room from "../public/home-window/observation-room-open.webp"
 import styles from "./HomeScene.module.css"
 
-declare global {
-  interface Window {
-    __homeVisitClock?: ReturnType<typeof import("../lib/home-scene").createHomeVisitClock> & {
-      stop: () => void
-    }
-  }
-}
-
 // Static loading/error fallback only. The shared Three scene owns all live pixels.
-export default function HomeSpectralCanvas() {
+export default function HomeScenePoster() {
   const { enabled, sceneStatus } = useHomeProjectState()
   const artwork = useRef<HTMLDivElement>(null)
   const [posterStatus, setPosterStatus] = useState("loading")

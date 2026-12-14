@@ -143,7 +143,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
           </button>
         </aside>
       )}
-      <header data-field-obstacle data-site-ui className={`${styles.visualScope} ${styles.header}`}>
+      <header data-site-ui className={`${styles.visualScope} ${styles.header}`}>
         <div className={styles.desktopInner}>
           <Link href={mobileDevice ? blogHref : "/"} prefetch={false} className={styles.brand}>
             <EulerBridgeMark className={styles.fieldMark} />

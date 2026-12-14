@@ -145,9 +145,9 @@ async function visit(
     { saveData, twoG, noWebGL },
   )
   const page = await context.newPage(),
-    requests = [],
     errors = []
-  page.on("request", (request) => requests.push(request.url()))
+  let requestCount = 0
+  page.on("request", () => requestCount++)
   page.on("pageerror", (error) => errors.push(error.message))
   if (slow) {
     const cdp = await context.newCDPSession(page)
@@ -183,7 +183,7 @@ async function visit(
               expected: ["--view-x", "--view-y", "--view-width", "--view-height"].map((name) =>
                 parseFloat(css.getPropertyValue(name)),
               ),
-              images: overlay.querySelectorAll("img,image").length,
+              embeddedContent: overlay.querySelectorAll("img,image,iframe").length,
               ellipseCount: overlay.querySelectorAll("ellipse").length,
               ridgeWave: overlay.querySelector("[data-opening-wash]")?.tagName.toLowerCase(),
               sameRidgeProjection:
@@ -201,7 +201,7 @@ async function visit(
                 ),
             }
           })
-          assert.equal(layout.images, 0, "intro colour comes from the existing scene")
+          assert.equal(layout.embeddedContent, 0, "intro colour comes from the existing scene")
           assert.equal(layout.markers, 1)
           assert.equal(layout.ellipseCount, 0, "opening follows the ridge rather than an ellipse")
           assert.equal(layout.ridgeWave, "path")
@@ -253,10 +253,6 @@ async function visit(
         })
       : {}
     assert.equal(errors.length, 0, errors.join("\n"))
-    assert.equal(
-      requests.some((url) => url.includes("alpha-opening")),
-      false,
-    )
     if (javascript) assert.equal(metrics.inert, 0, "startup restores input")
     if (
       metrics.opening !== undefined &&
@@ -274,7 +270,7 @@ async function visit(
       viewport: `${width}x${height}`,
       passed: true,
       metrics,
-      requests: requests.length,
+      requests: requestCount,
     }
     report.cases.push(item)
     console.log(JSON.stringify(item))

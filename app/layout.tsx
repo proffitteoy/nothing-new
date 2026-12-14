@@ -65,20 +65,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             if (mobileHome) {
               document.documentElement.dataset.homeDevice = 'mobile';
               location.replace('/blog');
-            } else if (location.pathname === '/') {
-              var homeElapsed = 0;
-              var homeSince = document.hidden ? null : performance.now();
-              var homeVisibility = function (at, visible) {
-                if (homeSince !== null) homeElapsed += Math.max(0, at - homeSince);
-                homeSince = visible ? at : null;
-              };
-              var homeVisibilityListener = function () { homeVisibility(performance.now(), !document.hidden); };
-              document.addEventListener('visibilitychange', homeVisibilityListener);
-              window.__homeVisitClock = {
-                read: function (at) { return homeElapsed + (homeSince === null ? 0 : Math.max(0, at - homeSince)); },
-                visibility: homeVisibility,
-                stop: function () { document.removeEventListener('visibilitychange', homeVisibilityListener); }
-              };
             }
           }
         `,
