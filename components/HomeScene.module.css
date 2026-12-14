@@ -140,7 +140,7 @@
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  gap: 12px;
+  gap: 9px;
   position: absolute;
   top: 0;
   z-index: 2;
@@ -148,10 +148,11 @@
   height: var(--tab-height);
   padding: 0;
   border: 0;
-  color: var(--core-ink);
+  color: #272019;
   background: transparent;
   cursor: pointer;
-  font-size: 14px;
+  font-size: clamp(14px, 1.1vw, 18px);
+  font-weight: 600;
   text-decoration: none;
   pointer-events: auto;
   box-shadow: none;
@@ -250,9 +251,10 @@
   top: var(--music-y, 78.1dvh);
   translate: 0 -50%;
   margin: 0;
-  color: var(--page-heading);
+  color: #392718;
   font-family: "Source Han Serif SC", "Songti SC", serif;
-  font-size: clamp(14px, 1.3vw, 18px);
+  font-size: clamp(15px, 1.58vw, 25px);
+  font-weight: 650;
   letter-spacing: 0.12em;
 }
 .musicDock .sillPlayer {

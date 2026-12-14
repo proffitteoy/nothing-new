@@ -45,6 +45,62 @@ export function clearRearWindow(model: THREE.Group) {
   })
 }
 
+// The oak material tiles its PBR maps on UV1 and has no baked floor occlusion.
+// Project contacts from the surviving furniture, once, onto the 4.5 m floor.
+export function floorOcclusion(floor: THREE.Mesh) {
+  const size = 256
+  const data = new Uint8Array(size * size).fill(255)
+  const point = new THREE.Vector3()
+  const inverse = floor.matrixWorld.clone().invert()
+  const pixels = size / 4.5
+  const uv = floor.geometry.getAttribute("uv")
+  for (let i = 0; i < uv.count; i++) {
+    point.fromBufferAttribute(floor.geometry.getAttribute("position"), i)
+    uv.setXY(i, point.x / 4.5 + 0.5, point.z / 4.5 + 0.5)
+  }
+  // Soft indirect shade under the rotated desktop in build-project-room.py.
+  const angle = THREE.MathUtils.degToRad(8),
+    c = Math.cos(angle),
+    s = Math.sin(angle)
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const dx = (x + 0.5 - size / 2) / pixels + 0.22,
+        dz = (y + 0.5 - size / 2) / pixels + 0.65
+      const u = Math.max(0, Math.abs(c * dx - s * dz) - 0.72)
+      const v = Math.max(0, Math.abs(s * dx + c * dz) - 0.2)
+      data[y * size + x] = 255 - 98 * Math.exp(-4 * u * u - 6 * v * v)
+    }
+  const contacts = new Set<number>()
+  floor.parent?.traverse((mesh) => {
+    if (!(mesh instanceof THREE.Mesh) || mesh === floor) return
+    const positions = mesh.geometry.getAttribute("position")
+    const local = new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld)
+    const index = mesh.geometry.index
+    for (let i = 0; i < (index?.count ?? positions.count); i++) {
+      point.fromBufferAttribute(positions, index?.getX(i) ?? i).applyMatrix4(local)
+      if (point.y < 0.018 || point.y > 0.095) continue
+      const x = Math.floor(point.x * pixels + size / 2),
+        y = Math.floor(point.z * pixels + size / 2)
+      if (x >= 0 && x < size && y >= 0 && y < size) contacts.add(y * size + x)
+    }
+  })
+  for (const pixel of contacts) {
+    const x = pixel % size,
+      y = Math.floor(pixel / size)
+    for (let j = Math.max(0, y - 10); j <= Math.min(size - 1, y + 10); j++)
+      for (let i = Math.max(0, x - 10); i <= Math.min(size - 1, x + 10); i++) {
+        const r2 = (i - x) ** 2 + (j - y) ** 2
+        const occlusion = 115 * Math.exp(-r2 * 0.26) + 52 * Math.exp(-r2 * 0.04)
+        data[j * size + i] = Math.min(data[j * size + i], 255 - occlusion)
+      }
+  }
+  const texture = new THREE.DataTexture(data, size, size, THREE.RedFormat)
+  texture.magFilter = THREE.LinearFilter
+  texture.minFilter = THREE.LinearMipmapLinearFilter
+  texture.generateMipmaps = texture.needsUpdate = true
+  return texture
+}
+
 // Draw the existing accessible controls into the architectural material. There
 // is no visible DOM panel or extra coplanar mesh above the wooden surface.
 function createWindowInk(reference: THREE.PerspectiveCamera, invalidate: () => void) {
@@ -446,11 +502,13 @@ export async function buildCabinWorld(
       .replace(
         "  interior.a*=uInteriorOpacity;",
         `
-        float photoCoverage=rise(-.02,0.,r.x)*(1.-rise(1.,1.02,r.x))
-          *rise(-.02,0.,r.y)*(1.-rise(.94,.98,r.y));
-        interior=mix(vec4(.77,.78,.76,1.),interior,photoCoverage);
+        float photoCoverage=rise(.008,.055,r.x)*(1.-rise(.945,.992,r.x))
+          *rise(.002,.04,r.y)*(1.-rise(.82,.94,r.y));
+        vec3 plaster=mix(vec3(.57,.535,.49),vec3(.85,.822,.77),rise(-.91,1.08,1.-r.y));
+        plaster*=1.-.1*rise(.62,1.68,r.x);
+        interior=mix(vec4(plaster,1.),interior,photoCoverage);
         vec4 ink=texture(uWindowInk,vec2(r.x,1.-r.y));
-        interior.rgb=mix(interior.rgb,interior.rgb*ink.rgb,ink.a*.9);`,
+        interior.rgb=mix(interior.rgb,interior.rgb*ink.rgb,ink.a);`,
       )
       .replace(
         "if(interior.a>.99999){ colour=vec4(interior.rgb,wallAlpha); return; }",
@@ -475,9 +533,6 @@ export async function buildCabinWorld(
     uniform mat3 uPanoramaProjection;
     uniform float uLinearOutput;
     uniform float uLandscapeBlend;
-    uniform vec3 uRiverEntry;
-    in vec3 landscapeWorld;
-    uniform vec3 cameraPosition;
     void main(){
       vec2 pixel=vec2(homeUv.x,1.-homeUv.y)*uSize;
       vec2 p=(pixel-uLakeRect.xy)/uLakeRect.zw;
@@ -493,33 +548,19 @@ export async function buildCabinWorld(
         vec4 cloud=cloudAt(p,uWorldTime*uEffects.x);
         exterior=mix(exterior,cloud.rgb,cloud.a*coverage);
       }
-      float edgeCoverage=${options.river ? "mix(1.,rise(0.,.025,panoramaUv.x)*(1.-rise(.975,1.,panoramaUv.x)),uLandscapeBlend)" : "1."};
-      float foothills=1.-smoothstep(cameraPosition.z+250.,cameraPosition.z+950.,landscapeWorld.z);
-      edgeCoverage*=1.-smoothstep(.85,1.,uLandscapeBlend)*foothills;
-      if(uLinearOutput>.5) exterior=mix(exterior,pow(max(exterior,vec3(0.)),vec3(2.2)),uLandscapeBlend);
-      colour=vec4(exterior,edgeCoverage);
+      // Haze separates the distant snow line from the sunlit forest.
+      exterior=mix(exterior,vec3(.71,.82,.88),uLandscapeBlend*(.24+.47*rise(.2,.62,p.y)));
+      if(uLinearOutput>.5 && uLandscapeBlend>0.) exterior=pow(max(exterior,vec3(0.)),vec3(2.2));
+      colour=vec4(exterior,1.);
     }`
   const exteriorMaterial = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
     uniforms: exteriorUniforms,
-    vertexShader: projectedVertex
-      .replace("out vec4 homePhoto;", "out vec4 homePhoto; out vec3 landscapeWorld;")
-      .replace(
-        "vec4 photo=homeProjection*world;",
-        `
-        landscapeWorld=world.xyz;
-        vec4 photo=homeProjection*vec4(${options.river ? `(world.xyz-vec3(0.,1.92,.5))/${LAKE_SCALE}.+vec3(0.,1.92,.5)` : "world.xyz"},1.);
-      `,
-      ),
+    vertexShader: projectedVertex,
     fragmentShader: exteriorFragment,
     side: options.river ? THREE.BackSide : THREE.DoubleSide,
     toneMapped: false,
   })
-  if (options.river) {
-    exteriorMaterial.transparent = true
-    exteriorMaterial.forceSinglePass = true
-    exteriorMaterial.depthWrite = false
-  }
   // Reflect the actual scene about y=0. No photographed reflection, mirrored
   // texture tile or screen-space water layer is stretched across the lake.
   const lake = new Reflector(new THREE.BufferGeometry(), {
@@ -552,13 +593,14 @@ export async function buildCabinWorld(
         // Small deep-water gravity waves: omega^2=g*k, metres and seconds.
         vec2 slope(vec2 d,float wavelength,float amplitude) {
           float k=6.2831853/wavelength;
-          return d*(amplitude*k*cos(k*dot(d,waterPoint.xz)-sqrt(9.81*k)*seconds));
+          float phase=k*dot(d,waterPoint.xz)-sqrt(9.81*k)*seconds;
+          float band=1.-smoothstep(.65,3.,fwidth(phase));
+          return d*(amplitude*k*band*cos(phase+1.2*sin(.53*waterPoint.x+.28*waterPoint.z+seconds*.38)));
         }
         void main() {
           if(waterPoint.z<2.6) discard;
-          vec2 gradient=slope(vec2(.8,.6),1.8,.006)
-            +slope(vec2(-.6,.8),.72,.002)
-            +slope(vec2(.28,-.96),.31,.0007);
+          vec2 gradient=slope(vec2(.64,.768),5.3,.009)+slope(vec2(.8,.6),1.8,.004)
+            +slope(vec2(-.6,.8),.72,.0016)+slope(vec2(.28,-.96),.31,.0006);
           vec3 normal=normalize(vec3(-gradient.x,1.,-gradient.y));
           vec3 view=normalize(cameraPosition-waterPoint);
           float incidence=clamp(dot(normal,view),0.,1.);
@@ -591,6 +633,55 @@ export async function buildCabinWorld(
   lake.name = "lake-water"
   outside.rotation.y = 0
   outside.add(mountains, lake)
+  // The two other openings in study.glb have flat, emissive backing panels.
+  // Look through each frame towards a different part of the same panorama.
+  const panes: { pane: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; wall: THREE.Mesh }[] =
+    []
+  for (const side of [false, true]) {
+    const wall = model.getObjectByName(side ? "wall_left" : "wall_back")
+    if (!(wall instanceof THREE.Mesh)) continue
+    const material = new THREE.ShaderMaterial({
+      uniforms: {
+        panorama: homeUniforms.uPanorama,
+        sideWindow: { value: side },
+        fade: { value: 1 },
+      },
+      vertexShader: `
+        varying vec3 sight;
+        void main(){
+          vec4 point=modelMatrix*vec4(position,1.);
+          sight=point.xyz-cameraPosition;
+          gl_Position=projectionMatrix*viewMatrix*point;
+        }`,
+      fragmentShader: `
+        uniform sampler2D panorama;
+        uniform bool sideWindow;
+        uniform float fade;
+        varying vec3 sight;
+        void main(){
+          vec3 ray=normalize(sight);
+          float along=sideWindow ? -ray.z : ray.x;
+          float u=(sideWindow ? .813 : .218)+along*.206;
+          vec2 st=vec2(clamp(u,.002,.998),clamp(.48+ray.y*.66,.002,.998));
+          vec3 hill=texture2D(panorama,st).rgb;
+          float veil=.24+.25*pow(abs(along),3.)+.11*smoothstep(.18,.85,st.y);
+          gl_FragColor=vec4(mix(hill,vec3(1.,.979,.916),veil),fade);
+        }`,
+      transparent: true,
+      toneMapped: false,
+    })
+    const pane = new THREE.Mesh(
+      new THREE.PlaneGeometry(side ? 3.26 : 1.66, side ? 2.06 : 1.5),
+      material,
+    )
+    pane.name = side ? "side-window-view" : "desk-window-view"
+    if (side) {
+      pane.rotation.y = Math.PI / 2
+      pane.position.set(-2.295, 1.8, 0.1)
+    } else pane.position.set(-0.99, 1.92, -1.716)
+    panes.push({ pane, wall })
+    world.add(pane)
+  }
   const bankX = [0, 103, 252, 459, 802, 1118, 1414, 1672]
   const bankY = [579, 558, 552, 549, 548, 545, 546, 544]
   const bank = (x: number) => {
@@ -644,19 +735,19 @@ export async function buildCabinWorld(
         .clone()
         .addScaledVector(direction, (z - HOME_POSITION.z) / direction.z)
     }
-    // Four connected wall/frame strips with a real aperture and 18cm reveal.
-    // Perspective-calibrated photo materials keep the original wood grain.
+    // A flush plaster surround, projecting oak lip and recessed jamb. Each
+    // bevel has its own depth while keeping the ink on the same projected grain.
     const outer = [
       new THREE.Vector3(2.22, 3.15, REAR_WINDOW_Z),
       new THREE.Vector3(-2.22, 3.15, REAR_WINDOW_Z),
       new THREE.Vector3(-2.22, 0, REAR_WINDOW_Z),
       new THREE.Vector3(2.22, 0, REAR_WINDOW_Z),
     ]
-    const frame = [
-      photoPoint(95, 43, REAR_WINDOW_Z),
-      photoPoint(1492, 43, REAR_WINDOW_Z),
-      photoPoint(1492, 796, REAR_WINDOW_Z - 0.12),
-      photoPoint(95, 796, REAR_WINDOW_Z - 0.12),
+    const rim = (inset: number, depth: number, sill: number) => [
+      photoPoint(95 + inset, 43 + inset, REAR_WINDOW_Z + depth),
+      photoPoint(1492 - inset, 43 + inset, REAR_WINDOW_Z + depth),
+      photoPoint(1492 - inset, 818 - inset, REAR_WINDOW_Z + sill),
+      photoPoint(95 + inset, 818 - inset, REAR_WINDOW_Z + sill),
     ]
     const opening = [
       photoPoint(197, 126, REAR_WINDOW_Z + 0.18),
@@ -666,10 +757,18 @@ export async function buildCabinWorld(
     ]
     const architecture: number[] = [],
       architectureIndices: number[] = []
-    for (const [a, b] of [
-      [outer, frame],
-      [frame, opening],
-    ]) {
+    const section = [
+      outer,
+      rim(-6, 0, 0),
+      rim(0, -0.012, -0.112),
+      rim(5, -0.018, -0.12),
+      rim(20, -0.018, -0.12),
+      rim(23, -0.012, -0.112),
+      opening,
+    ]
+    for (let ring = 1; ring < section.length; ring++) {
+      const a = section[ring - 1],
+        b = section[ring]
       for (let i = 0; i < 4; i++) {
         const next = (i + 1) % 4,
           offset = architecture.length / 3
@@ -696,17 +795,29 @@ export async function buildCabinWorld(
     ] as const) {
       const positions: number[] = [],
         indices: number[] = []
-      const columns = 80,
-        rows = water ? 24 : options.river ? 128 : 32
+      const columns = options.river ? 1 : 80,
+        rows = options.river ? 1 : water ? 24 : 32
       for (let y = 0; y <= rows; y++) {
         for (let x = 0; x <= columns; x++) {
           const px = -1 + (3 * x) / columns
           const edge = bank(px)
+          if (options.river) {
+            // A fixed far plane beyond the entire valley. The photograph never
+            // folds down towards the camera or intersects the physical banks.
+            const z = (homeUniforms.uRiverEntry.value.z + 2.6 - outside.position.z) / LAKE_SCALE
+            if (water) positions.push((0.5 - x / columns) * 2.6 * z, y ? -0.5 : -z, 0)
+            else positions.push((0.5 - x / columns) * 2400, y ? -550 : 550, 10000 / LAKE_SCALE)
+            if (x < columns && y === 0) {
+              const i = x,
+                j = i + columns + 1
+              if (water) indices.push(i, j, i + 1, i + 1, j, j + 1)
+              else indices.push(i, i + 1, j, i + 1, j + 1, j)
+            }
+            continue
+          }
           const py = water
             ? THREE.MathUtils.lerp(edge, 3, y / rows)
-            : options.river
-              ? edge - (edge + 2) * Math.pow(1 - y / rows, 2)
-              : THREE.MathUtils.lerp(-2, edge, y / rows)
+            : THREE.MathUtils.lerp(-2, edge, y / rows)
           const screen = new THREE.Vector3(
             (2 * (l.x + px * l.width)) / w - 1,
             1 - (2 * (l.y + py * l.height)) / h,
@@ -719,25 +830,7 @@ export async function buildCabinWorld(
           // two surfaces share exactly the same vertices, with no overlapping
           // water photograph underneath the mountains.
           const groundDistance = screen.y < 0 ? -HOME_POSITION.y / screen.y : Infinity
-          const shoreRay = new THREE.Vector3(
-            (2 * (l.x + px * l.width)) / w - 1,
-            1 - (2 * (l.y + edge * l.height)) / h,
-            0.5,
-          )
-            .unproject(reference)
-            .sub(reference.position)
-            .normalize()
-          const shoreDepth = (-HOME_POSITION.y * shoreRay.z) / shoreRay.y
-          const photoDepth = THREE.MathUtils.lerp(
-            shoreDepth,
-            6000 / LAKE_SCALE,
-            THREE.MathUtils.smoothstep(edge - py, 0, 0.06),
-          )
-          const distance = water
-            ? groundDistance
-            : options.river
-              ? Math.min(photoDepth / screen.z, groundDistance)
-              : Math.min(180 / screen.z, groundDistance)
+          const distance = water ? groundDistance : Math.min(180 / screen.z, groundDistance)
           const point = reference.position.clone().addScaledVector(screen, distance)
           if (water) positions.push(point.x, -point.z, 0)
           else positions.push(point.x, point.y, point.z)
@@ -754,7 +847,7 @@ export async function buildCabinWorld(
       mesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
       mesh.geometry.setIndex(indices)
       mesh.geometry.computeBoundingSphere()
-      if (water && riverReady) river?.resizeWater(mesh.geometry, columns)
+      if (water && riverReady) river?.resizeWater(mesh.geometry)
     }
     ink?.refresh()
   }
@@ -829,18 +922,21 @@ export async function buildCabinWorld(
       riverReady && camera
         ? THREE.MathUtils.smootherstep(
             camera.position.z,
-            entry.z - Math.min(400, (entry.z - HOME_POSITION.z) * 0.23),
-            entry.z + 130,
+            entry.z - Math.min(620, (entry.z - HOME_POSITION.z) * 0.6),
+            entry.z - Math.min(165, (entry.z - HOME_POSITION.z) * 0.26),
           )
         : 0
     homeUniforms.uLandscapeBlend.value = landscapeBlend
-    if (options.river) exteriorMaterial.depthWrite = landscapeBlend === 0
     if (riverReady && camera) river?.update(camera, seconds, landscapeBlend)
     // The photographed interior is a one-sided wall assembly, like the shipped
     // room's wall cutaways. Cull its whole rear, including bevels, when the eye
     // is outside. While crossing the aperture the frame is out of view already;
     // it never fades or swaps materials while viewed from inside the room.
     interior.visible = !camera || camera.position.z <= REAR_WINDOW_Z
+    for (const { wall, pane } of panes) {
+      pane.visible = wall.visible && model.visible
+      pane.material.uniforms.fade.value = (wall.material as THREE.Material).opacity
+    }
     model.visible = true
     const stage =
       publish && typeof document !== "undefined"
