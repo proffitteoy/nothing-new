@@ -4,6 +4,52 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import * as THREE from "three"
 import { MeshoptDecoder } from "meshoptimizer"
+import { buildShore, RIVER_COLUMNS, riverLevel } from "./river-shore"
+
+test("gravel fans meet the sloping water, expose dry ground and sit above a submerged bed", () => {
+  const geometry = new THREE.PlaneGeometry(32, 1150, RIVER_COLUMNS, 290)
+  geometry.translate(0, -577.6, 0)
+  const template = new THREE.Mesh(geometry)
+  template.rotation.x = -Math.PI / 2 - Math.atan(0.006)
+  template.updateMatrix()
+  const bed = new THREE.Mesh(geometry.clone())
+  const { shore, pebbles, showStones, headlands, contact } = buildShore(template, bed)
+  assert.ok(contact.image.data)
+  assert.ok(contact.image.data.some((value) => value > 100))
+  assert.equal(contact.image.data[320 * 1024 + 768], 0)
+  assert.ok(headlands.some((p) => p.x < 0) && headlands.some((p) => p.x > 0))
+  const eye = new THREE.Vector3(0, 3, 990)
+  showStones(eye)
+  assert.ok(pebbles.count > 0 && pebbles.count < pebbles.instanceMatrix.count)
+  const p = shore.geometry.getAttribute("position")
+  let edge = 0,
+    wet = 0,
+    dry = 0
+  for (let i = 0; i < p.count; i++) {
+    const z = p.getZ(i)
+    if (z < -80) continue
+    const above = p.getY(i) - riverLevel(z)
+    if (Math.abs(above) < 0.025) edge++
+    if (above < -0.2) wet++
+    if (above > 0.25) dry++
+  }
+  assert.ok(edge > 300 && dry > 1000 && wet > 1000)
+  const gravel = new THREE.Matrix4()
+  let exposed = 0
+  for (let i = 0; i < pebbles.count; i++) {
+    pebbles.getMatrixAt(i, gravel)
+    const point = new THREE.Vector3().setFromMatrixPosition(gravel)
+    assert.ok(point.distanceTo(eye) <= 110 && point.z >= eye.z - 4)
+    const { y, z } = point
+    if (y > riverLevel(z)) exposed++
+  }
+  assert.ok(exposed > pebbles.count * 0.4)
+  showStones(new THREE.Vector3(0, 10, -600))
+  assert.equal(pebbles.count, 0)
+  bed.geometry.computeBoundingBox()
+  assert.ok(bed.geometry.boundingBox!.max.z < 0)
+  assert.ok(bed.geometry.boundingBox!.min.z < -1.4)
+})
 
 const assetRoot = new URL("../public/home-river/", import.meta.url)
 const manifest = JSON.parse(readFileSync(new URL("manifest.json", assetRoot), "utf8")) as {
