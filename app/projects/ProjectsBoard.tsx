@@ -155,14 +155,14 @@ export default function ProjectsBoard() {
         aria-labelledby="study-title"
         data-room-status={staticView ? "static" : status}
       >
-        <header className={styles.heading} data-field-obstacle>
+        <header className={styles.heading}>
           <p className={styles.eyebrow}>
             <span /> 阿的工作台
           </p>
           <h1 id="study-title">研究小屋</h1>
           <p className={styles.subtitle}>研究、构建，也持续记录。</p>
         </header>
-        <div className={styles.topActions} data-field-obstacle>
+        <div className={styles.topActions}>
           <Link href="/" className={styles.iconButton} aria-label="回到首页">
             <ArrowLeft size={18} />
           </Link>
@@ -192,7 +192,7 @@ export default function ProjectsBoard() {
             onChoose={choose}
           />
         )}
-        <div className={styles.caption} data-field-obstacle>
+        <div className={styles.caption}>
           <span className={styles.captionLine} />
           <p>
             问题写在纸上，
@@ -201,12 +201,12 @@ export default function ProjectsBoard() {
           </p>
           <small>数学研究 · 工具建设 · 开源协作</small>
         </div>
-        <div className={styles.toolbar} data-field-obstacle>
+        <div className={styles.toolbar}>
           <details ref={directory} className={styles.directory}>
             <summary ref={directoryToggle} className={styles.directoryToggle}>
               <List size={16} /> 项目目录 <span>06</span>
             </summary>
-            <div className={styles.directoryBody} data-field-obstacle>
+            <div className={styles.directoryBody}>
               {[false, true].map((contribution) => (
                 <section
                   key={String(contribution)}
@@ -335,7 +335,6 @@ export default function ProjectsBoard() {
             aria-modal="false"
             aria-labelledby="room-detail-title"
             tabIndex={-1}
-            data-field-obstacle
           >
             <button
               type="button"

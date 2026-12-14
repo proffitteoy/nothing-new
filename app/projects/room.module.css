@@ -203,6 +203,16 @@
   color: var(--muted);
   border-color: var(--line);
 }
+.scene[data-labels="false"] .hotspot:not(:hover, :focus-visible, [data-active="true"]) .dot {
+  color: transparent;
+  width: 9px;
+  height: 9px;
+  border: 1px solid #fff9e4;
+  background: #fbdd97;
+  box-shadow:
+    0 0 0 3px #2d302b57,
+    0 1px 6px #15160f4a;
+}
 .hotspot:hover .dot,
 .hotspot:focus-visible .dot,
 .hotspot[data-active="true"] .dot {
@@ -938,7 +948,13 @@
   display: none;
 }
 
-.heading h1, .directoryBody h2, .panel h2, .category, .tags li { color: var(--page-heading); }
+.heading h1,
+.directoryBody h2,
+.panel h2,
+.category,
+.tags li {
+  color: var(--page-heading);
+}
 .sceneTools button[aria-pressed="true"] {
   background: var(--core-selected);
   color: var(--core-accent);

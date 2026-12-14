@@ -277,7 +277,6 @@ export default function FriendsBoard() {
                   }}
                 >
                   <a
-                    data-field-obstacle
                     href={friend.url}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -347,7 +346,6 @@ export default function FriendsBoard() {
           id="friend-application"
           aria-labelledby="friend-application-title"
           className={styles.application}
-          data-field-obstacle
         >
           <div className={styles.applicationNote}>
             <h2 id="friend-application-title">交换友链</h2>

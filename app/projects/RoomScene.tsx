@@ -12,8 +12,8 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { lifeObjects, projects, roomTargets, type RoomTarget } from "./projects"
 import styles from "./room.module.css"
 import { useHomeProjectState } from "../../components/HomeProjectNavigation"
-import { buildCabinWorld, clearRearWindow } from "../../lib/cabin-world"
-import { directWorldCamera, DESK_TARGET } from "../../lib/world-camera"
+import { buildCabinWorld, clearRearWindow, floorOcclusion } from "../../lib/cabin-world"
+import { directWorldCamera, DESK_TARGET, OUTDOOR_FAR } from "../../lib/world-camera"
 import { SPECTRAL_PLAYBACK_RATE } from "../../lib/spectral-field"
 
 export type RoomSceneProps = {
@@ -129,9 +129,9 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     environmentScene.dispose()
     pmrem.dispose()
     scene.environment = environment.texture
-    scene.environmentIntensity = 0.7
-    const daylight = new THREE.DirectionalLight(0xfff8ee, 2.4)
-    daylight.position.set(-1.6, 4, -0.7)
+    scene.environmentIntensity = 0.36
+    const daylight = new THREE.DirectionalLight(0xffedd0, 2.85)
+    daylight.position.set(-3.85, 3.5, -1.25)
     daylight.target.position.set(0, 0.5, -0.2)
     daylight.castShadow = true
     daylight.shadow.mapSize.set(2048, 2048)
@@ -143,15 +143,20 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       near: 0.2,
       far: 10,
     })
-    daylight.shadow.normalBias = 0.012
+    daylight.shadow.normalBias = 0.004
     daylight.shadow.bias = -0.00015
-    daylight.shadow.radius = 4
+    daylight.shadow.radius = 2.5
     daylight.shadow.blurSamples = 8
     daylight.shadow.needsUpdate = true
     // Camera motion and water animation do not change room shadow casters.
     // Preserve the full VSM map, updating it when a caster actually changes.
     daylight.shadow.autoUpdate = !unified
     scene.add(daylight, daylight.target)
+    // Cone starts just below the actual bulb in the orange reading lamp.
+    const taskLight = new THREE.SpotLight(0xffc183, 1.15, 1.32, 0.81, 0.78)
+    taskLight.position.set(-1.19, 1.205, -0.645)
+    taskLight.target.position.set(-0.93, 0.74, -0.22)
+    scene.add(taskLight, taskLight.target)
     const camera = new THREE.PerspectiveCamera(47, 1, 0.05, unified ? 700 : 35)
     const controls = new OrbitControls(camera, canvas)
     controls.enablePan = false
@@ -418,8 +423,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           if (t === 1) returnStarted = 0
         }
       }
-      if (unified && (!narrative || returnStarted) && camera.far !== 6500) {
-        camera.far = 6500
+      if (unified && (!narrative || returnStarted) && camera.far !== OUTDOOR_FAR) {
+        camera.far = OUTDOOR_FAR
         camera.updateProjectionMatrix()
       }
       if (document.documentElement.dataset.startupPhase === "ready" && !isReduced())
@@ -493,7 +498,13 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             (child.material instanceof THREE.MeshStandardMaterial ||
               child.material instanceof THREE.MeshBasicMaterial)
           )
-            child.material.color.set(active ? 0xc7dcff : 0xffffff)
+            child.material.color.set(
+              active
+                ? 0xc7dcff
+                : child.material instanceof THREE.MeshBasicMaterial
+                  ? 0xd3dee7
+                  : 0xffffff,
+            )
         })
       }
       signalNodes.visible = highlighted === "rumor" && !latest.current.paused
@@ -510,6 +521,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         const outdoors = unified && camera.position.z > 12
         scene.environment = outdoors ? null : environment.texture
         daylight.visible = !outdoors
+        taskLight.visible = !outdoors
         renderer.info.reset()
         renderer.render(scene, camera)
         if (!reportedReady) {
@@ -799,6 +811,17 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             const mat = object.material as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial
             mat.side = THREE.DoubleSide
             mat.toneMapped = mat instanceof THREE.MeshStandardMaterial
+            if (mat instanceof THREE.MeshStandardMaterial) {
+              if (mat.aoMap) mat.aoMapIntensity = 1.35
+              if (mat.emissiveMap) mat.emissiveIntensity = 0.42
+              if (mat.name === "Pale oak floor") {
+                mat.color.set(0xc3a784)
+                mat.aoMap = floorOcclusion(object)
+              }
+              if (object.name.startsWith("wall_")) mat.color.set(0xf4e9d6)
+              if (mat.name === "Interior PBR surfaces" && object.parent?.name === "room")
+                mat.color.set(0xead5ba)
+            }
             for (const texture of Object.values(mat)) {
               if (!(texture instanceof THREE.Texture)) continue
               texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())

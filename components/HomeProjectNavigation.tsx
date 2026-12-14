@@ -15,9 +15,15 @@ import {
   type ReactNode,
 } from "react"
 import { usePathname, useRouter } from "next/navigation"
-import { homeProjectProgress, homeProjectScroll, isMobileHomeClient } from "../lib/home-scene"
+import {
+  dampWorldProgress,
+  homeProjectProgress,
+  homeProjectScroll,
+  isMobileHomeClient,
+  LAKE_LOADING_LIMIT,
+  LAKE_SCREENS,
+} from "../lib/home-scene"
 import { preloadRoomAssets } from "../app/projects/room-preload"
-import { dampWorldProgress } from "../lib/home-scene"
 import type { RoomSceneProps } from "../app/projects/RoomScene"
 
 const UnifiedScene = dynamic(
@@ -229,14 +235,18 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       )
         return
       let target = homeProjectProgress(root.scrollTop, height.current)
-      if (!riverReady() && target > 0) {
-        target = 0
-        root.scrollTop = homeProjectScroll(0, height.current)
+      const ready = riverReady()
+      if (!ready && target > 0) {
+        if (target > LAKE_LOADING_LIMIT) {
+          target = LAKE_LOADING_LIMIT
+          root.scrollTop = homeProjectScroll(target, height.current)
+        }
         root.dispatchEvent(new Event("home-river-request"))
       }
       const dt = previousTime ? Math.min((now - previousTime) / 1000, 0.05) : 1 / 60
       previousTime = now
-      const current = riverReady() ? progress.current : Math.min(0, progress.current)
+      // A checkpoint in the valley can be restored before the GLB arrives.
+      const current = ready ? progress.current : Math.min(progress.current, LAKE_LOADING_LIMIT)
       const p = blocked()
         ? current
         : reduced.matches
@@ -445,7 +455,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       {active ? (
         <div
           data-home-project-track
-          style={{ height: "1500dvh", position: "relative", flexShrink: 0 }}
+          style={{ height: `${(3 + LAKE_SCREENS) * 100}dvh`, position: "relative", flexShrink: 0 }}
         >
           <div
             style={{

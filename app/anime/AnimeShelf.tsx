@@ -210,7 +210,6 @@ function SectionHeading({
   const Icon = icon === "play" ? Sparkles : Star
   return (
     <div
-      data-field-obstacle
       className="mb-5 flex items-end gap-3 px-1"
     >
       <div>
@@ -240,7 +239,6 @@ function AnimeGrid({
         const title = getAnimeTitle(anime)
         return (
           <a
-            data-field-obstacle
             key={anime.id}
             href={`https://bgm.tv/subject/${anime.id}`}
             target="_blank"
@@ -278,7 +276,6 @@ function AnimeGrid({
 function EmptyShelf({ message }: { message: string }) {
   return (
     <div
-      data-field-obstacle
       className="rounded-[1.75rem] border border-dashed border-[var(--site-line)] bg-[var(--site-surface)] px-6 py-14 text-center shadow-lg"
     >
       <Clapperboard className="mx-auto h-8 w-8 text-[var(--site-accent)]" aria-hidden="true" />
@@ -301,7 +298,6 @@ function LoadMoreControl({
     <div ref={containerRef} className="relative mt-8 flex flex-col items-center pt-8">
       <div className="pointer-events-none absolute inset-x-0 -top-20 h-28 bg-gradient-to-b from-transparent to-white/20" />
       <button
-        data-field-obstacle
         type="button"
         onClick={onLoadMore}
         className="relative inline-flex items-center gap-2 rounded-full border border-[var(--core-border)] bg-[var(--core-surface)] px-5 py-3 text-xs font-black text-[var(--site-ink)] shadow-lg transition hover:-translate-y-0.5 hover:border-[var(--site-accent)] hover:text-[var(--site-accent)]"
@@ -325,7 +321,6 @@ function ShelfState({
   return (
     <main data-page-palette="anime" className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-24 pt-20 sm:px-6 lg:px-10">
       <div
-        data-field-obstacle
         className="mt-8 rounded-[1.75rem] border border-[var(--site-line)] bg-[var(--site-surface)] px-6 py-16 text-center shadow-xl"
       >
         <Clapperboard className="mx-auto h-9 w-9 text-[var(--site-accent)]" aria-hidden="true" />

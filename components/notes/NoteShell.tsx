@@ -34,7 +34,6 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
 
           <section className="min-w-0 max-w-full overflow-hidden">
             <header
-              data-field-obstacle
               className="mb-5 rounded-2xl border border-[var(--site-line)] bg-[var(--site-surface)] p-6 shadow-[0_20px_55px_-42px_rgba(23,50,79,0.65)] sm:p-8"
             >
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-[var(--site-muted)] md:text-[13px]">
@@ -71,7 +70,6 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
 
             {note.toc.length > 0 && (
               <details
-                data-field-obstacle
                 className="mb-5 rounded-xl border border-[var(--site-line)] bg-[var(--site-surface)] p-4 text-sm shadow-sm lg:hidden"
               >
                 <summary className="cursor-pointer font-black text-[var(--site-ink)]">
@@ -96,7 +94,6 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
             )}
 
             <div
-              data-field-obstacle
               className="quartz-note page min-h-0 min-w-0 !max-w-full overflow-hidden rounded-2xl border border-[var(--site-line)] !bg-[var(--site-surface)] p-5 shadow-[0_24px_62px_-44px_rgba(23,50,79,0.68)] sm:p-8 md:p-10"
             >
               <article
@@ -108,7 +105,6 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
 
             {note.backlinks.length > 0 && (
               <section
-                data-field-obstacle
                 className="mt-5 rounded-2xl border border-[var(--site-line)] bg-[var(--site-surface)] p-5 lg:hidden"
               >
                 <h2 className="flex items-center gap-2 text-sm font-black text-[var(--site-ink)]">
@@ -135,7 +131,6 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
             <div className="sticky top-24 space-y-4">
               {note.toc.length > 0 && (
                 <nav
-                  data-field-obstacle
                   className="rounded-2xl border border-[var(--site-line)] bg-[var(--site-surface)] p-5 shadow-[0_14px_38px_-28px_rgba(23,50,79,0.55)]"
                 >
                   <h2 className="flex items-center gap-2 text-sm font-black text-[var(--site-ink)]">
@@ -162,7 +157,6 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
 
               {note.backlinks.length > 0 && (
                 <section
-                  data-field-obstacle
                   className="rounded-2xl border border-[var(--site-line)] bg-[var(--site-surface)] p-5 shadow-[0_14px_38px_-28px_rgba(23,50,79,0.55)]"
                 >
                   <h2 className="flex items-center gap-2 text-sm font-black text-[var(--site-ink)]">

@@ -250,7 +250,6 @@ export default function NoteExplorer({
     <>
       <aside className="hidden lg:block" aria-label="笔记探索栏">
         <div
-          data-field-obstacle
           className="sticky top-24 rounded-2xl border border-[var(--site-line)] bg-[var(--site-surface)] p-4 shadow-[0_14px_38px_-28px_rgba(23,50,79,0.55)]"
         >
           <ExplorerPanel
@@ -264,7 +263,6 @@ export default function NoteExplorer({
 
       <details
         onToggle={(event) => setMobileOpen(event.currentTarget.open)}
-        data-field-obstacle
         className="rounded-xl border border-[var(--site-line)] bg-[var(--site-surface)] p-4 shadow-sm lg:hidden"
       >
         <summary className="cursor-pointer font-bold text-[var(--site-ink)]">探索笔记</summary>

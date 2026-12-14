@@ -31,9 +31,10 @@ test("camera endpoints match the home window and original project camera exactly
     assert.equal(camera.fov, progress === 0 ? HOME_FOV : 47)
   }
   directWorldCamera(camera, 1)
-  assert.ok(Math.abs(camera.position.y - LAKE_LEVEL - 16.9844) < 1e-8)
+  assert.ok(Math.abs(camera.position.y - LAKE_LEVEL - 8.5344) < 1e-8)
+  assert.ok(Math.abs(camera.position.x + 76) < 1e-8)
   assert.ok(Math.abs(camera.position.z - mountainEntry(1440, 900).z - 1000) < 1e-9)
-  assert.equal(camera.far, 6500)
+  assert.ok(camera.far > 10000)
 })
 
 test("both camera branches are continuous and exactly reversible", () => {
@@ -114,11 +115,20 @@ test("backtrack leaves the rear window and turns towards the same room's desk", 
     assert.ok(camera.position.y >= 1.57 && camera.position.y <= 1.93, "no rise or roof view")
     assert.ok(Math.abs(camera.position.x) < 2.0, "no exterior orbit")
     assert.ok(camera.position.z > -1.6 && camera.position.z <= DESK_POSITION.z + 1e-8)
-    if (t <= 0.4)
+    if (t <= 0.23)
       assert.ok(
         camera.getWorldDirection(new THREE.Vector3()).z > 0.95,
         "keep looking at the rear window until the turn",
       )
+    if (t === 0.5)
+      assert.ok(
+        camera.getWorldDirection(new THREE.Vector3()).x < -0.95,
+        "turn through the side window",
+      )
+    assert.ok(
+      Math.abs(new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).y) < 1e-6,
+      "level horizon",
+    )
   }
   assert.ok(camera.getWorldDirection(new THREE.Vector3()).dot(windowDirection) < -0.9)
   assert.ok(

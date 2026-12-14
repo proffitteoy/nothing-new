@@ -4,9 +4,84 @@ import { readFileSync } from "node:fs"
 import * as THREE from "three"
 import { Reflector } from "three/addons/objects/Reflector.js"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
-import { buildCabinWorld, clearRearWindow } from "./cabin-world"
-import { directWorldCamera, HOME_POSITION } from "./world-camera"
+import { buildCabinWorld, clearRearWindow, floorOcclusion } from "./cabin-world"
+import { directWorldCamera, HOME_POSITION, LAKE_LEVEL } from "./world-camera"
+import { LAKE_LOADING_LIMIT } from "./home-scene"
 import { decodeProjectRoom } from "../scripts/project-room-test-utils"
+
+test("the horizon stays behind the banks across viewport changes and has no bent shoreline", async () => {
+  const scene = new THREE.Scene()
+  const load = THREE.TextureLoader.prototype.loadAsync
+  THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture()
+  try {
+    const world = await buildCabinWorld(scene, new THREE.Group(), undefined, { river: true })
+    const mountain = scene.getObjectByName("distant-mountains") as THREE.Mesh
+    const lake = scene.getObjectByName("lake-water") as Reflector
+    const camera = new THREE.PerspectiveCamera()
+    for (const [w, h] of [
+      [1430, 900],
+      [1910, 1080],
+      [2560, 1080],
+      [700, 800],
+    ]) {
+      world.resize(w, h)
+      scene.updateMatrixWorld(true)
+      camera.aspect = w / h
+      camera.updateProjectionMatrix()
+      const horizon = new THREE.Box3().setFromObject(mountain)
+      const water = new THREE.Box3().setFromObject(lake)
+      assert.ok(horizon.min.z > world.riverEntry.z + 1803)
+      assert.ok(horizon.max.z - horizon.min.z < 0.001)
+      assert.ok(Math.abs(water.max.y - LAKE_LEVEL) < 0.0001)
+      assert.ok(Math.abs(water.max.z - world.riverEntry.z - 2.6) < 0.001)
+      directWorldCamera(camera, LAKE_LOADING_LIMIT, world.route)
+      assert.ok(
+        camera.position.z <
+          world.riverEntry.z - Math.min(620, 0.6 * (world.riverEntry.z - HOME_POSITION.z)),
+      )
+      // At a bend the screen edge can be much farther from the camera
+      // than the centre of the backdrop, especially at 16:9.
+      for (let i = 0; i <= 100; i++) {
+        directWorldCamera(camera, i / 100, world.route)
+        camera.updateMatrixWorld()
+        for (const x of [-1, 1])
+          for (const y of [-1, 1]) {
+            const ray = new THREE.Vector3(x, y, 0.5).unproject(camera).sub(camera.position)
+            const hit = ray
+              .multiplyScalar((horizon.min.z - camera.position.z) / ray.z)
+              .add(camera.position)
+            assert.ok(hit.x >= horizon.min.x && hit.x <= horizon.max.x)
+            assert.ok(hit.y >= horizon.min.y && hit.y <= horizon.max.y)
+            assert.ok(-hit.applyMatrix4(camera.matrixWorldInverse).z < camera.far)
+          }
+      }
+    }
+    world.dispose()
+    lake.getRenderTarget().dispose()
+  } finally {
+    THREE.TextureLoader.prototype.loadAsync = load
+  }
+})
+
+test("floor shading follows the feet and leaves the oak texture coordinates intact", () => {
+  const room = new THREE.Group()
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.04, 4.5))
+  const wood = floor.geometry.getAttribute("uv").clone()
+  floor.geometry.setAttribute("uv1", wood.clone())
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.04, 0.035))
+  foot.position.set(1.125, 0.04, 1.125)
+  room.add(floor, foot)
+  room.updateMatrixWorld()
+  const ao = floorOcclusion(floor)
+  assert.ok(ao.image.data)
+  const footShade = ao.image.data[192 * 256 + 192]
+  const openFloor = ao.image.data[192 * 256 + 160]
+  const deskShade = ao.image.data[91 * 256 + 115]
+  assert.ok(footShade > 60 && footShade < deskShade)
+  assert.ok(deskShade < openFloor && openFloor > 245)
+  assert.deepEqual(floor.geometry.getAttribute("uv1").array, wood.array)
+  ao.dispose()
+})
 
 test("home and projects share one physical room and one set of workstation objects", async () => {
   const bytes = readFileSync(new URL("../public/projects-room/study.glb", import.meta.url))

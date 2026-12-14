@@ -52,7 +52,7 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
   return (
     <main data-page-palette="chatter" className={styles.board} aria-labelledby="chatter-title">
       <h1 id="chatter-title" className="sr-only">杂谈</h1>
-      <div data-field-obstacle className={styles.compactSearch}>
+      <div className={styles.compactSearch}>
         <div className={styles.search} role="search" aria-label="杂谈搜索">
           <Search size={17} aria-hidden="true" />
           <label className="sr-only" htmlFor="chatter-search">
@@ -94,7 +94,7 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
           ))}
         </div>
       ) : (
-        <div data-field-obstacle className={styles.empty}>
+        <div className={styles.empty}>
           <h2>没有找到符合当前搜索的内容。</h2>
           {searchQuery && (
             <button type="button" onClick={() => setSearchQuery("")}>
@@ -135,7 +135,6 @@ function ChatterCard({
   return (
     <article ref={elementRef} className={styles.article} data-kind={item.kind}>
       <Link
-        data-field-obstacle
         href={item.route}
         className={styles.card}
         style={{ "--cover-ratio": ratio } as CSSProperties}

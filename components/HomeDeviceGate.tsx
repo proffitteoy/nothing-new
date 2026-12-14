@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic"
 import { useEffect, useSyncExternalStore } from "react"
 import Link from "next/link"
-import { createHomeVisitClock, isMobileHomeClient } from "../lib/home-scene"
+import { isMobileHomeClient } from "../lib/home-scene"
 
 const HomeScene = dynamic(() => import("./HomeScene"), { ssr: false })
 const subscribe = () => () => {}
@@ -12,23 +12,7 @@ const desktop = () => !isMobileHomeClient()
 export default function HomeDeviceGate({ blogHref }: { blogHref: string }) {
   const allowed = useSyncExternalStore(subscribe, desktop, () => false)
   useEffect(() => {
-    if (isMobileHomeClient()) {
-      location.replace("/blog")
-      return
-    }
-    if (!window.__homeVisitClock) {
-      const clock = createHomeVisitClock(performance.now(), !document.hidden)
-      const visibility = () => clock.visibility(performance.now(), !document.hidden)
-      document.addEventListener("visibilitychange", visibility)
-      window.__homeVisitClock = {
-        ...clock,
-        stop: () => document.removeEventListener("visibilitychange", visibility),
-      }
-    }
-    return () => {
-      window.__homeVisitClock?.stop()
-      delete window.__homeVisitClock
-    }
+    if (isMobileHomeClient()) location.replace("/blog")
   }, [])
   return allowed ? (
     <HomeScene blogHref={blogHref} />

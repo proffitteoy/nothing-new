@@ -179,7 +179,7 @@ export default function PaperLibrary({
   return (
     <main data-page-palette="papers" className={`${reading.panel} ${styles.page}`}>
       <h1 className="sr-only">论文</h1>
-      <section className={styles.catalogue} aria-label="论文目录" data-field-obstacle>
+      <section className={styles.catalogue} aria-label="论文目录">
         <div className={styles.toolbar}>
           <div className={styles.tabs} role="group" aria-label="论文视图">
             {[
