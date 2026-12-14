@@ -83,7 +83,7 @@ def main():
                     page = session["page"]
                     pause(page, False)
                     page.evaluate("""p=>{const root=document.getElementById('app-scroll-root');
-                        root.scrollTop=(2+(p<0?2:12)*p)*root.clientHeight;root.dispatchEvent(new Event('scroll'))}
+                        root.scrollTop=(2+(p<0?2:root.scrollHeight/root.clientHeight-3)*p)*root.clientHeight;root.dispatchEvent(new Event('scroll'))}
                     """, progress)
                     page.wait_for_function("p=>Math.abs(Number(document.getElementById('app-scroll-root').dataset.homeProjectProgress)-p)<.00002", arg=progress, timeout=30000)
                     if progress > 0.8:

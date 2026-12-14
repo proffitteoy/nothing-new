@@ -305,7 +305,7 @@ def at_home_eye(page):
     # Pointer observation displaces the physical eye by up to 12mm/8mm.
     page.wait_for_function("""()=>{const c=document.querySelector('[data-world-canvas]');
         if(!c?.dataset.cameraPosition)return false;
-        return c.dataset.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[0,1.92,.5][i])<[.013,.009,.00001][i]);}""")
+        return c.dataset.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[0,1.68,-.08][i])<[.013,.009,.00001][i]);}""")
 
 
 def return_window(page):
@@ -380,8 +380,8 @@ def connection_checks(browser):
     reveal_samples = []
     # Small departures exposed the old double-landscape crossfade. Inspect the
     # actual rendered program at these positions, not just the two endpoints.
-    for value in [-.01, -.03, -.06, -.2, -.45, .01, .03, .06, .12, .25, .32, .4, .5, .72, .76, .78, .80, .82, .84, .9, 1, 0]:
-        page.locator('#app-scroll-root').evaluate('(r,p)=>r.scrollTop=(2+(p<0?2:12)*p)*r.clientHeight', value)
+    for value in [-.01, -.03, -.06, -.2, -.45, .01, .03, .06, .12, .25, .32, .4, .45, .5, .53, .55, .56, .57, .6, .65, .72, .76, .78, .80, .82, .84, .9, 1, 0]:
+        page.locator('#app-scroll-root').evaluate('(r,p)=>r.scrollTop=(2+(p<0?2:6)*p)*r.clientHeight', value)
         page.wait_for_function('(p)=>Math.abs(Number(document.getElementById("app-scroll-root").dataset.homeProjectProgress)-p)<.00001', arg=value)
         assert world.evaluate("c=>c.isConnected&&c===document.querySelector('[data-world-canvas]')")
         if value != 0:
@@ -393,8 +393,8 @@ def connection_checks(browser):
         else:
             pose = [float(n) for n in page.locator('[data-world-canvas]').get_attribute('data-camera-position').split(',')]
             entry = [float(n) for n in page.locator('[data-world-canvas]').get_attribute('data-river-entry').split(',')]
-            if pose[2] <= entry[2]-400: assert reveal == 0, (pose, entry, reveal)
-            if 0 < reveal < 1: assert entry[2]-400 < pose[2] < entry[2]+130, (pose, entry, reveal)
+            if pose[2] <= entry[2]-min(620, .6*(entry[2]+.08)): assert reveal == 0, (pose, entry, reveal)
+            if 0 < reveal < 1: assert entry[2]-min(620, .6*(entry[2]+.08)) < pose[2] < entry[2]-min(165, .26*(entry[2]+.08)), (pose, entry, reveal)
             reveal_samples.append({'progress': value, 'reveal': reveal, 'position': pose, 'entry': entry})
         shot(page, 'path-' + str(value).replace('.', '_'))
     assert reveal_samples[0]['reveal'] == 0, reveal_samples
@@ -405,7 +405,7 @@ def connection_checks(browser):
     check_world_materials(page)
     # Inspect the water plane again inside the river; local slopes must not tilt
     # the entire lake or displace the photographic mountain vertices.
-    page.locator('#app-scroll-root').evaluate('r=>r.scrollTop=14*r.clientHeight')
+    page.locator('#app-scroll-root').evaluate('r=>r.scrollTop=8*r.clientHeight')
     page.wait_for_function("document.querySelector('[data-world-canvas]').dataset.riverReveal==='1.000000'")
     check_world_materials_outdoor = page.evaluate("""()=>new Promise(resolve=>{
       const g=document.querySelector('[data-world-canvas]').getContext('webgl2'), original=g.drawElements;let found={normal:null,morph:null,terrainSeen:false,roomEnvironment:false,daylights:[]};
@@ -429,7 +429,7 @@ def connection_checks(browser):
     results.append('river/shore-calibrated-entry/horizontal-lake/fixed-photo/no-navigation-hints')
     results.append('initial-small-scroll/midpoints/no-full-photo-overlay/reverse')
     for value in [-0.46, 0.35, -0.46, 0]:
-        page.locator('#app-scroll-root').evaluate('(el,p) => el.scrollTop = (2 + (p<0?2:12)*p) * el.clientHeight', value)
+        page.locator('#app-scroll-root').evaluate('(el,p) => el.scrollTop = (2 + (p<0?2:6)*p) * el.clientHeight', value)
         page.wait_for_function('(p) => Math.abs(Number(document.getElementById("app-scroll-root").dataset.homeProjectProgress)-p)<0.00001', arg=value)
         page.wait_for_timeout(250)
         if value == -0.46:
@@ -541,7 +541,7 @@ def connection_checks(browser):
     page.mouse.move(720, 400)
     page.mouse.wheel(0, 12000)
     expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'landscape')
-    page.wait_for_function("(()=>{const d=document.querySelector('[data-world-canvas]').dataset;const e=d.riverEntry.split(',').map(Number);return d.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[e[0]-82,e[1]+16.9844,e[2]+1000][i])<.00002);})()")
+    page.wait_for_function("(()=>{const d=document.querySelector('[data-world-canvas]').dataset;const e=d.riverEntry.split(',').map(Number);return d.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[e[0]-76,e[1]+8.5344,e[2]+1000][i])<.00002);})()")
     expect(page.locator('canvas')).to_have_count(1)
     assert page.locator('[data-home-ui]').evaluate('el => el.inert')
     shot(page, 'unified-lake')
@@ -556,7 +556,7 @@ def connection_checks(browser):
     page.wait_for_function("""() => {
         const root=document.getElementById('app-scroll-root');
         const distance=root.scrollTop/root.clientHeight-2;
-        const target=Math.max(-1,Math.min(1,distance/(distance<0?2:12)));
+        const target=Math.max(-1,Math.min(1,distance/(distance<0?2:6)));
         return root.dataset.homeProjectProgress===target.toFixed(5);
     }""", timeout=5000)
     stopped = page.locator('#app-scroll-root').get_attribute('data-home-project-progress')
@@ -568,7 +568,7 @@ def connection_checks(browser):
     assert not page.locator('[data-home-ui]').evaluate('el => el.inert')
     at_home_eye(page)
     results.append('three-states/native-wheel-reversal/same-audio')
-    page.locator('#app-scroll-root').evaluate('el => el.scrollTop = 5 * el.clientHeight')
+    page.locator('#app-scroll-root').evaluate('el => el.scrollTop = 3.5 * el.clientHeight')
     expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress', '0.25000')
     page.goto(args.url + '/about', wait_until='domcontentloaded')
     page.wait_for_url(args.url + '/about')
@@ -625,7 +625,7 @@ def connection_checks(browser):
             page.mouse.move(width//2,height//2)
             page.mouse.wheel(0,12000)
             expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage','landscape')
-            page.wait_for_function("(()=>{const d=document.querySelector('[data-world-canvas]').dataset;const e=d.riverEntry.split(',').map(Number);return d.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[e[0]-82,e[1]+16.9844,e[2]+1000][i])<.00002);})()")
+            page.wait_for_function("(()=>{const d=document.querySelector('[data-world-canvas]').dataset;const e=d.riverEntry.split(',').map(Number);return d.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[e[0]-76,e[1]+8.5344,e[2]+1000][i])<.00002);})()")
             return_window(page)
             results.append('reduced-motion/absolute-camera-sampling')
         page.mouse.move(width//2,height//2)
@@ -700,14 +700,14 @@ def loading_checks(browser):
             else:
                 page.mouse.move(720,450)
                 page.mouse.wheel(0,10000)
-                expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress','0.00000')
+                expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress','0.32000')
                 page.mouse.wheel(0,-5000)
                 page.wait_for_url(args.url + '/projects')
                 ready(page)
                 page.mouse.wheel(0,5000)
                 page.wait_for_url(args.url + '/')
                 page.mouse.wheel(0,10000)
-                expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress','0.00000')
+                expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress','0.32000')
             page.mouse.move(1,1)
             page.wait_for_timeout(200)
             canvas.screenshot(path=str(before))

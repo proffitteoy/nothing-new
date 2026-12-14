@@ -5,13 +5,16 @@ export function dampWorldProgress(current: number, target: number, seconds: numb
 }
 
 // One native scroll axis: room (-1), window (0), landscape (+1).
+export const LAKE_SCREENS = 6
+// Even the shortest supported approach stays on open water at this point.
+export const LAKE_LOADING_LIMIT = 0.32
 export function homeProjectProgress(top: number, height: number) {
   const distance = top / Math.max(1, height) - 2
-  return Math.max(-1, Math.min(1, distance / (distance < 0 ? 2 : 12)))
+  return Math.max(-1, Math.min(1, distance / (distance < 0 ? 2 : LAKE_SCREENS)))
 }
 export function homeProjectScroll(progress: number, height: number) {
   const value = Math.max(-1, Math.min(1, progress))
-  return (2 + (value < 0 ? 2 : 12) * value) * Math.max(1, height)
+  return (2 + (value < 0 ? 2 : LAKE_SCREENS) * value) * Math.max(1, height)
 }
 
 export function isMobileHomeClient() {

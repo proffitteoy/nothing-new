@@ -84,7 +84,7 @@ with sync_playwright() as p:
     page.mouse.move(720,450)
     page.wait_for_timeout(1000)
     if args.valley_only:
-        page.locator('#app-scroll-root').evaluate('e=>e.scrollTop=(2+12*.83)*e.clientHeight')
+        page.locator('#app-scroll-root').evaluate('e=>e.scrollTop=(2+(e.scrollHeight/e.clientHeight-3)*.83)*e.clientHeight')
         page.wait_for_function("document.querySelector('[data-world-canvas]').dataset.riverReveal==='1.000000'")
         page.wait_for_timeout(1000)
     started=perf_counter()
@@ -94,7 +94,7 @@ with sync_playwright() as p:
         elapsed=perf_counter()-started
         progress=min(1,elapsed/20) if elapsed<=20 else max(0,2-elapsed/20)
         if args.valley_only: progress=.83+.17*progress
-        delta=page.locator('#app-scroll-root').evaluate('(e,p)=>(2+12*p)*e.clientHeight-e.scrollTop',progress)
+        delta=page.locator('#app-scroll-root').evaluate('(e,p)=>(2+(e.scrollHeight/e.clientHeight-3)*p)*e.clientHeight-e.scrollTop',progress)
         page.mouse.wheel(0,delta)
         if elapsed<=20 and not args.no_snapshots:
             for target in ([.83,.88,.93,1] if args.valley_only else [0,.2,.3,.4,.5,.6,.75,1]):
