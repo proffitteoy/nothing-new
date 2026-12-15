@@ -1,0 +1,237 @@
+import * as THREE from "three"
+import { type floodplainHeight, riverLevel } from "./river-shore"
+
+// A fan of sword leaves, three upright standards and three drooping falls.
+// Each row is [distance from stem, height, half-width, ridge, edge colour,
+// centre colour]. The pale throat and yellow signal follow the bent petal.
+function plant(flowers: boolean, near: boolean) {
+  const positions: number[] = [],
+    colors: number[] = [],
+    indices: number[] = []
+  const paint = new THREE.Color()
+  function blade(angle: number, rows: number[][]) {
+    const c = Math.cos(angle),
+      s = Math.sin(angle)
+    const petals = near && rows.length > 3
+    const ridges = petals ? [-1, -0.65, -0.34, -0.18, 0, 0.18, 0.34, 0.65, 1] : [-1, 0, 1]
+    for (const [row, [r, y, w, fold, rim, centre]] of rows.entries()) {
+      for (const side of ridges) {
+        const i = positions.length / 3
+        const edge = Math.abs(side)
+        const pleat = petals ? Math.sin(10 * side + row + angle) * w * 0.14 : 0
+        positions.push(
+          c * r - s * w * side,
+          y + fold * (1 - edge * edge) + pleat,
+          s * r + c * w * side,
+        )
+        let tint = side ? rim : centre
+        if (petals && side && edge < 1) {
+          if (centre > 0) tint = edge < 0.3 ? 0xffecb4 : -0.76
+          else tint = (rim * edge + centre * (1 - edge)) * (edge < 0.4 ? 0.69 : 1.13)
+        }
+        // Negative values give the intensity of the individual iris pigment.
+        if (tint < 0) colors.push(tint, 0, 0)
+        else paint.setHex(tint).toArray(colors, i * 3)
+        const j = i - ridges.length
+        if (row && side !== -1) indices.push(j - 1, j, i, j - 1, i, i - 1)
+      }
+    }
+  }
+  for (let i = 0; i < (flowers ? 6 : 8); i++) {
+    const h = (flowers ? 0.66 : 0.41) * (0.76 + 0.23 * Math.sin(i * 3.8))
+    const r = 0.088 + 0.094 * (1 + Math.cos(i * 4.2))
+    const a = i * 2.4
+    if (!near) {
+      const k = positions.length / 3
+      positions.push(
+        -0.017,
+        -0.06,
+        0.012,
+        0.017,
+        -0.06,
+        -0.012,
+        r * Math.cos(a),
+        h,
+        r * Math.sin(a),
+      )
+      for (const color of [0x0f251c, 0x253827, i % 3 ? 0x67834a : 0x9ca54a])
+        colors.push(...paint.setHex(color).toArray())
+      indices.push(k, k + 1, k + 2)
+    } else
+      blade(a, [
+        [0, -0.055, 0.016, 0, 0x182e1d, 0x294328],
+        [0.27 * r, 0.61 * h, 0.018, 0.009, 0x395d42, 0x7f934d],
+        [r, h, 0, 0, 0x91a85a, 0xbdc87b],
+      ])
+  }
+  if (flowers) {
+    for (const a of [0, Math.PI / 2])
+      blade(a, [
+        [0, 0, 0.008, 0, 0x314925, 0x4c6b31],
+        [0, 0.665, 0.005, 0, 0x749344, 0x93a960],
+      ])
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3
+      blade(
+        a,
+        near
+          ? [
+              [0, 0.65, 0.009, 0.002, -0.42, -0.62],
+              [0.044, 0.698, 0.028, 0.016, -0.8, -1.35],
+              [0.048, 0.754, 0.04, 0.013, -1.08, -1.54],
+              [0.035, 0.779, 0.029, 0.006, -1.75, -1.98],
+              [0.022, 0.791, 0.009, 0, -1.92, -1.4],
+            ]
+          : [
+              [0, 0.65, 0.02, 0, -0.5, -1.1],
+              [0.057, 0.74, 0.05, 0, -1.1, -1.7],
+              [0.023, 0.81, 0.008, 0, -1.7, -2],
+            ],
+      )
+      blade(
+        a + Math.PI / 3,
+        near
+          ? [
+              [0, 0.653, 0.009, 0.004, 0xe7e0c9, 0xffca38],
+              [0.037, 0.679, 0.018, 0.006, 0xfff3cf, 0xffce2e],
+              [0.066, 0.67, 0.035, 0.005, -1.3, 0xffdf66],
+              [0.096, 0.651, 0.048, -0.008, -1.09, -1.68],
+              [0.112, 0.617, 0.05, -0.01, -1.09, -0.76],
+              [0.117, 0.596, 0.033, -0.004, -1.37, -1.18],
+              [0.111, 0.592, 0.009, -0.003, -1.75, -1.4],
+            ]
+          : [
+              [0, 0.66, 0.018, 0, -0.72, 0xffdb7b],
+              [0.08, 0.674, 0.052, 0, -1.4, -1.6],
+              [0.115, 0.593, 0.018, 0, -0.78, -0.67],
+            ],
+      )
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
+  geometry.setIndex(indices)
+  return geometry
+}
+
+export function buildIrises(
+  seconds: { value: number },
+  barHeight: typeof floodplainHeight,
+  marsh: THREE.Vector3[],
+) {
+  const meadow = new THREE.Group()
+  meadow.name = "iris-floodplain"
+  const material = new THREE.ShaderMaterial({
+    uniforms: { seconds },
+    side: THREE.DoubleSide,
+    vertexColors: true,
+    vertexShader: `
+      uniform float seconds;
+      varying vec3 tint;
+      void main() {
+        vec3 root=instanceMatrix[3].xyz;
+        vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
+        // Travelling gusts, anchored at the roots. A reflected stem bends
+        // exactly as it does above water, independent of camera direction.
+        float phase=dot(root.xz,vec2(.63,.41));
+        float sway=.074*sin(phase-seconds*1.6)+.033*sin(phase*2.7+seconds*2.3);
+        p.xz+=vec2(sway,.44*sway)*position.y*position.y;
+        vec4 eye=modelViewMatrix*vec4(p,1.);
+        vec3 base=color.r<0.?instanceColor*(-color.r):color;
+        float sun=.73+.23*sin(.72*root.x+.24*root.z)+.17*sin(phase*3.7);
+        float shade=mix(.36,1.,smoothstep(.01,.49,position.y));
+        float haze=.42*smoothstep(7.,56.,-eye.z)+.25*smoothstep(60.,135.,-eye.z);
+        tint=mix(base*sun*shade,vec3(.19,.27,.29),haze);
+        gl_Position=projectionMatrix*eye;
+      }`,
+    fragmentShader: `
+      varying vec3 tint;
+      void main(){
+        gl_FragColor=vec4(tint,1.);
+        #include <colorspace_fragment>
+      }`,
+  })
+  let seed = 4639
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  const stem = new THREE.Object3D(),
+    pigment = new THREE.Color()
+  for (const [flowers, near] of [
+    [true, true],
+    [true, false],
+    [false, false],
+  ]) {
+    const plot = new THREE.InstancedMesh(
+      plant(flowers, near),
+      material,
+      near ? 800 : flowers ? 5000 : 22000,
+    )
+    plot.name = flowers ? (near ? "iris-foreground" : "iris-drift") : "river-sedge"
+    plot.count = 0
+    // Thin out across the more exposed outer bars, with small stands in
+    // damp hollows beyond the dense patch around the sheltered channel.
+    const patches = near
+      ? [[1, 10, 14, 0.285]]
+      : [
+          [-32, 66, 34, flowers ? 0.43 : 0.245],
+          [-103, 104, 80, flowers ? 1.25 : 1.06],
+        ]
+    for (const [outer, [start, end, extent, gap]] of patches.entries()) {
+      for (let row = start; row < end; row += gap) {
+        for (let col = -extent; col < extent; col += gap) {
+          const s = row + gap * random(),
+            x = -76 + 0.3 * s + col + gap * random(),
+            z = 1000 + s
+          const close = Math.hypot(x + 76, s) < 10 && s > 1
+          if (flowers && close !== near) continue
+          const patch =
+            Math.sin(0.77 * x + 0.3 * s) +
+            Math.cos(0.43 * x - 0.68 * s) +
+            0.63 * Math.sin(1.97 * x + s)
+          const radius = Math.hypot(col + 3 * Math.sin(0.27 * s), 0.61 * (s - 10))
+          const drift = THREE.MathUtils.smoothstep(radius - patch * 2, 10, 28)
+          const density = outer
+            ? (flowers ? -0.055 : 0.51) + 0.27 * (patch + Math.sin(s * 0.19 - x * 0.12))
+            : flowers
+              ? 0.44 + 0.36 * patch
+              : close
+                ? 1
+                : 0.43
+          if (random() > density * (outer ? drift : 1 - drift)) continue
+          const h = barHeight(x, z)
+          if (outer && (h > (flowers ? 0.54 : 0.65) || h < 0.19)) continue
+          if (h < (flowers ? 0.025 + 0.16 * drift : -0.095 + drift * 0.17)) continue
+          const scale = flowers ? 0.64 + 0.55 * random() : 0.42 + 0.82 * random()
+          stem.position.set(x, riverLevel(z) + h - 0.035, z)
+          stem.rotation.set(0, 6.28 * random(), (random() - 0.5) * 0.38, "YXZ")
+          stem.scale.setScalar(scale * (outer ? (flowers ? 1.19 : 1.86) : 1))
+          stem.updateMatrix()
+          plot.setMatrixAt(plot.count, stem.matrix)
+          const shade =
+            Math.sin(0.74 * x - 0.4 * s) + 0.74 * Math.sin(1.76 * s + x) + 0.65 * random()
+          pigment.setHex(
+            shade > 2.13 ? 0xe2dcfb : shade > 1.1 ? 0xa596d9 : shade > -0.14 ? 0x7464ba : 0x5267b4,
+          )
+          plot.setColorAt(plot.count++, pigment)
+        }
+      }
+    }
+    meadow.add(plot)
+  }
+  // Reuse the sedge geometry for taller, denser stands at the lake mouth.
+  const sedge = meadow.getObjectByName("river-sedge") as THREE.InstancedMesh
+  const reeds = new THREE.InstancedMesh(sedge.geometry, material, marsh.length)
+  reeds.name = "river-mouth-reeds"
+  for (const [i, root] of marsh.entries()) {
+    stem.position.copy(root)
+    stem.position.x += (random() - 0.5) * 0.25
+    stem.position.y -= 0.075
+    stem.position.z += (random() - 0.5) * 0.25
+    stem.rotation.set(0, 6.28 * random(), (random() - 0.5) * 0.17)
+    stem.scale.set(1.75, 1.36 + 1.43 * random() + 0.36 * Math.sin(root.z * 0.76), 1.75)
+    stem.updateMatrix()
+    reeds.setMatrixAt(i, stem.matrix)
+    reeds.setColorAt(i, pigment.setHex(0x92a842))
+  }
+  return { meadow, reeds }
+}

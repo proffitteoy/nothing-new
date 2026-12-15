@@ -3,7 +3,9 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
 import type { Reflector } from "three/addons/objects/Reflector.js"
 import { LAKE_SCALE } from "./world-camera"
-import { buildShore, RIVER_COLUMNS, riverLevel } from "./river-shore"
+import { buildShore, RIVER_COLUMNS, riverLevel, spreadBank } from "./river-shore"
+import { buildIrises } from "./river-irises"
+import { mallard, paddle, rainbowTrout } from "./cabin-wildlife"
 import manifest from "../public/home-river/manifest.json"
 
 // The authoring scene owns procedural generation. The website loads its packed
@@ -88,10 +90,8 @@ export async function buildRiverWorld(
     if (!template || !bed) throw Error("River asset has no water corridor")
     template.updateMatrix()
     template.removeFromParent()
-    const { shore, pebbles, showStones, headlands, outcrops, contact, cast } = buildShore(
-      template,
-      bed,
-    )
+    const { shore, pebbles, showStones, headlands, outcrops, contact, cast, barHeight, marsh } =
+      buildShore(template, bed)
     own(contact)
     own(shore.geometry)
     own(pebbles)
@@ -104,6 +104,13 @@ export async function buildRiverWorld(
     const entry = { value: new THREE.Vector3() }
     const fogColor = { value: new THREE.Color("#91adbc") }
     const grass: THREE.InstancedMesh[] = []
+    const bankPoint = new THREE.Vector3()
+    const instance = new THREE.Matrix4()
+    function spreadInstance(tree = false) {
+      bankPoint.setFromMatrixPosition(instance)
+      spreadBank(bankPoint, tree ? barHeight : undefined)
+      instance.setPosition(bankPoint)
+    }
     const materials = new Map<string, THREE.Material>()
     const lodNodes: THREE.Object3D[] = []
     root.traverse((object) => {
@@ -129,7 +136,31 @@ export async function buildRiverWorld(
       object.castShadow = false
       object.receiveShadow = false
       const role = String(object.userData.riverMaterial ?? "fog")
-      if (role === "grass" && object instanceof THREE.InstancedMesh) grass.push(object)
+      // Apply the same displacement to the packed hills and their roots.
+      // The new gravel already follows the widened edges of the reflector.
+      if (role === "terrain" && object !== shore) {
+        const geometry = object.geometry
+        const vertices = geometry.getAttribute("position")
+        if (!geometry.boundingBox || geometry.boundingBox.max.z > 810) {
+          for (let i = 0; i < vertices.count; i++) {
+            bankPoint.fromBufferAttribute(vertices, i)
+            spreadBank(bankPoint)
+            vertices.setXYZ(i, bankPoint.x, bankPoint.y, bankPoint.z)
+          }
+          geometry.computeVertexNormals()
+          geometry.computeBoundingBox()
+          geometry.computeBoundingSphere()
+        }
+      }
+      if (role === "grass" && object instanceof THREE.InstancedMesh) {
+        for (let i = 0; i < object.count; i++) {
+          object.getMatrixAt(i, instance)
+          spreadInstance()
+          object.setMatrixAt(i, instance)
+        }
+        object.computeBoundingSphere()
+        grass.push(object)
+      }
       if ((role === "terrain" || role === "bed") && !object.geometry.getAttribute("_skylight"))
         object.geometry.setAttribute(
           "_skylight",
@@ -163,6 +194,9 @@ export async function buildRiverWorld(
           shader.fragmentShader =
             `varying vec3 vRiverWorld;
             uniform vec3 riverFogColor;uniform float riverReveal,riverReflection;
+            float riverLevel(float z){
+              return .006*max(0.,z-2.6)+.046*clamp(z-1080.,0.,160.)+.065*clamp(z-1240.,0.,230.);
+            }
             uniform vec3 riverEntry;\n` + shader.fragmentShader
           if (detail === -1) {
             shader.vertexShader =
@@ -213,7 +247,7 @@ export async function buildRiverWorld(
             `
             float riverDistance=length(vRiverWorld-cameraPosition);
             vec3 local=vRiverWorld-riverEntry;
-            float riverHeight=local.y-.006*max(0.,local.z-2.6);
+            float riverHeight=local.y-riverLevel(local.z);
             float riverFog=.76*(1.-exp(-max(riverDistance-25.,0.)*.0019));
             float sunBreak=.5+.5*sin(local.x*.081+local.z*.049+.9*sin(local.z*.14));
             ${
@@ -246,7 +280,7 @@ export async function buildRiverWorld(
               vec3 localStone=vRiverWorld-riverEntry;
               vec2 stoneUv=localStone.xz*.81+localStone.y*vec2(.43,.56);
               float fleck=texture2D(stoneSurface,stoneUv).g;
-              float wet=smoothstep(.01,.45,localStone.y-.006*max(0.,localStone.z-2.6));
+              float wet=smoothstep(.01,.45,localStone.y-riverLevel(localStone.z));
               diffuseColor.rgb*=(.25+fleck*2.75)*mix(vec3(.37,.49,.57),vec3(.83,.88,.95),wet);`,
               )
             return
@@ -280,7 +314,7 @@ export async function buildRiverWorld(
             #include <color_fragment>
             vec3 riverN=normalize(vRiverNormal);
             vec3 rel=vRiverWorld-riverEntry;
-            float above=rel.y-.006*max(0.,rel.z-2.6);
+            float above=rel.y-riverLevel(rel.z);
             // Anchor both maps in world space. Changing UV scale with
             // elevation stretches a stripe across every distant riverbank.
             vec2 base=rel.xz+rel.y*vec2(.37,.53);
@@ -293,10 +327,44 @@ export async function buildRiverWorld(
             float grit=dot(moss*.45+soil*.55,vec3(.22,.69,.09));
             vec3 dryStone=vec3(.77,.76,.73)*grit;
             vec3 floorColor=mix(moss*vec3(.53,.61,.52),soil*vec3(.41,.63,.39),.48);
+            float highland=smoothstep(1150.,1250.,rel.z);
+            float delta=smoothstep(-84.,-60.,rel.z)*(1.-smoothstep(-19.,0.,rel.z));
+            cover=max(cover,delta*smoothstep(.02,.17,above));
+            floorColor+=delta*vec3(.035,.066,.012);
+            float meadow=smoothstep(840.,895.,rel.z)*(1.-highland);
+            float pasture=meadow*smoothstep(10.,37.,length(rel.xz-vec2(-74.,1008.)));
+            // Sample the soil at two landscape scales to break up the grazed
+            // terraces, fine silt and patches of flowering wet meadow.
+            vec2 wash=rel.xz+vec2(4.*sin(rel.z*.065),5.*cos(rel.x*.09));
+            float silt=texture2D(riverSoilHeight,wash*vec2(.0062,.0028)).r;
+            float tuft=texture2D(riverRockHeight,wash*vec2(.017,.0085)).r;
+            float meadowNoise=.52*silt+.32*tuft+.08*(patchNoise+1.);
+            float hummock=smoothstep(.32,.49,meadowNoise);
+            cover=max(cover,meadow*smoothstep(.015+.078*pasture,.14+.2*pasture,above+.17*pasture*patchNoise));
+            floorColor+=meadow*vec3(.012,.026,.008)*(.62+.38*patchNoise);
+            vec3 herbs=mix(vec3(.045,.106,.056),vec3(.245,.271,.071),hummock);
+            float bloom=(1.-smoothstep(.265,.343,meadowNoise))*smoothstep(.18,.35,above);
+            herbs=mix(herbs,vec3(.154,.123,.305),bloom);
+            floorColor=mix(floorColor,herbs*(.62+1.65*grit+.46*patchNoise),pasture);
+            dryStone=mix(dryStone,vec3(.5,.393,.254)*(.8+grit+.34*patchNoise),pasture);
+            // Coarse, poorly sorted till at the narrows. At the opposite
+            // end the pale apron spreads from the mouth of the rock gorge.
+            float till=smoothstep(798.,828.,rel.z)*(1.-smoothstep(852.,888.,rel.z));
+            float radial=abs(rel.x+8.-.375*(rel.z-1200.));
+            float cone=smoothstep(1070.,1120.,rel.z)*(1.-smoothstep(.29,.65,radial/max(1.,1240.-rel.z)+.22*patchNoise));
+            float bare=max(.62*highland,max(cone,.81*till));
+            cover*=1.-bare*smoothstep(.22,.47,.51+.47*patchNoise-.19*hummock);
+            dryStone=mix(dryStone,vec3(.8,.83,.85)*(.025+1.33*grit),max(highland,till));
+            floorColor=mix(floorColor,vec3(.046,.097,.071)*(.63+1.5*grit+.8*silt),highland);
+            float cliff=highland*smoothstep(3.,12.,above);
+            dryStone*=mix(1.,.26+.65*silt+.51*tuft,cliff);
+            cover*=1.-cliff*smoothstep(.26,.4,meadowNoise);
+            dryStone=mix(dryStone,vec3(.48,.417,.333)*(.71+grit+.43*patchNoise),cone*(1.-highland));
             float dry=smoothstep(.02,.55,above+.23*patchNoise);
-            float shafts=.81+.19*sin(rel.x*.31+rel.z*.18+3.*patchNoise);
+            dry=mix(dry,smoothstep(-.09,.11,above+.045*patchNoise),pasture);
+            float shafts=mix(.81+.19*sin(rel.x*.31+rel.z*.18+3.*patchNoise),.69+.6*silt,pasture+highland);
             vec2 shadowUv=(rel.xz*3.+vec2(768.,320.))/vec2(1024.,4096.);
-            float shade=texture2D(riverContact,shadowUv).r;
+            float shade=texture2D(riverContact,shadowUv).r*(1.-smoothstep(.47,.5,max(abs(shadowUv.x-.5),abs(shadowUv.y-.5))));
             diffuseColor.rgb*=mix(dryStone,floorColor,cover)*mix(vec3(.24,.45,.49),vec3(1.),dry)*shafts;
             diffuseColor.rgb*=1.-shade*vec3(1.,.94,.82);
             float riverRelief=mix(texture2D(riverRockHeight,gravelUv).r,
@@ -334,6 +402,20 @@ export async function buildRiverWorld(
     // Reflector updates its original uniform objects; both variants share them.
     waterMaterial.uniforms = { ...originalMaterial.uniforms }
     waterMaterial.uniforms.riverEntry = entry
+    waterMaterial.uniforms.siltMap = { value: soilHeight }
+    const ducks = [mallard(true), mallard(false)]
+    const wakes = ducks.map((duck) => {
+      own(duck.geometry)
+      own(duck.material)
+      root!.add(duck)
+      return new THREE.Vector4()
+    })
+    waterMaterial.uniforms.wakes = { value: wakes }
+    const trout = rainbowTrout(time)
+    own(trout.fish.geometry)
+    own(trout.fish.material)
+    root.add(trout.fish)
+    waterMaterial.uniforms.ripples = { value: trout.ripples }
     const reflectionHeight = { value: 0 }
     waterMaterial.uniforms.reflectionHeight = reflectionHeight
     waterMaterial.vertexShader = `
@@ -351,8 +433,11 @@ export async function buildRiverWorld(
       }`
     waterMaterial.fragmentShader = `
       uniform sampler2D tDiffuse;
+      uniform sampler2D siltMap;
       uniform float seconds;
       uniform vec3 riverEntry;
+      uniform vec4 wakes[2];
+      uniform vec3 ripples[2];
       varying float vRiverPart, vAcross;
       varying vec4 reflectionUv;varying vec3 waterPoint;
       vec2 slope(vec2 d,float wavelength,float amplitude){
@@ -363,6 +448,8 @@ export async function buildRiverWorld(
       }
       void main(){
         vec3 local=waterPoint-riverEntry;
+        float plain=smoothstep(810.,925.,local.z);
+        float current=texture2D(siltMap,local.xz*vec2(.034,.02)+vec2(0.,seconds*.009)).r;
         float travel=local.z+seconds*1.35;
         float shoal=smoothstep(.3,.99,abs(vAcross)+.07*sin(local.z*.58+vAcross*3.));
         float flow=sin(travel*1.8+2.8*sin(local.x*1.32+travel*.34)+1.2*sin(local.x*3.1+travel*.4));
@@ -372,6 +459,31 @@ export async function buildRiverWorld(
           +slope(vec2(-.6,.8),.72,.0016)+slope(vec2(.28,-.96),.31,.0006);
         float detail=1.-smoothstep(.6,3.,fwidth(travel));
         gradient+=vRiverPart*(.011+.027*rapid)*detail*vec2(flow+riffle*.42,riffle-.24);
+        gradient=mix(gradient,gradient*.48+.024*(current-.38)*vec2(1.,-.65),plain);
+        // Perturb the live reflection along both arms of each wake.
+        float crest=0.;
+        if(abs(local.z-1009.)<5.){
+          for(int i=0;i<2;i++){
+            vec2 offset=local.xz-wakes[i].xy, forward=wakes[i].zw;
+            vec2 side=vec2(-forward.y,forward.x);
+            float aft=-dot(offset,forward), across=dot(offset,side);
+            float edge=abs(across)-.11-.34*aft;
+            float trail=smoothstep(-.2,.1,aft)*(1.-smoothstep(.15,1.95,aft));
+            float ripple=trail*exp(-abs(edge)*12.)*cos(59.*edge-seconds*3.);
+            gradient+=.07*ripple*(sign(across)*side+.34*forward);
+            crest+=max(0.,ripple);
+            // Two expanding rings, born at the upward and downward crossings.
+            float age=ripples[i].z;
+            if(age>0. && age<1.65){
+              vec2 radial=local.xz-ripples[i].xy;
+              float radius=length(radial);
+              float front=radius-1.05*age;
+              float ring=exp(-8.*abs(front))*(1.-smoothstep(.04,1.65,age));
+              gradient+=.18*ring*sin(front*52.)*radial/max(radius,.01);
+              crest+=ring*(.7+.6*cos(front*52.));
+            }
+          }
+        }
         vec3 normal=normalize(vec3(-gradient.x,1.,-gradient.y));
         vec3 view=normalize(cameraPosition-waterPoint);
         float fresnel=.02037+.97963*pow(1.-clamp(dot(normal,view),0.,1.),5.);
@@ -379,15 +491,27 @@ export async function buildRiverWorld(
           gradient*mix(.018,.082,vRiverPart)/(1.+length(cameraPosition-waterPoint)*.035);
         vec3 reflected=texture2D(tDiffuse,clamp(uv,vec2(.001),vec2(.999))).rgb;
         vec3 water=mix(vec3(.018,.095,.135),mix(vec3(.012,.135,.165),vec3(.075,.258,.225),shoal),vRiverPart);
+        float shallows=texture2D(siltMap,local.xz*vec2(.009,.005)).r;
+        water=mix(water,mix(vec3(.014,.097,.141),vec3(.068,.244,.215),smoothstep(.18,.64,shallows)),plain);
         vec3 color=mix(water,reflected,fresnel);
+        color=mix(color,vec3(.18,.38,.42)+.08*current,.65*smoothstep(1070.,1220.,local.z));
         float foam=smoothstep(1.48,1.95,flow+riffle)*rapid*(.045+.11*shoal);
-        color+=vRiverPart*detail*(vec3(.71,.9,.96)*foam+vec3(.009,.024,.015)*flow);
+        color+=vRiverPart*detail*(vec3(.71,.9,.96)*(foam+.16*crest)+vec3(.009,.024,.015)*flow*(1.-.94*plain));
+        color+=plain*(current-.378)*vec3(.039,.074,.057);
         float transmission=vRiverPart*(.16+.56*shoal)*(1.-fresnel);
         gl_FragColor=linearToOutputTexel(vec4(max(color,vec3(0.)),1.-transmission));
       }`
     waterMaterial.transparent = true
     waterMaterial.depthWrite = true
     waterMaterial.needsUpdate = true
+    const { meadow, reeds } = buildIrises(time, barHeight, marsh)
+    meadow.traverse((mesh) => {
+      if (!(mesh instanceof THREE.InstancedMesh)) return
+      own(mesh)
+      own(mesh.geometry)
+      own(mesh.material as THREE.Material)
+    })
+    root.add(meadow, own(reeds))
     const sky = new THREE.Mesh(
       own(new THREE.SphereGeometry(5000, 32, 20)),
       own(
@@ -436,7 +560,6 @@ export async function buildRiverWorld(
       cell.visible = false
     }
     const inverseRoot = root.matrixWorld.clone().invert()
-    const instance = new THREE.Matrix4()
     // Reuse the seven scans across cells. The original cell test submitted
     // every boulder in a 90 m section, even on the bank behind the viewer.
     const scans = new Map<
@@ -457,6 +580,7 @@ export async function buildRiverWorld(
         const size = instance.getMaxScaleOnAxis()
         if (instance.elements[14] > 1150 && size > 1 && outcrops.length)
           instance.setPosition(outcrops.pop()!)
+        spreadInstance()
         // Bury the base in the slope, with a penumbra away from the sun.
         instance.elements[13] -= Math.min(0.48, size * 0.092)
         cast(
@@ -514,6 +638,7 @@ export async function buildRiverWorld(
         for (let i = 0; i < mesh.count; i++) {
           mesh.getMatrixAt(i, instance)
           instance.premultiply(mesh.matrixWorld).premultiply(inverseRoot)
+          spreadInstance(true)
           const point = new THREE.Vector3().setFromMatrixPosition(instance)
           if (point.z > 1220 && capeTrees.length) {
             point.copy(capeTrees.pop()!)
@@ -527,7 +652,16 @@ export async function buildRiverWorld(
             point.y += (1 - THREE.MathUtils.smoothstep(point.z, 2, 76)) * 1.25
             instance.setPosition(point)
           }
-          instance.scale(new THREE.Vector3(1 - 0.36 * thin, 0.97 - 0.43 * thin, 1 - 0.36 * thin))
+          const scale =
+            1 -
+            0.61 * THREE.MathUtils.smoothstep(point.z, 850, 1010) -
+            (0.1 + 0.17 * THREE.MathUtils.smoothstep(point.y - riverLevel(point.z), 5, 12)) *
+              THREE.MathUtils.smoothstep(point.z, 1130, 1240)
+          instance.scale(
+            new THREE.Vector3(1 - 0.36 * thin, 0.97 - 0.43 * thin, 1 - 0.36 * thin).multiplyScalar(
+              scale,
+            ),
+          )
           const height = instance.getMaxScaleOnAxis()
           cast(point.x + height * 0.12, point.z + height * 0.05, height * 0.36, 0.63)
           const index = matrices.length
@@ -737,6 +871,14 @@ export async function buildRiverWorld(
         water.updateMatrixWorld()
         if (!root!.visible) return
         localCamera.copy(camera.position).sub(entry.value)
+        meadow.visible = localCamera.z > 760
+        reeds.visible = localCamera.z > -225 && localCamera.z < 12
+        trout.fish.visible = localCamera.z > 895
+        if (trout.fish.visible) trout.update()
+        for (const [i, duck] of ducks.entries()) {
+          duck.visible = localCamera.z > 895
+          if (duck.visible) paddle(duck, wakes[i], seconds, i)
+        }
         if (
           localCamera.distanceToSquared(lastTrees) > 2.25 ||
           1 - Math.abs(camera.quaternion.dot(lastTreeLook)) > 0.00005

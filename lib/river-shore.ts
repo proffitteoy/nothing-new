@@ -3,12 +3,170 @@ import * as THREE from "three"
 // The packed channel has 24 spans across each section. Use its actual edges
 // rather than a second approximation of the kilometre-long camera spline.
 export const RIVER_COLUMNS = 24
-export const riverLevel = (z: number) => 0.006 * Math.max(0, z - 2.6)
+const smooth = THREE.MathUtils.smoothstep
+// Positive z is upstream. The low-gradient outwash plain gives way to a
+// steeper fan, then the meltwater gorge. Keep the camera-side pool level.
+const headwaterRise = (z: number) =>
+  0.046 * THREE.MathUtils.clamp(z - 1080, 0, 160) + 0.065 * THREE.MathUtils.clamp(z - 1240, 0, 230)
+export const riverLevel = (z: number) => 0.006 * Math.max(0, z - 2.6) + headwaterRise(z)
+const opening = (z: number) => smooth(z, 810, 1005)
+const setback = (z: number) =>
+  opening(z) * (112 + 29 * smooth(z, 985, 1120)) * (1 - smooth(z, 1115, 1300))
+// The packed mesh supplies the actual margins on either side of this axis.
+const axisAt = (z: number) => (z < 1200 ? -83 + 0.375 * (z - 1000) : -8 + 0.063 * (z - 1200))
+const gorgeBend = (z: number) =>
+  smooth(z, 1220, 1350) * (29 * Math.sin(z * 0.027) + 7 * Math.sin(z * 0.071))
+
+// Curved recessional moraine left by the retreating glacier. The two
+// unequal shoulders continue across the bank meshes to the incised throat.
+function moraine(x: number, z: number) {
+  if (z <= 810 || z >= 907) return 0
+  const offset = x - axisAt(z)
+  const r = Math.abs(offset)
+  const crest = 841 + 0.016 * r * r + (offset > 0 ? 6 : -5)
+  const debris =
+    (offset < 0 ? 4.8 : 7.5) +
+    1.2 * Math.sin(x * 0.51 + z * 0.11) +
+    0.7 * Math.cos(0.92 * x - z * 0.4)
+  return (
+    debris *
+    Math.exp(-(((z - crest) / 16) ** 2)) *
+    smooth(r, 6.8, 26) *
+    smooth(z, 810, 825) *
+    (1 - smooth(z, 874, 907))
+  )
+}
+
+export function spreadBank(point: THREE.Vector3, treeGround?: typeof floodplainHeight) {
+  const { x, z } = point
+  if (z <= 810) return
+  const offset = x - axisAt(z)
+  if (treeGround && z < 875 && Math.abs(offset) > 20) {
+    const ground = treeGround(x, z)
+    if (ground > 1.3) {
+      point.y = riverLevel(z) + ground - 0.32
+      return
+    }
+  }
+  // Keep small groups on older, higher deposits rather than lining both
+  // sides with continuous forest. Leave the approach to the pool clear.
+  if (treeGround && Math.abs(offset) < setback(z) - 8 && Math.abs(offset) > 60 && z < 1120) {
+    const grove =
+      Math.cos(x * 0.16 + z * 0.094) +
+      Math.sin(z * 0.18 - x * 0.09) +
+      0.6 * Math.sin(0.39 * x + z * 0.34)
+    if (grove > 0.78) {
+      const soil = treeGround(x, z)
+      if (soil > 0.46) {
+        point.y = riverLevel(z) + soil - 0.19
+        return
+      }
+    }
+  }
+  point.x += Math.sign(offset) * setback(z) + gorgeBend(z)
+  const flatten = 0.88 * opening(z) - 0.09 * smooth(z, 1150, 1380)
+  point.y =
+    THREE.MathUtils.lerp(point.y, 0.006 * (z - 2.6), flatten) +
+    headwaterRise(z) +
+    moraine(point.x, z)
+  // Exposed bedrock ribs frame the narrow source, well behind the fan.
+  const spur = smooth(z, 1170, 1250) * (1 - smooth(z, 1310, 1430))
+  const d = Math.abs(offset)
+  point.y +=
+    spur *
+    smooth(d, 12, 37) *
+    (1 - smooth(d, 47, 121)) *
+    (10 + 2.7 * Math.sin(z * 0.082 + offset * 0.11) + 1.5 * Math.cos(x * 0.36 - z * 0.19))
+  // The packed outer slopes use a coarse grid. Seat the trunks below
+  // the interpolated crest even at the highest points of the rock ribs.
+  if (treeGround) point.y -= spur * smooth(d, 16, 40) * 1.4
+}
+
+// Signed elevation above water. Broad meanders part around long bars, then
+// rejoin. A smaller anabranch through the irises feeds the sheltered pool.
+export function floodplainHeight(x: number, z: number) {
+  const step = smooth
+  const s = z - 1000
+  const plain = step(z, 818, 965)
+  const bend = s - 8
+  const braid = axisAt(z) + plain * (8 * Math.sin(0.092 * bend) - 28 * Math.cos(0.043 * bend))
+  // Below the canyon mouth, two distributaries spread radially across
+  // the cone. Their separation increases downstream, towards smaller z.
+  const fan = step(z, 1060, 1112)
+  const radius = Math.max(0, 1240 - z)
+  const apex = axisAt(z) + gorgeBend(z) + 2.4 * Math.sin(z * 0.12)
+  const main = THREE.MathUtils.lerp(braid, apex + 0.06 * radius * Math.sin(z * 0.107), fan)
+  const fork = THREE.MathUtils.lerp(
+    braid + plain * (29 + 29 * Math.cos(0.035 * bend) + 6 * Math.sin(0.073 * s)),
+    apex + radius * (0.41 + 0.055 * Math.sin(z * 0.09)),
+    fan,
+  )
+  const outer = THREE.MathUtils.lerp(
+    braid - plain * (21 + 24 * Math.cos(0.056 * s + 2)),
+    apex - radius * (0.39 + 0.073 * Math.cos(z * 0.072)),
+    fan,
+  )
+  const split = step(s, -74, -15) * (1 - step(s, 19, 50))
+  const pool = Math.exp(-(((s - 10) / 3.8) ** 2))
+  const axis = -76 + 0.3 * s
+  const creek = THREE.MathUtils.lerp(
+    main,
+    axis - 1.85 * pool + 2.7 * Math.sin(0.32 * (s - 10)) * step(s, 10, 18),
+    split,
+  )
+  const width = 1.05 + 2.65 * pool + 0.17 * Math.cos(s * 1.06) + 3.8 * (1 - step(s, -21, 4))
+  const branch = THREE.MathUtils.lerp(
+    fork,
+    axis - (7.4 + 2 * Math.sin(0.23 * s)) * step(s, 3, 14),
+    split,
+  )
+  const throat = Math.exp(-(((z - 841) / 22) ** 2))
+  const widthMain = THREE.MathUtils.lerp(
+    18 - plain * (9 + 2.8 * Math.sin(s * 0.087)) - 10.5 * throat,
+    3.7 + 0.017 * radius,
+    fan,
+  )
+  const margin = Math.min(
+    Math.abs(x - main) - widthMain,
+    Math.abs(x - fork) - (5.3 + 1.8 * Math.cos(0.125 * s)) * (1 - 0.4 * fan),
+    Math.abs(x - outer) - (3.4 + 1.5 * Math.cos(0.17 * s)) * (1 - 0.15 * fan),
+    Math.abs(x - creek) - width,
+    Math.abs(x - branch) - 0.82 - 0.39 * Math.sin(s * 0.47),
+  )
+  const broad = step(Math.hypot(x - axis, s - 8), 10, 32)
+  const ripple = THREE.MathUtils.lerp(
+    Math.sin(x * 2.8 + s) * Math.sin(1.73 * s) + 0.7 * Math.cos(0.94 * x - s * 2),
+    Math.sin(x * 0.36 + s * 0.4) + 0.7 * Math.cos(x * 0.59 - s * 0.22),
+    broad,
+  )
+  const bar = broad * (0.5 + 0.5 * Math.cos(0.16 * x - 0.14 * s + Math.sin(0.08 * s)))
+  const rise = step(margin + ripple * (0.22 + broad * 0.55), -1.42 - broad * 2, 0.94 + broad)
+  const levee = step(margin, 0, 2.6 + 8 * bar)
+  const land =
+    0.51 +
+    0.06 * ripple +
+    0.105 * levee +
+    0.05 * (1 - broad) * Math.sin(0.8 * x + s * 0.4) +
+    broad * (0.36 * levee - 0.085 + 0.093 * Math.sin(x * 0.14 + s * 0.08))
+  const fanLobe =
+    fan * step(margin, 0, 3.5) * (1 - step(Math.abs(x - apex), 0.25 * radius, 4 + 0.61 * radius))
+  return -0.38 + rise * (land + 0.009 * radius * fanLobe) * step(z, 810, 832) + moraine(x, z)
+}
 
 export function buildShore(template: THREE.Mesh, bed: THREE.Mesh) {
   const corridor = template.geometry.getAttribute("position")
   const bottom = bed.geometry.getAttribute("position")
   const stride = RIVER_COLUMNS + 1
+  // Expand the bed and the one continuous reflector by the same amount.
+  for (let i = 0; i < corridor.count; i++) {
+    const z = corridor.getY(i) * template.matrix.elements[6]
+    if (z <= 810) continue
+    const x =
+      corridor.getX(i) + setback(z) * ((2 * (i % stride)) / RIVER_COLUMNS - 1) + gorgeBend(z)
+    corridor.setX(i, x)
+    corridor.setZ(i, headwaterRise(z))
+    bottom.setX(i, x)
+  }
   const step = (low: number, high: number, x: number) => THREE.MathUtils.smoothstep(x, low, high)
   const bell = (x: number, width: number) => Math.exp(-((x / width) ** 2))
   const positions: number[] = [],
@@ -17,6 +175,7 @@ export function buildShore(template: THREE.Mesh, bed: THREE.Mesh) {
     tints: THREE.Color[] = []
   const headlands: THREE.Vector3[] = []
   const outcrops: THREE.Vector3[] = []
+  const marsh: THREE.Vector3[] = []
   // Bake soft contact shadows once, in channel coordinates. One byte per
   // texel covers the whole approach, including the outside of the last bend.
   const shade = new Uint8Array(1024 * 4096)
@@ -45,6 +204,21 @@ export function buildShore(template: THREE.Mesh, bed: THREE.Mesh) {
   function random() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     return seed / 4294967296
+  }
+  function stone(x: number, y: number, z: number, size: number, d: number) {
+    transform.position.set(x, y - 0.14 * size, z)
+    if (size > 0.12) cast(x + size * 0.28, z + size * 0.12, size * 1.82, 0.86)
+    transform.rotation.set((random() - 0.5) * 0.54, random() * Math.PI, (random() - 0.5) * 0.43)
+    transform.scale.set(size * (0.8 + 0.42 * random()), size * (0.32 + random() * 0.46), size)
+    transform.updateMatrix()
+    stones.push(transform.matrix.clone())
+    tints.push(
+      new THREE.Color().setHSL(
+        0.05 + random() * 0.07,
+        0.035 + random() * 0.11,
+        (0.075 + random() * 0.125) * (0.6 + 0.4 * step(-0.3, 0.6, d)),
+      ),
+    )
   }
   // Gravel fans project into the channel where it slows down on the inside
   // of a bend. The shoal continues under the water, intersecting the bed.
@@ -103,7 +277,8 @@ export function buildShore(template: THREE.Mesh, bed: THREE.Mesh) {
           headland +
           relief -
           (1 - step(-123, -88, z)) * 3 -
-          step(4, 14, d) * (1 - cape) * 2.7
+          step(4, 14, d) * (1 - cape) * 2.7 +
+          moraine(edge + side * d, z)
         )
       }
       for (const [i, d] of crossSection.entries()) {
@@ -133,45 +308,117 @@ export function buildShore(template: THREE.Mesh, bed: THREE.Mesh) {
       for (let k = 0; k < count; k++) {
         const d = random() * 3.55 - 0.9
         const size = 0.04 + random() ** 3 * (0.39 + 0.15 * shoal + cape * 0.81)
-        transform.position.set(
-          edge + side * d,
-          height(d) - 0.14 * size,
-          z + (random() - 0.5) * 0.36,
-        )
-        if (size > 0.12)
-          cast(
-            transform.position.x + size * 0.28,
-            transform.position.z + size * 0.12,
-            size * 1.82,
-            0.86,
-          )
-        transform.rotation.set((random() - 0.5) * 0.54, random() * Math.PI, (random() - 0.5) * 0.43)
-        transform.scale.set(size * (0.8 + 0.42 * random()), size * (0.32 + random() * 0.46), size)
-        transform.updateMatrix()
-        stones.push(transform.matrix.clone())
-        tints.push(
-          new THREE.Color().setHSL(
-            0.05 + random() * 0.07,
-            0.035 + random() * 0.11,
-            (0.075 + random() * 0.125) * (0.6 + 0.4 * step(-0.3, 0.6, d)),
-          ),
-        )
+        stone(edge + side * d, height(d), z + (random() - 0.5) * 0.36, size, d)
       }
+    }
+  }
+  // At the lake the last split spills around two reed-covered lobes. Keep
+  // the central distributary and the side cuts on the original lake plane.
+  const deltaCols = 180
+  for (let row = 0; row <= 184; row++) {
+    const z = (row - 184) * 0.45
+    const lakeward = -z
+    for (let col = 0; col <= deltaCols; col++) {
+      const x = (col - deltaCols / 2) * 0.45
+      const side = x < 0 ? -1 : 1
+      const lobe = 7.6 + lakeward * (0.226 + 0.047 * side) + 1.36 * Math.sin(0.14 * lakeward + side)
+      const spread = step(0, 25, lakeward) * (1 - step(48 + side * 9, 71 + side * 8, lakeward))
+      const margin = (2.6 + lakeward * 0.135) * spread - Math.abs(Math.abs(x) - lobe)
+      const wash = Math.sin(z * 0.43 + x * 0.6) + 0.55 * Math.sin(x * 1.35 - z * 0.32)
+      const h = -0.34 + step(-1, 1.1, margin + 0.9 * wash) * spread * (0.56 + 0.086 * wash)
+      const a = positions.length / 3
+      positions.push(x, h, z)
+      const b = a - deltaCols - 1
+      if (row && col) indices.push(b - 1, a - 1, a, b - 1, a, b)
+      if (h > -0.08 && Math.sin(0.41 * x - 0.22 * z) + wash > -0.84)
+        marsh.push(new THREE.Vector3(x, h, z))
+    }
+  }
+  // Grade the spacing away from the pool in both directions. The outermost
+  // columns tuck under the gravel generated from the same section above.
+  const half = 110
+  const columns = half * 2 + 1
+  const first = positions.length / 3
+  let section = 0
+  const depth = (i: number) => corridor.getY(i) * template.matrix.elements[6]
+  for (
+    let z = 810;
+    z < depth(corridor.count - 1);
+    z += z < 896 ? 0.66 : Math.min(z < 1270 ? 2.25 : 6.9, 0.24 + 0.00055 * (z - 1010) ** 2)
+  ) {
+    while (depth(section + stride) < z) section += stride
+    const t = (z - depth(section)) / (depth(section + stride) - depth(section))
+    const edgeAt = (i: number) =>
+      THREE.MathUtils.lerp(corridor.getX(i), corridor.getX(i + stride), t)
+    const left = edgeAt(section),
+      right = edgeAt(section + RIVER_COLUMNS)
+    const middle = (left + right) / 2
+    for (let col = -half; col <= half; col++) {
+      const u = col / half
+      const x = middle + u * (0.2 + 0.8 * u * u) * ((right - left) / 2 + 2)
+      const a = positions.length / 3
+      const h = floodplainHeight(x, z)
+      const y = riverLevel(z) + h
+      positions.push(x, y, z)
+      if (z < 897 && h > 0.22 && moraine(x, z) > 0.15 && random() < 0.055)
+        stone(x, y, z, 0.075 + 0.77 * random() ** 2, h)
+      // Cobbles settle in pockets on the lower, bare tips of the bars.
+      if (
+        z < 1100 &&
+        h > -0.06 &&
+        h < 0.18 &&
+        Math.sin(x * 0.63 + z * 0.45) > 0.43 &&
+        random() < 0.34
+      )
+        stone(x, y, z, 0.038 + 0.21 * random() ** 2, h * 3)
+      const b = a - columns
+      if (z > 810 && col > -half) indices.push(b - 1, a - 1, a, b - 1, a, b)
     }
   }
   for (let i = 0; i < bottom.count; i++) {
     const bank = Math.abs((2 * (i % stride)) / RIVER_COLUMNS - 1)
     const z = -bottom.getY(i)
     const depth = 1.75 - 1.43 * bank ** 2 - 0.29 * Math.sin(z * 0.09) + 0.14 * Math.sin(i * 4.34)
-    bottom.setZ(i, -Math.max(0.12, depth))
+    bottom.setZ(i, corridor.getZ(i) - Math.max(0.12, depth))
   }
   bottom.needsUpdate = true
   bed.geometry.computeVertexNormals()
+  bed.geometry.computeBoundingBox()
   bed.geometry.computeBoundingSphere()
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
+  // Outside the pool the triangles span several metres. Intersect the
+  // vertical through each root with the actual triangle, not the unmeshed
+  // height function. Rows and the two ends of every section are ordered.
+  const grid = geometry.getAttribute("position")
+  function barHeight(x: number, z: number) {
+    let row = 0,
+      last = (grid.count - first) / columns - 1
+    if (last < 1 || z < grid.getZ(first) || z > grid.getZ(first + last * columns)) return -Infinity
+    while (last - row > 1) {
+      const mid = (row + last) >> 1
+      if (grid.getZ(first + mid * columns) > z) last = mid
+      else row = mid
+    }
+    let a = first + row * columns,
+      b = a + columns - 1
+    const t = (z - grid.getZ(a)) / (grid.getZ(a + columns) - grid.getZ(a))
+    const lerp = THREE.MathUtils.lerp
+    const edge = (i: number) => lerp(grid.getX(i), grid.getX(i + columns), t)
+    if (x < edge(a) || x > edge(b)) return -Infinity
+    while (b - a > 1) {
+      const mid = (a + b) >> 1
+      if (edge(mid) > x) b = mid
+      else a = mid
+    }
+    const diagonal = lerp(grid.getX(a), grid.getX(b + columns), t)
+    const y = lerp(grid.getY(a), grid.getY(b + columns), t)
+    const i = x < diagonal ? a + columns : a
+    const slope = (grid.getY(i + 1) - grid.getY(i)) / (grid.getX(i + 1) - grid.getX(i))
+    return y + (x - diagonal) * slope - riverLevel(z)
+  }
   const shore = new THREE.Mesh(geometry, bed.material)
   shore.name = "gravel-fans"
   shore.userData.riverMaterial = "terrain"
@@ -209,5 +456,5 @@ export function buildShore(template: THREE.Mesh, bed: THREE.Mesh) {
     pebbles.instanceMatrix.needsUpdate = true
     pebbles.instanceColor!.needsUpdate = true
   }
-  return { shore, pebbles, showStones, headlands, outcrops, contact, cast }
+  return { shore, pebbles, showStones, headlands, outcrops, contact, cast, barHeight, marsh }
 }

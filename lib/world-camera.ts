@@ -47,10 +47,11 @@ export function mountainEntry(width: number, height: number) {
 
 const roomPoints = [
   HOME_POSITION,
-  new THREE.Vector3(0, 1.69, -0.26),
-  new THREE.Vector3(0, 1.71, -0.31),
-  new THREE.Vector3(0, 1.81, 0.6),
-  new THREE.Vector3(-0.3, 1.9, 1.7),
+  // Arc away from the side glazing so both wall returns meet the floor in view.
+  new THREE.Vector3(0.21, 1.66, -0.26),
+  new THREE.Vector3(0.79, 1.65, -0.31),
+  new THREE.Vector3(0.68, 1.73, 0.6),
+  new THREE.Vector3(-0.12, 1.86, 1.7),
   DESK_POSITION,
 ]
 const riverPoints = [
@@ -62,8 +63,12 @@ const riverPoints = [
   new THREE.Vector3(-157, 5, 440),
   new THREE.Vector3(-194, 4.5, 570),
   new THREE.Vector3(-185, 5.2, 700),
-  new THREE.Vector3(-145, 4, 840),
-  new THREE.Vector3(-106, 3.2, 940),
+  new THREE.Vector3(-148, 4.1, 836),
+  // Rise clear of the last trees to see the distributaries, then descend
+  // to flower height on the quieter channel.
+  new THREE.Vector3(-119, 22, 912),
+  new THREE.Vector3(-102, 18, 954),
+  new THREE.Vector3(-83, 4.1, 989),
   new THREE.Vector3(-76, 2.55, 1000),
 ]
 const roomCurve = new THREE.CatmullRomCurve3(roomPoints, false, "centripetal")
@@ -163,7 +168,12 @@ export function directWorldCamera(
       -turnLimit,
       turnLimit,
     )
-    riverTarget.set(Math.sin(yaw) * 40, -1.75 - 1.9 * bend, Math.cos(yaw) * 40).add(camera.position)
+    const overlook =
+      THREE.MathUtils.smoothstep(camera.position.y - LAKE_LEVEL, 9, 28) *
+      THREE.MathUtils.smoothstep(t, 0.73, 0.85)
+    riverTarget
+      .set(Math.sin(yaw) * 40, -1.75 - 1.9 * bend - 6.2 * overlook, Math.cos(yaw) * 40)
+      .add(camera.position)
     camera.quaternion.slerpQuaternions(
       homeDirection,
       orientation(camera.position, riverTarget),
@@ -173,9 +183,11 @@ export function directWorldCamera(
   }
   // Turn past the lit side window. Keep the verticals upright and settle on the desk.
   roomCurve.getPoint(t, camera.position)
-  const turn = THREE.MathUtils.smoothstep(t, 0.09, 0.98)
+  const turn = THREE.MathUtils.smoothstep(t, 0.08, 0.99)
   camera.rotation.set(
-    deskAngles.x * THREE.MathUtils.smoothstep(t, 0.18, 0.94),
+    deskAngles.x *
+      (0.54 * THREE.MathUtils.smoothstep(t, 0.1, 0.41) +
+        0.46 * THREE.MathUtils.smoothstep(t, 0.68, 0.98)),
     THREE.MathUtils.lerp(Math.PI, deskAngles.y, turn),
     0,
     "YXZ",

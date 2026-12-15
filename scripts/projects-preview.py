@@ -242,10 +242,14 @@ def compare_original_project_camera(browser, page):
     import base64
     from PIL import Image, ImageChops, ImageStat
     def capture(target, name):
+        # The lake ripples and birds outside the desk now move with scene time.
+        # Compare the same still pose on both routes, including both windows.
+        target.emulate_media(reduced_motion='reduce')
         encoded = target.evaluate("""()=>new Promise(resolve=>{
             document.dispatchEvent(new Event('visibilitychange'));
             requestAnimationFrame(()=>resolve((document.querySelector('[data-world-canvas]')||document.querySelector('[data-room-status] canvas')).toDataURL().split(',')[1]));
         })""")
+        target.emulate_media(reduced_motion='no-preference')
         data = base64.b64decode(encoded)
         (args.output / (name + '.png')).write_bytes(data)
         return Image.open(io.BytesIO(data)).convert('RGBA')

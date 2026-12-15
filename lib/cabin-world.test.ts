@@ -7,7 +7,118 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { buildCabinWorld, clearRearWindow, floorOcclusion } from "./cabin-world"
 import { directWorldCamera, HOME_POSITION, LAKE_LEVEL } from "./world-camera"
 import { homeWindowProjection, LAKE_LOADING_LIMIT } from "./home-scene"
+import { flights, redSquirrel } from "./cabin-wildlife"
 import { decodeProjectRoom } from "../scripts/project-room-test-utils"
+
+test("flight headings follow the path tangent at the window and in the floodplain", () => {
+  const world = new THREE.Group()
+  const clock = { value: 0 }
+  const paths = flights(world, clock)
+  const camera = new THREE.PerspectiveCamera()
+  const corner = new THREE.Vector3(1, 1.2, 2.03)
+  const entry = new THREE.Vector3(0, LAKE_LEVEL, 1200)
+  for (const z of [0, entry.z + 1000]) {
+    camera.position.z = z
+    for (const name of ["lake-gulls", "barn-swallows", "monarch-butterflies"]) {
+      const group = world.getObjectByName(name) as THREE.InstancedMesh
+      const sample = (t: number) => {
+        clock.value = t
+        paths.update(entry, camera, corner)
+        assert.ok(group.count > 0 && group.count <= group.instanceMatrix.count)
+        const pose = new THREE.Matrix4()
+        group.getMatrixAt(0, pose)
+        return pose
+      }
+      for (const t of [0.6, 3.91, 5.68, 15.8]) {
+        const pose = sample(t)
+        const front = new THREE.Vector3().setFromMatrixColumn(pose, 2).normalize()
+        const heading = new THREE.Vector3()
+          .setFromMatrixPosition(sample(t + 0.01))
+          .sub(new THREE.Vector3().setFromMatrixPosition(sample(t - 0.01)))
+          .normalize()
+        assert.ok(front.dot(heading) > 0.998, name)
+        assert.deepEqual(sample(t), pose)
+      }
+    }
+  }
+  paths.dispose()
+})
+
+test("squirrel bounds leave and return to the sill, including at the loop boundary", () => {
+  const { animal, update } = redSquirrel()
+  const feet = animal.children[0]
+  const point = (t: number) => {
+    update(t)
+    return feet.getWorldPosition(new THREE.Vector3())
+  }
+  const start = point(0)
+  assert.ok(point(5.84).y > start.y + 0.06)
+  assert.equal(point(6).y, start.y)
+  assert.ok(point(6.2).y > start.y + 0.06)
+  assert.ok(point(6.8).z < start.z - 0.7)
+  assert.deepEqual(point(13.6), start)
+})
+
+test("the windows share a horizon and the birds follow the same reversible scene clock", async () => {
+  const scene = new THREE.Scene()
+  const model = new THREE.Group()
+  for (const name of ["wall_back", "wall_left"]) {
+    const wall = new THREE.Mesh()
+    wall.name = name
+    model.add(wall)
+  }
+  const load = THREE.TextureLoader.prototype.loadAsync
+  THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture()
+  try {
+    const world = await buildCabinWorld(scene, model, undefined, { river: true })
+    const side = scene.getObjectByName("side-window-view") as THREE.Mesh<
+      THREE.PlaneGeometry,
+      THREE.ShaderMaterial
+    >
+    const desk = scene.getObjectByName("desk-window-view") as typeof side
+    assert.equal(side.material.fragmentShader, desk.material.fragmentShader)
+    assert.equal(side.material.uniforms.panorama, desk.material.uniforms.panorama)
+    assert.equal(side.material.uniforms.seconds, desk.material.uniforms.seconds)
+    assert.equal(side.material.uniforms.shoreLatitude, desk.material.uniforms.shoreLatitude)
+    const perch = scene.getObjectByName("window-xuanling")!
+    const head = perch.getObjectByName("xuanling-head")!
+    const flock = scene.getObjectByName("lake-gulls") as THREE.InstancedMesh
+    const pointer = new THREE.Vector2()
+    for (const [width, height] of [
+      [1440, 900],
+      [2560, 1080],
+      [800, 720],
+    ]) {
+      world.resize(width, height)
+      const bank = world.riverEntry.clone().sub(HOME_POSITION)
+      // Extend the physical bank to the diagonal between the windows.
+      const corner = new THREE.Vector3(-bank.z, bank.y, bank.z).normalize()
+      assert.ok(Math.abs(Math.asin(corner.y) - side.material.uniforms.shoreLatitude.value) < 1e-6)
+      const camera = new THREE.PerspectiveCamera(47, width / height)
+      directWorldCamera(camera, 0, world.route)
+      camera.updateMatrixWorld()
+      world.update(0, 0, pointer, false, camera)
+      const pose = head.quaternion.clone()
+      const flight = flock.instanceMatrix.array.slice(0, 16)
+      assert.ok(flock.count > 0)
+      world.update(0, 2, pointer, false, camera)
+      assert.ok(!pose.equals(head.quaternion))
+      assert.notDeepEqual(flock.instanceMatrix.array.slice(0, 16), flight)
+      world.update(0, 0, pointer, false, camera)
+      assert.ok(pose.equals(head.quaternion))
+      assert.deepEqual(flock.instanceMatrix.array.slice(0, 16), flight)
+      directWorldCamera(camera, 1, world.route)
+      world.update(1, 0, pointer, false, camera)
+      assert.equal(perch.visible, false)
+      assert.ok(flock.count > 0 && flock.count <= flock.instanceMatrix.count)
+    }
+    world.dispose()
+    const lake = scene.getObjectByName("lake-water") as Reflector
+    lake.getRenderTarget().dispose()
+  } finally {
+    THREE.TextureLoader.prototype.loadAsync = load
+  }
+})
 
 test("the window birds share plumage and keep their perches as the view changes", async () => {
   const scene = new THREE.Scene()
