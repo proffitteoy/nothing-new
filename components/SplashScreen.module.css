@@ -3,11 +3,11 @@
   inset: 0;
   z-index: 100000;
   overflow: hidden;
-  color: #285c72;
+  color: var(--journal-lake);
   --outro-duration: 1550ms;
 }
 .opening:not([data-opening-mode]) {
-  background: #f7f8f7;
+  background: var(--journal-canvas);
 }
 .stage {
   position: absolute;
@@ -15,7 +15,7 @@
 }
 .ink {
   fill: none;
-  stroke: #285c72;
+  stroke: var(--journal-lake);
   stroke-linecap: round;
   stroke-linejoin: round;
 }

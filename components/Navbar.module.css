@@ -5,9 +5,6 @@
   --journal-muted: var(--core-muted);
   --journal-accent: var(--core-accent);
   --journal-line: var(--core-line);
-  --journal-pink: var(--core-accent);
-  --journal-ui: "Inter", "Source Han Sans SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  --journal-display: "Newsreader", "Source Han Serif SC", "Noto Serif SC", "SimSun", serif;
   color: var(--journal-ink);
   font-family: var(--journal-ui);
 }
@@ -20,11 +17,13 @@
 }
 
 .header {
+  --journal-paper: var(--journal-canvas);
+  --journal-ink: var(--journal-heading);
+  --journal-accent: var(--journal-lake);
   position: fixed;
   inset: 0 0 auto;
   z-index: 50;
   display: none;
-  border-bottom: 1px solid var(--journal-line);
   background: color-mix(in srgb, var(--journal-paper) 96%, transparent);
 }
 
@@ -33,10 +32,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  width: calc(100% - 64px);
-  max-width: 1248px;
+  width: var(--journal-width);
   height: 72px;
   margin-inline: auto;
+  border-bottom: 1px solid var(--site-line);
 }
 
 .brand {
@@ -44,8 +43,8 @@
   flex-shrink: 0;
   align-items: center;
   gap: 12px;
-  font-family: var(--journal-display);
-  font-size: 20px;
+  font-family: var(--journal-hand);
+  font-size: clamp(20px, 2vw, 27px);
   font-weight: 700;
   letter-spacing: 0.025em;
   white-space: nowrap;
@@ -53,9 +52,6 @@
 
 .brandAccent {
   color: var(--journal-accent);
-}
-
-.brandAccent {
   margin-inline: 3px;
 }
 
@@ -69,7 +65,7 @@
   display: flex;
   align-items: stretch;
   align-self: stretch;
-  gap: 14px;
+  gap: clamp(0px, calc((100vw - 780px) / 26), 22px);
 }
 
 .desktopLink {
@@ -79,16 +75,54 @@
   justify-content: center;
   min-width: 44px;
   padding-inline: 9px;
-  font-size: 14px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
+  font: 600 clamp(15px, 1.3vw, 17px) var(--journal-display);
+  letter-spacing: 0.07em;
   white-space: nowrap;
   transition: color 180ms ease;
 }
 
-.desktopLink:hover,
-.desktopLink[aria-current="page"] {
+.desktopLink:hover {
   color: var(--journal-accent);
+}
+/* The same ridge as the opening, with its reflection below the shoreline. */
+.lake {
+  position: relative;
+  align-self: flex-end;
+  flex: 1;
+  min-width: 0;
+  margin-left: 12px;
+  height: 60px;
+  color: var(--journal-lake);
+}
+.lake svg {
+  width: 100%;
+  height: 100%;
+  opacity: 0.54;
+  transition: opacity 220ms ease;
+  mask-image: linear-gradient(90deg, transparent, black 24% 70%, transparent);
+}
+.brand:is(:hover, :focus-visible) .lake svg {
+  opacity: 0.88;
+}
+.lake::after,
+.brand::before {
+  aspect-ratio: 2;
+  background: url("/journal-xuanlingque.webp") no-repeat center / contain;
+}
+.lake::after {
+  content: "";
+  position: absolute;
+  bottom: -3px;
+  right: 1%;
+  width: clamp(68px, 6.5vw, 92px);
+}
+.desktopLink[aria-current="page"] {
+  color: var(--journal-rust);
+  font-weight: 700;
+}
+
+.desktopLink[aria-current="page"]::after {
+  content: none;
 }
 
 .desktopLink::after {
@@ -109,7 +143,7 @@
   position: absolute;
   inset: auto 7px 12px;
   height: 5px;
-  color: var(--journal-accent);
+  color: var(--journal-rust);
   pointer-events: none;
 }
 
@@ -244,7 +278,7 @@
 
 .wheel::after {
   inset: 25%;
-  border-color: color-mix(in srgb, var(--journal-pink) 55%, var(--journal-line));
+  border-color: color-mix(in srgb, var(--journal-accent) 55%, var(--journal-line));
   transform: scaleX(0.72) rotate(-35deg);
 }
 
@@ -311,9 +345,79 @@
   background: var(--journal-accent);
 }
 
+@media (max-width: 767px) {
+  /* Reserve the bar's height in normal flow, including on short pages. */
+  .header:not([data-room]) {
+    display: block;
+    position: relative;
+    height: 56px;
+    flex-shrink: 0;
+  }
+
+  .desktopInner {
+    position: fixed;
+    inset: 0 0 auto;
+    justify-content: center;
+    width: 100%;
+    height: 56px;
+    border-bottom: 1px solid var(--journal-line);
+    background: var(--journal-paper);
+  }
+
+  .desktopLinks,
+  .lake {
+    display: none;
+  }
+
+  .brand .fieldMark {
+    display: none;
+  }
+
+  .brand::before {
+    content: "";
+    width: clamp(46px, 15vw, 62px);
+  }
+
+  .brand {
+    gap: 6px;
+    font-size: 16px;
+  }
+
+  .menuTrigger {
+    background: var(--page-canvas);
+    top: 6px;
+    right: 8px;
+    width: 64px;
+    height: 44px;
+    gap: 5px;
+    translate: none;
+    border: 0;
+    border-radius: 6px;
+    box-shadow: none;
+    color: var(--journal-accent);
+    font-size: 13px;
+  }
+
+  .desktopNotice {
+    position: static;
+    width: 100%;
+    max-width: none;
+    padding: 0 8px 0 16px;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--core-selected);
+  }
+}
+
 @media (min-width: 768px) {
   .header {
     display: block;
+  }
+
+  .brand {
+    flex: 1;
+    align-self: stretch;
   }
 
   .mobile {
@@ -323,13 +427,11 @@
 
 @media (min-width: 768px) and (max-width: 1023px) {
   .desktopInner {
-    width: calc(100% - 40px);
     gap: 16px;
   }
 
   .brand {
     gap: 8px;
-    font-size: 18px;
   }
 
   .brand .fieldMark {
@@ -337,19 +439,15 @@
     height: 26px;
   }
 
-  .desktopLinks {
-    gap: 0;
-  }
-
   .desktopLink {
     padding-inline: 7px;
-    font-size: 12px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .visualScope a,
   .visualScope button,
+  .lake svg,
   .desktopLink::after {
     transition: none;
   }
