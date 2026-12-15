@@ -68,6 +68,27 @@ test("both camera branches are continuous and exactly reversible", () => {
   assert.ok(camera.quaternion.angleTo(junction.quaternion) < 1e-7)
 })
 
+test("the last bend overlooks the plain before descending to the irises", () => {
+  for (const [w, h] of [
+    [1440, 900],
+    [2560, 1080],
+    [700, 800],
+  ]) {
+    const entry = mountainEntry(w, h)
+    const route = lakeRoute(entry)
+    const camera = new THREE.PerspectiveCamera(HOME_FOV, w / h)
+    directWorldCamera(camera, 0.915, route)
+    const local = camera.position.clone().sub(entry)
+    assert.ok(local.y - 0.006 * (local.z - 2.6) > 15)
+    assert.ok(camera.getWorldDirection(new THREE.Vector3()).y < -0.13)
+    camera.updateMatrixWorld()
+    for (const x of [-100, -40]) {
+      const point = new THREE.Vector3(x, 6, 1016).add(entry).project(camera)
+      assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1)
+    }
+  }
+})
+
 test("equal scroll steps do not lurch when the outdoor camera crosses a curve control point", () => {
   const camera = new THREE.PerspectiveCamera(47, 1.6)
   const previousPosition = HOME_POSITION.clone()
@@ -151,6 +172,40 @@ test("the room turn keeps moving smoothly through the old rotation segment bound
     const rightSpeed = at.angleTo(camera.quaternion) / step
     assert.ok(leftSpeed > 1 && rightSpeed > 1, `turn must not stop at ${t}`)
     assert.ok(Math.abs(leftSpeed - rightSpeed) < 0.02, `continuous angular velocity at ${t}`)
+  }
+})
+
+test("a fast scroll frames both corners from the skirting to the window tops", () => {
+  for (const aspect of [21 / 9, 16 / 10, 4 / 3, 0.875]) {
+    const camera = new THREE.PerspectiveCamera(HOME_FOV, aspect)
+    for (const [progress, z] of [
+      [-0.38, REAR_WINDOW_Z],
+      [-0.66, -1.59],
+    ]) {
+      directWorldCamera(camera, progress)
+      camera.updateMatrixWorld()
+      for (const y of [0, 2.56]) {
+        const p = new THREE.Vector3(-2.16, y, z).project(camera)
+        assert.ok(Math.abs(p.x) < 0.25 && Math.abs(p.y) < 1 && p.z < 1)
+      }
+    }
+  }
+  for (const [start, end] of [
+    [0, -1],
+    [-1, 0],
+  ]) {
+    let progress = start
+    const frames = [0, 0]
+    for (let i = 0; i < 180 && progress !== end; i++) {
+      progress = dampWorldProgress(progress, end, 1 / 60)
+      if (Math.abs(progress + 0.38) < 0.07) frames[0]++
+      if (Math.abs(progress + 0.66) < 0.07) frames[1]++
+    }
+    assert.equal(progress, end)
+    assert.ok(
+      frames.every((n) => n >= 10),
+      "do not skip the turn on a large wheel delta",
+    )
   }
 })
 

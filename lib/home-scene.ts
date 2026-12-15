@@ -1,6 +1,12 @@
 // Exponential damping has the same response at different display refresh rates.
 export function dampWorldProgress(current: number, target: number, seconds: number) {
-  const next = current + (target - current) * -Math.expm1(-10 * Math.max(0, seconds))
+  const dt = Math.max(0, seconds)
+  let next = current + (target - current) * -Math.expm1(-10 * dt)
+  // A large wheel delta can cover both corners in a couple of frames. Limit
+  // the turn in either direction, leaving travel over the lake unrestricted.
+  const step = 0.7 * dt
+  if (next < 0 && next < current) next = Math.max(next, Math.min(0, current) - step)
+  if (current < 0 && next > current) next = Math.min(next, current + step)
   return Math.abs(next - target) < 0.00001 ? target : next
 }
 

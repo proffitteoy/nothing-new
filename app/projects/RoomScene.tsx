@@ -427,8 +427,10 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         camera.far = OUTDOOR_FAR
         camera.updateProjectionMatrix()
       }
-      if (document.documentElement.dataset.startupPhase === "ready" && !isReduced())
-        visibleTime += elapsed
+      // Always use the same still pose, including when the OS preference
+      // changes while the lake and the birds are already moving.
+      if (isReduced()) visibleTime = 0
+      else if (document.documentElement.dataset.startupPhase === "ready") visibleTime += elapsed
       if (worldTime && !isReduced()) worldTime.value = visibleTime * SPECTRAL_PLAYBACK_RATE
       homeLook.lerp(homePointer, -Math.expm1(-10 * dt))
       if (narrative && !isReduced()) {
@@ -818,7 +820,25 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
                 mat.color.set(0xc3a784)
                 mat.aoMap = floorOcclusion(object)
               }
-              if (object.name.startsWith("wall_")) mat.color.set(0xf4e9d6)
+              if (object.name.startsWith("wall_")) {
+                mat.color.set(0xf4e9d6)
+                // The baked atlas has no contact shade between separate walls.
+                if (unified)
+                  mat.onBeforeCompile = (shader) => {
+                    shader.fragmentShader = shader.fragmentShader.replace(
+                      "#include <opaque_fragment>",
+                      `vec3 wallPoint=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
+                    // Omit the two sky boards and the end of the 7 m back wall
+                    // that would otherwise project across the open side window.
+                    if(wallPoint.z < -1.74 || wallPoint.x < -2.32) discard;
+                    float dx=abs(abs(wallPoint.x)-2.16);
+                    float dz=min(abs(wallPoint.z-1.85),abs(wallPoint.z+1.59));
+                    outgoingLight*=1.-.45*exp(-12.*length(vec2(dx,dz)))
+                      -.22*exp(-6.*max(0.,wallPoint.y));
+                    #include <opaque_fragment>`,
+                    )
+                  }
+              }
               if (mat.name === "Interior PBR surfaces" && object.parent?.name === "room")
                 mat.color.set(0xead5ba)
             }
