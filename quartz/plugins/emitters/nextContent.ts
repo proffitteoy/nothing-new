@@ -14,6 +14,7 @@ import type {
   NoteSearchRecord,
   NoteSection,
   NoteTreeNode,
+  NoteTocEntry,
 } from "../../../lib/notes/types"
 import type { BuildCtx } from "../../util/ctx"
 import { glob } from "../../util/glob"
@@ -487,6 +488,34 @@ export function getDescriptionHtml(tree: Root, authorDescription?: unknown): str
   return toHtml(excerpt)
 }
 
+// Reuse the typeset formula. The original Markdown text still owns the anchor.
+export function getNoteToc(tree: Root, toc: NoteTocEntry[]) {
+  const headings = new Map<string, string>()
+  for (const node of tree.children) {
+    if (node.type !== "element" || !/^h[1-6]$/.test(node.tagName)) continue
+    const id = node.properties.id
+    if (typeof id !== "string") continue
+    const hasMath = node.children.some(
+      (child) => child.type === "element" && String(child.properties.className) === "katex",
+    )
+    if (!hasMath) continue
+    // Keep links and other heading markup out of the table of contents link.
+    headings.set(
+      id,
+      toHtml(
+        node.children.map((child) =>
+          child.type === "element" && String(child.properties.className) === "katex"
+            ? child
+            : { type: "text" as const, value: toString(child) },
+        ),
+      ),
+    )
+  }
+  return toc.map((entry) =>
+    headings.has(entry.slug) ? { ...entry, mathHtml: headings.get(entry.slug) } : entry,
+  )
+}
+
 function collectFolders(route: string, folders: Set<string>) {
   const segments = route.split("/").filter(Boolean)
   for (let index = 1; index < segments.length - 1; index++) {
@@ -531,7 +560,7 @@ async function buildArtifact(
     paperRefs: [fileData.frontmatter?.paper_refs ?? []]
       .flat()
       .filter((ref): ref is string => typeof ref === "string"),
-    toc: fileData.toc ?? [],
+    toc: getNoteToc(rewritten.tree, fileData.toc ?? []),
     backlinks: references.backlinks,
     links: references.links,
     html: toHtml(rewritten.tree, { allowDangerousHtml: true }),

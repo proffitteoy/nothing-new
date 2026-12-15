@@ -8,6 +8,8 @@ export type ChatterItem =
       modified?: string
       cover: string
       coverDimensions?: ImageDimensions
+      excerpt?: string
+      excerptHtml?: string
     }
   | {
       kind: "folder"
@@ -15,6 +17,7 @@ export type ChatterItem =
       title: string
       modified?: string
       noteCount: number
+      excerpt?: string
       cover: string
     }
 
@@ -42,6 +45,8 @@ export function buildChatterItems(
       note.assets.find((asset) => /\.(avif|gif|jpe?g|png|webp)$/i.test(asset)) ??
       defaultCover,
     coverDimensions: note.coverDimensions,
+    excerptHtml: note.descriptionHtml,
+    excerpt: note.descriptionHtml ? undefined : note.description?.trim(),
   }))
   const folderItems: ChatterItem[] = chatterTree
     .filter((node) => node.type === "folder" && projectRoutes.has(node.path))
@@ -62,6 +67,10 @@ export function buildChatterItems(
         title: node.title,
         modified: folderNotes[0] ? noteDate(folderNotes[0]) : undefined,
         noteCount: folderNotes.length,
+        excerpt: folderNotes
+          .slice(0, 3)
+          .map((note) => note.title)
+          .join("　·　"),
         cover,
       }
     })

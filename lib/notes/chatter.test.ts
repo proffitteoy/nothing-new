@@ -34,6 +34,7 @@ describe("chatter items", () => {
       note("/chatter/script/工具", "chatter", "2026-01-01T00:00:00.000Z"),
     ]
     chatterNotes[0].sourcePath = "misc/随想.md"
+    chatterNotes[0].description = "  学习札记。 "
     chatterNotes[1].sourcePath = "ai/项目/进展.md"
     chatterNotes[1].assets = ["/ai-cover.png"]
     chatterNotes[2].sourcePath = "script/工具.md"
@@ -51,6 +52,10 @@ describe("chatter items", () => {
 
     const items = buildChatterItems(chatterNotes, tree, "/default.jpg")
 
+    assert.deepEqual(
+      items.map((item) => item.excerpt),
+      ["进展", "学习札记。", "工具"],
+    )
     assert.deepEqual(
       items.map((item) => [item.kind, item.route]),
       [
@@ -71,6 +76,17 @@ describe("chatter items", () => {
       items.some((item) => item.route === "/chatter/reverse"),
       false,
     )
+  })
+
+  it("uses the rendered opening paragraph when Quartz has one", () => {
+    const article = note("/chatter/随想", "chatter")
+    article.sourcePath = "misc/随想.md"
+    article.description = "1."
+    article.descriptionHtml = "<p>正文第一段。</p>"
+    const [item] = buildChatterItems([article], [], "/default.jpg")
+    assert.equal(item.kind, "note")
+    assert.equal(item.excerptHtml, article.descriptionHtml)
+    assert.equal(item.excerpt, undefined)
   })
 
   it("keeps chatter cover precedence unchanged", () => {
