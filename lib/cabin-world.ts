@@ -12,7 +12,7 @@ import {
 import { HOME_ROOM, homeWindowProjection } from "./home-scene"
 import { HOME_WINDOW_FRAGMENT } from "./home-window-shader"
 import { SPECTRAL_PLAYBACK_RATE } from "./spectral-field"
-import { xuanling } from "./cabin-wildlife"
+import { flights, redSquirrel, xuanling } from "./cabin-wildlife"
 
 // These unlabelled props are merged into the room mesh. Clear only the reading
 // chair and standing lamp in front of the rear opening; keep the floor and desk.
@@ -470,19 +470,16 @@ export async function buildCabinWorld(
   const inkTexture = ink?.texture ?? new THREE.DataTexture(new Uint8Array(4), 1, 1)
   inkTexture.needsUpdate = true
   const projection = new THREE.Matrix4()
-  const vertexShader = `precision highp float;
+  // Preserve projective interpolation, including when a triangle spans depth.
+  const projectedVertex = `precision highp float;
     uniform mat4 modelMatrix, viewMatrix, projectionMatrix, homeProjection;
-    in vec3 position; out vec2 homeUv;
+    in vec3 position; out vec4 homePhoto; out vec3 wallPoint;
     void main(){
       vec4 world=modelMatrix*vec4(position,1.);
-      vec4 photo=homeProjection*world;
-      homeUv=photo.xy/photo.w*.5+.5;
+      homePhoto=homeProjection*world;
+      wallPoint=world.xyz;
       gl_Position=projectionMatrix*viewMatrix*world;
     }`
-  // Preserve projective interpolation, including when a triangle spans depth.
-  const projectedVertex = vertexShader
-    .replace("out vec2 homeUv;", "out vec4 homePhoto;")
-    .replace("homeUv=photo.xy/photo.w*.5+.5;", "homePhoto=photo;")
   const projectedFragment = HOME_WINDOW_FRAGMENT.replace(
     "in vec2 homeUv;",
     "in vec4 homePhoto;\n#define homeUv (homePhoto.xy/homePhoto.w*.5+.5)\n",
@@ -498,7 +495,7 @@ export async function buildCabinWorld(
     fragmentShader: projectedFragment
       .replace(
         "uniform sampler2D uRoom;",
-        "uniform sampler2D uRoom;\nuniform sampler2D uWindowInk;",
+        "in vec3 wallPoint; uniform sampler2D uRoom; uniform sampler2D uWindowInk;",
       )
       .replace(
         "  interior.a*=uInteriorOpacity;",
@@ -507,6 +504,8 @@ export async function buildCabinWorld(
           *rise(.002,.04,r.y)*(1.-rise(.82,.94,r.y));
         vec3 plaster=mix(vec3(.57,.535,.49),vec3(.85,.822,.77),rise(-.91,1.08,1.-r.y));
         plaster*=1.-.1*rise(.62,1.68,r.x);
+        float corner=max(0.,2.16-abs(wallPoint.x));
+        plaster*=1.-.19*exp(-corner*12.)-.12*exp(-wallPoint.y*6.);
         interior=mix(vec4(plaster,1.),interior,photoCoverage);
         vec4 ink=texture(uWindowInk,vec2(r.x,1.-r.y));
         interior.rgb=mix(interior.rgb,interior.rgb*ink.rgb,ink.a);`,
@@ -535,6 +534,9 @@ export async function buildCabinWorld(
   const deskHead = deskBird.getObjectByName("xuanling-head")!
   const sillTail = sillBird.getObjectByName("xuanling-tail")!
   const deskTail = deskBird.getObjectByName("xuanling-tail")!
+  const sideWall = model.getObjectByName("wall_left")
+  const squirrel = sideWall && redSquirrel()
+  if (squirrel) world.add(squirrel.animal)
   const exteriorUniforms = {
     ...homeUniforms,
     homeProjection: { value: projection },
@@ -565,6 +567,15 @@ export async function buildCabinWorld(
       }
       // Haze separates the distant snow line from the sunlit forest.
       exterior=mix(exterior,vec3(.71,.82,.88),uLandscapeBlend*(.24+.47*rise(.2,.62,p.y)));
+      // The extreme west of the lake panorama contains a foreground tree.
+      // Beyond the lake let the sky and atmospheric haze obscure this edge.
+      float west=uLandscapeBlend*(1.-rise(.283,.311,panoramaUv.x));
+      float ridge=.438+.68*(panoramaUv.x-.28)+.002*cos(410.*panoramaUv.x)
+        +.0008*sin(1450.*panoramaUv.x);
+      vec3 air=mix(vec3(.36,.63,.94),vec3(.77,.87,.95),rise(.15,.47,panoramaUv.y));
+      vec3 hillside=mix(exterior,vec3(.51,.65,.73),.54);
+      vec3 flank=mix(air,hillside,rise(ridge-.002,ridge+.004,panoramaUv.y));
+      exterior=mix(exterior,flank,west);
       if(uLinearOutput>.5 && uLandscapeBlend>0.) exterior=pow(max(exterior,vec3(0.)),vec3(2.2));
       colour=vec4(exterior,1.);
     }`
@@ -648,8 +659,9 @@ export async function buildCabinWorld(
   lake.name = "lake-water"
   outside.rotation.y = 0
   outside.add(mountains, lake)
-  // The two other openings in study.glb have flat, emissive backing panels.
-  // Look through each frame towards a different part of the same panorama.
+  // Both windows look into the same angular panorama. Centre longitude on the
+  // diagonal between the two walls, so the bank continues around the corner.
+  const shoreLatitude = { value: 0 }
   const panes: { pane: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; wall: THREE.Mesh }[] =
     []
   for (const side of [false, true]) {
@@ -658,28 +670,35 @@ export async function buildCabinWorld(
     const material = new THREE.ShaderMaterial({
       uniforms: {
         panorama: homeUniforms.uPanorama,
-        sideWindow: { value: side },
+        seconds: homeUniforms.uWorldTime,
+        shoreLatitude,
         fade: { value: 1 },
       },
       vertexShader: `
         varying vec3 sight;
         void main(){
           vec4 point=modelMatrix*vec4(position,1.);
-          sight=point.xyz-cameraPosition;
-          gl_Position=projectionMatrix*viewMatrix*point;
+          // Project the aperture beyond the birds but inside the desk camera's
+          // 35 m far plane. Rays through the physical mullions stay unchanged.
+          sight=normalize(point.xyz-cameraPosition);
+          gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+30.*sight,1.);
         }`,
       fragmentShader: `
         uniform sampler2D panorama;
-        uniform bool sideWindow;
-        uniform float fade;
+        uniform float seconds, fade, shoreLatitude;
         varying vec3 sight;
         void main(){
           vec3 ray=normalize(sight);
-          float along=sideWindow ? -ray.z : ray.x;
-          float u=(sideWindow ? .813 : .218)+along*.206;
-          vec2 st=vec2(clamp(u,.002,.998),clamp(.48+ray.y*.66,.002,.998));
+          float longitude=atan(ray.x-ray.z,-ray.x-ray.z);
+          float latitude=asin(clamp(ray.y,-1.,1.));
+          // The photographed bank is 37% up from the bottom of the panorama.
+          vec2 st=vec2(.5-.295*longitude,.37+.885*(latitude-shoreLatitude));
+          // Ease the extreme orbit angles into the finite photo margins.
+          st=clamp(st,.1,.9)+.099*tanh((st-clamp(st,.1,.9))*10.);
+          float water=1.-smoothstep(.29,.34,st.y);
+          st.y+=water*.0025*sin(st.y*190.+seconds*2.+sin(st.x*106.+seconds));
           vec3 hill=texture2D(panorama,st).rgb;
-          float veil=.24+.25*pow(abs(along),3.)+.11*smoothstep(.18,.85,st.y);
+          float veil=.14+.08*smoothstep(.18,.85,st.y)-.09*smoothstep(.72,.91,st.x);
           gl_FragColor=vec4(mix(hill,vec3(1.,.979,.916),veil),fade);
         }`,
       transparent: true,
@@ -713,6 +732,7 @@ export async function buildCabinWorld(
     height = 1,
     homeProjection = homeWindowProjection(1, 1)
   let route = lakeRoute(mountainEntry(1440, 900))
+  const openingCorner = new THREE.Vector3()
   const resize = (w: number, h: number) => {
     width = w
     height = h
@@ -735,6 +755,12 @@ export async function buildCabinWorld(
     if (options.river) {
       const entry = mountainEntry(w, h)
       homeUniforms.uRiverEntry.value.copy(entry)
+      // At the first corner we see the end of the lake at a 45° bearing.
+      // Match its elevation even when a wide crop moves the far bank closer.
+      shoreLatitude.value = Math.atan2(
+        entry.y - HOME_POSITION.y,
+        (entry.z - HOME_POSITION.z) * Math.SQRT2,
+      )
       route = lakeRoute(entry)
       river?.place(entry)
     }
@@ -783,6 +809,7 @@ export async function buildCabinWorld(
     ]
     // Follow the actual slope of the sill just inside the lip of the opening.
     const lip = section[section.length - 2]
+    openingCorner.copy(opening[3])
     const perch = lip[3].clone().lerp(opening[3], 0.9)
     sillBird.position.copy(perch).lerp(lip[2].clone().lerp(opening[2], 0.9), 0.82)
     // Keep both tail tips inside the jamb when a narrow viewport shrinks the opening.
@@ -927,6 +954,7 @@ export async function buildCabinWorld(
     scene.remove(world)
     throw error
   }
+  const flock = options.river ? flights(world, homeUniforms.uWorldTime) : null
   const update = (
     progress: number,
     seconds: number,
@@ -940,6 +968,7 @@ export async function buildCabinWorld(
     homeUniforms.uAmbientBlend.value = Math.min(1, seconds / 1.2)
     waterMaterial.uniforms.seconds.value = seconds
     const entry = homeUniforms.uRiverEntry.value
+    if (camera) flock?.update(entry, camera, openingCorner)
     const landscapeBlend =
       riverReady && camera
         ? THREE.MathUtils.smootherstep(
@@ -964,6 +993,10 @@ export async function buildCabinWorld(
     deskHead.rotation.z = 0.08 - 0.32 * Math.max(0, Math.sin(seconds * 1.41 - 1)) ** 12
     sillTail.rotation.z = 0.19 - 0.16 * Math.max(0, Math.sin(2.22 * seconds)) ** 12
     deskTail.rotation.z = 0.18 - 0.18 * Math.max(0, Math.cos(1.74 * seconds)) ** 12
+    if (squirrel && sideWall) {
+      squirrel.animal.visible = sideWall.visible && model.visible
+      if (squirrel.animal.visible) squirrel.update(seconds)
+    }
     for (const { wall, pane } of panes) {
       pane.visible = wall.visible && model.visible
       pane.material.uniforms.fade.value = (wall.material as THREE.Material).opacity
@@ -1029,6 +1062,7 @@ export async function buildCabinWorld(
     lowerDetail: () => river?.lowerDetail(),
     dispose: () => {
       failed = true
+      flock?.dispose()
       ink?.dispose()
       river?.dispose()
     },
