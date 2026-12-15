@@ -6,8 +6,74 @@ import { Reflector } from "three/addons/objects/Reflector.js"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { buildCabinWorld, clearRearWindow, floorOcclusion } from "./cabin-world"
 import { directWorldCamera, HOME_POSITION, LAKE_LEVEL } from "./world-camera"
-import { LAKE_LOADING_LIMIT } from "./home-scene"
+import { homeWindowProjection, LAKE_LOADING_LIMIT } from "./home-scene"
 import { decodeProjectRoom } from "../scripts/project-room-test-utils"
+
+test("the window birds share plumage and keep their perches as the view changes", async () => {
+  const scene = new THREE.Scene()
+  const model = new THREE.Group()
+  const wall = new THREE.Mesh()
+  wall.name = "wall_back"
+  model.add(wall)
+  const load = THREE.TextureLoader.prototype.loadAsync
+  THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture()
+  try {
+    const world = await buildCabinWorld(scene, model, undefined, { river: true })
+    const sill = scene.getObjectByName("window-xuanling")!
+    const desk = scene.getObjectByName("desk-xuanling")!
+    const head = sill.getObjectByName("xuanling-head")!
+    const tail = sill.getObjectByName("xuanling-tail") as THREE.Mesh
+    const deskTail = desk.getObjectByName("xuanling-tail") as THREE.Mesh
+    assert.equal(tail.geometry, deskTail.geometry)
+    assert.equal(tail.material, deskTail.material)
+    const pointer = new THREE.Vector2()
+    for (const [width, height] of [
+      [1440, 900],
+      [2560, 1080],
+      [800, 720],
+      [640, 920],
+      [390, 844],
+    ]) {
+      world.resize(width, height)
+      const camera = new THREE.PerspectiveCamera(47, width / height)
+      directWorldCamera(camera, 0, world.route)
+      camera.updateMatrixWorld()
+      const { opening } = homeWindowProjection(width, height)
+      const foot = sill.position.clone().project(camera)
+      const offset = ((1 - foot.y) * height) / 2 - opening.y - opening.height
+      assert.ok(offset >= 0 && offset < 12, "feet sit on the lip, above music controls")
+      world.update(0, 0, pointer, false, camera)
+      const pose = head.quaternion.clone()
+      const rest = tail.quaternion.clone()
+      for (const seconds of [0, 0.71]) {
+        world.update(0, seconds, pointer, false, camera)
+        assert.ok(sill.visible && desk.visible)
+        tail.updateWorldMatrix(true, false)
+        const point = new THREE.Vector3()
+        const vertices = tail.geometry.getAttribute("position")
+        for (let i = 0; i < vertices.count; i++) {
+          point.fromBufferAttribute(vertices, i).applyMatrix4(tail.matrixWorld).project(camera)
+          assert.ok(((1 + point.x) * width) / 2 < opening.x + opening.width - 3, "tail clears jamb")
+          assert.ok(((1 - point.y) * height) / 2 < opening.y + opening.height, "tail clears sill")
+        }
+      }
+      assert.ok(!pose.equals(head.quaternion) && !rest.equals(tail.quaternion))
+      world.update(0, 0, pointer, false, camera)
+      assert.ok(pose.equals(head.quaternion) && rest.equals(tail.quaternion))
+      directWorldCamera(camera, 1, world.route)
+      world.update(1, 0, pointer, false, camera)
+      assert.equal(sill.visible, false)
+    }
+    wall.visible = false
+    world.update(0, 0, pointer, false)
+    assert.equal(desk.visible, false)
+    world.dispose()
+    const lake = scene.getObjectByName("lake-water") as Reflector
+    lake.getRenderTarget().dispose()
+  } finally {
+    THREE.TextureLoader.prototype.loadAsync = load
+  }
+})
 
 test("the horizon stays behind the banks across viewport changes and has no bent shoreline", async () => {
   const scene = new THREE.Scene()

@@ -6,6 +6,14 @@ title: 第三方代码与授权说明
 
 本仓库整体采用 GPL-3.0-only。下列第三方代码继续保留其原始版权声明与许可证文本。
 
+## 河谷与书房插画（2026-12-15）
+
+- `public/journal-river.webp` 和 `public/journal-sketches.webp` 由内置 imagegen 根据本站河谷、书房及栏目主题生成，转码为 WebP 后随站点提供。
+- 前者用于杂谈页，后者包括数学手稿、书本与正二十面体、信箱及放映机。插画为虚构场景，手稿仅作装饰。
+- 页眉和首页联系卡片使用的 `public/journal-xuanlingque.webp` 由内置 imagegen 在本站窗台小鸟插画的基础上重绘，羽色和尾羽参考《鸣潮》3.5 版[「铃坊与玄翎雀」](https://wuwa.huijiwiki.com/wiki/玄翎雀#/media/文件:3.5CG-3.jpg)。游戏原画版权归库洛游戏所有，仓库未收录原画。
+- 首页和书房窗沿的小鸟按上述插画用 Three.js 几何体和顶点色建模，未使用游戏模型或贴图。
+- 页眉山湖线稿沿用开场的 `data/opening-contours.json`，在岸线下增加了山脊倒影。线稿的摄影来源及 CC BY-SA 3.0 许可见下文「日间观景窗审阅候选」及[原图说明](../../public/home-window/NOTICE-day-study.txt)。
+
 ## 研究小屋家具与木纹理（2026-11-28）
 
 - 来源：Poly Haven 的 [Modern Arm Chair 01](https://polyhaven.com/a/modern_arm_chair_01)（Vibrant Nordic）、[Drawer Cabinet](https://polyhaven.com/a/drawer_cabinet)（Ulan Cabanilla）、[Desk Lamp Arm 01](https://polyhaven.com/a/desk_lamp_arm_01)（Kuutti Siitonen / Yann Kervran）和 [American Walnut Veneer](https://polyhaven.com/a/american_walnut_veneer)（Jenelle van Heerden）。
