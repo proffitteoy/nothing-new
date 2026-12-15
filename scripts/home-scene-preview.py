@@ -31,6 +31,7 @@ out = Path(args.output).resolve()
 out.mkdir(parents=True, exist_ok=True)
 results = []
 errors = []
+sections = ['projects', 'anime', 'chatter', 'blog', 'papers', 'friends', 'about']
 
 def check(name, detail=True):
     results.append({'check': name, 'detail': detail})
@@ -86,9 +87,10 @@ with sync_playwright() as p:
         from PIL import Image
         snapshots = Path(__file__).resolve().parents[1] / 'public/page-previews'
         snapshots.mkdir(parents=True, exist_ok=True)
-        context = browser.new_context(viewport={'width': 1280, 'height': 960}, reduced_motion='reduce')
+        context = browser.new_context(viewport={'width': 1280, 'height': 800}, reduced_motion='reduce')
         page = context.new_page()
-        for route in ['projects', 'anime', 'chatter', 'blog', 'friends', 'about']:
+        # Capture the six reading pages before loading the persistent WebGL context.
+        for route in [*sections[1:], 'projects']:
             response = page.goto(args.url + '/' + route, wait_until='domcontentloaded', timeout=120000)
             assert response and response.ok
             page.wait_for_function("document.documentElement.classList.contains('splash-seen')")
@@ -97,7 +99,7 @@ with sync_playwright() as p:
             except Exception:
                 pass  # A slow external image must not prevent the local page capture.
             if route == 'projects':
-                page.wait_for_selector('[data-world-canvas][data-home-artwork=ready]', state='attached', timeout=60000)
+                expect(page.locator('[data-room-status]')).to_have_attribute('data-room-status', 'ready', timeout=60000)
                 expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'room')
             if route == 'anime' and page.get_by_role('heading', name='番剧数据暂时不可用').count():
                 # Read real public data, never an old production screenshot or a test fixture.
@@ -134,7 +136,8 @@ with sync_playwright() as p:
                 pass  # Keep a real page capture if an external cover cannot load.
             page.wait_for_timeout(1500)
             page.add_style_tag(content='nextjs-portal { display: none !important; }')
-            Image.open(io.BytesIO(page.screenshot())).resize((888, 666)).save(snapshots / f'{route}.webp', quality=82)
+            assert page.locator(f'#app-scroll-root [data-page-palette="{route}"]').count(), f'Wrong page for {route}'
+            Image.open(io.BytesIO(page.screenshot())).resize((896, 560)).save(snapshots / f'{route}.webp', quality=82)
             check(f'{route}: real page snapshot', {'url': page.url, 'headings': page.locator('h1').all_text_contents()})
         context.close()
     elif args.mode == 'preview':
@@ -142,15 +145,53 @@ with sync_playwright() as p:
         page = visit(context)
         page.wait_for_timeout(3000)
         capture(page, 'home-preview')
-        for entry in ['projects', 'papers', 'contact']:
+        for entry in [*sections, 'contact']:
             trigger = page.locator(f'[data-edge-trigger={entry}]')
             trigger.hover()
             page.wait_for_timeout(700)
             expect(trigger).to_have_attribute('aria-expanded', 'true')
+            panel = page.locator(f'#home-{entry}-panel')
+            if entry != 'contact':
+                assert panel.locator('img').evaluate("img => img.complete && img.naturalWidth > 0")
+                assert panel.locator('a').get_attribute('href') == trigger.get_attribute('href')
             capture(page, 'home-preview-' + entry)
         check('real homepage preview', {'music': page.get_by_role('region', name='音乐控制').inner_text(), 'pageErrors': errors})
-        assert not errors, errors
+        page.locator('[data-edge-trigger=chatter]').hover()
+        page.get_by_role('link', name='进入杂谈', exact=True).click()
+        page.wait_for_url('**/chatter')
+        expect(page.locator('#chatter-title')).to_be_visible()
+        brand = page.get_by_title('回到观景窗', exact=True)
+        nav = page.get_by_role('navigation', name='主导航')
+        expect(nav.locator('[aria-current=page]')).to_have_text('杂谈')
+        for width in [1440, 768]:
+            page.set_viewport_size({'width': width, 'height': 900})
+            page.wait_for_timeout(500)
+            b, links = brand.bounding_box(), nav.bounding_box()
+            assert b['x'] + b['width'] <= links['x'] and links['x'] + links['width'] <= width
+            capture(page, f'chatter-{width}')
+        brand.click()
+        page.wait_for_url(args.url.rstrip('/') + '/')
+        expect(page.locator('[data-edge-trigger=chatter]')).to_be_visible()
+        check('window preview to journal and back via the header')
         context.close()
+        for width in [320, 390]:
+            context = browser.new_context(viewport={'width': width, 'height': 844}, is_mobile=True,
+                has_touch=True, user_agent=p.devices['iPhone 13']['user_agent'])
+            page = context.new_page()
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.goto(args.url + '/chatter', wait_until='domcontentloaded')
+            page.wait_for_function("document.documentElement.classList.contains('splash-seen')")
+            brand = page.get_by_title('进入笔记', exact=True)
+            expect(brand).to_be_visible()
+            b = brand.bounding_box()
+            back = page.get_by_role('button', name='返回上一页', exact=True).bounding_box()
+            menu = page.get_by_role('button', name='打开导航', exact=True).bounding_box()
+            assert back['x'] + back['width'] <= b['x'] and b['x'] + b['width'] <= menu['x']
+            page.wait_for_timeout(500)
+            capture(page, f'chatter-{width}')
+            check(f'{width}: mobile brand clears both controls')
+            context.close()
+        assert not errors, errors
     elif args.mode == 'preload':
         for name, reduced, dpr, constrained in [('normal', False, 1, False), ('reduced-dpr2', True, 2, False), ('save-data', False, 1, True)]:
             context = context_for(browser, reduced=reduced, dpr=dpr)
@@ -164,10 +205,12 @@ with sync_playwright() as p:
             pending, requests = [], []
 
             def hold_preview(route):
-                source = parse_qs(urlparse(route.request.url).query).get('url', [''])[0]
-                preview = source.startswith('/_next/static/media/') and any(
-                    Path(source).name.startswith(entry + '.') for entry in ['projects', 'anime', 'chatter', 'blog', 'friends', 'about'])
-                if preview or source == '/profile-studio.png':
+                query = parse_qs(urlparse(route.request.url).query)
+                source = query.get('url', [''])[0]
+                # Next dev serves the tiny blur placeholder separately.
+                preview = query.get('w') != ['8'] and source.startswith('/_next/static/media/') and any(
+                    Path(source).name.startswith(entry + '.') for entry in sections)
+                if preview:
                     requests.append(route.request.url)
                     pending.append(route)
                 else:
@@ -185,15 +228,30 @@ with sync_playwright() as p:
             assert len(pending) == 7, (name, requests)
             assert page.locator('[data-edge-trigger][aria-expanded=true]').count() == 0
             assert not page.evaluate("document.documentElement.classList.contains('splash-seen')"), name
-            # Simulate a delayed response while every sidebar remains closed.
-            page.wait_for_timeout(250)
+            if reduced or constrained:
+                # The short opening must not block on slow sidebar artwork.
+                page.wait_for_function("document.documentElement.classList.contains('splash-seen')")
+                page.locator('[data-edge-trigger=chatter]').hover()
+                expect(page.get_by_role('link', name='进入杂谈', exact=True)).to_be_visible()
+                assert page.locator('[data-home-preview] img').evaluate_all("""images =>
+                    images.every(img => !img.complete && getComputedStyle(img).backgroundImage !== 'none')""")
+                capture(page, name + '-pending')
+            else:
+                page.wait_for_timeout(250)
             for route in pending:
                 route.continue_()
             page.wait_for_function("document.documentElement.classList.contains('splash-seen')")
             ready = page.evaluate('window.__previewsAtReveal')
-            assert ready and len(ready) == 7 and all(image['complete'] for image in ready), (name, ready)
+            assert ready and len(ready) == 7, (name, ready)
+            if reduced or constrained:
+                page.wait_for_function("""() => [...document.querySelectorAll('[data-home-preview] img')]
+                    .every(img => img.complete && img.naturalWidth > 0 && getComputedStyle(img).backgroundImage === 'none')""")
+                expect(page.locator('[data-edge-trigger=chatter]')).to_have_attribute('aria-expanded', 'true')
+                page.mouse.move(720, 750)
+            else:
+                assert all(image['complete'] for image in ready), (name, ready)
             assert len(set(requests)) == 7
-            for entry in ['projects', 'anime', 'chatter', 'blog', 'papers', 'friends', 'about']:
+            for entry in sections:
                 trigger = page.locator(f'[data-edge-trigger={entry}]')
                 trigger.hover()
                 expect(trigger).to_have_attribute('aria-expanded', 'true')
@@ -203,11 +261,11 @@ with sync_playwright() as p:
                 page.mouse.move(720, 750)
                 expect(trigger).to_have_attribute('aria-expanded', 'false')
             assert len(requests) == 7, (name, requests)
-            check(name + ': seven images requested before reveal, first open ready, no hover fetch', ready)
+            check(name + ': seven eager previews, no blank first open or hover fetch', ready)
             context.close()
         assert not errors, errors
     elif args.mode == 'navigation':
-        for width, height in [(1440, 900), (1920, 1080), (1366, 768), (1280, 720), (1280, 800), (1024, 768), (640, 720), (1024, 480)]:
+        for width, height in [(640, 720), (1024, 480), (1440, 900), (1920, 1080), (1366, 768), (1280, 720), (1280, 800), (1024, 768)]:
             context = context_for(browser, width, height, reduced=width != 1440)
             page = visit(context)
             left = page.locator('[data-home-rail=left] [data-edge-trigger]')
@@ -215,7 +273,7 @@ with sync_playwright() as p:
             assert left.all_text_contents() == ['项目', '番剧', '杂谈', '笔记']
             assert right.all_text_contents() == ['论文', '友链', '关于', '联系']
             assert page.locator('[data-edge-trigger=music]').count() == 0
-            assert page.locator('[data-home-preview]:not(#home-papers-panel):not(#home-contact-panel) img[loading=eager]').count() == 6
+            assert page.locator('[data-home-preview] img[loading=eager]').count() == len(sections)
             assert page.locator('[data-home-preview] img').evaluate_all('images => images.every(img => img.complete && img.naturalWidth > 0)')
             assert page.locator('audio').count() == 1
             assert page.locator('[data-home-canvas]').count() == 1
@@ -237,7 +295,7 @@ with sync_playwright() as p:
                     assert other_box['x'] >= -1 and other_box['x'] + other_box['width'] <= width + 1
             page.mouse.move(width / 2, 20)
             expect(trigger).to_have_attribute('aria-expanded', 'false')
-            for entry in ['projects', 'anime', 'chatter', 'blog', 'papers', 'friends', 'about', 'contact']:
+            for entry in [*sections, 'contact']:
                 trigger = page.locator(f'[data-edge-trigger={entry}]')
                 closed_tab = trigger.bounding_box()
                 trigger.hover()
@@ -247,32 +305,33 @@ with sync_playwright() as p:
                 expect(trigger).to_have_attribute('aria-expanded', 'true')
                 assert page.locator('[data-edge-trigger][aria-expanded=true]').count() == 1
                 panel = page.locator(f'#home-{entry}-panel')
-                if entry not in ['papers', 'contact']:
+                if entry != 'contact':
                     image = panel.locator('img')
                     expect(image).to_be_visible()
                     image.evaluate('img => img.decode()')
                     href = panel.locator('a').get_attribute('href')
                     assert href.startswith('/blog') if entry == 'blog' else href == '/' + entry
+                    assert href == trigger.get_attribute('href')
                 panel.hover()
                 page.wait_for_timeout(200)
                 expect(trigger).to_have_attribute('aria-expanded', 'true')
                 b = panel.bounding_box()
                 assert b and b['x'] >= -1 and b['x'] + b['width'] <= width + 1 and b['y'] >= -1 and b['y'] + b['height'] <= height + 1, (entry, b)
                 tab = trigger.bounding_box()
-                expected_width = min(264, max(184, width * 0.183))
-                assert abs(b['width'] - expected_width) < 1
-                assert abs(b['y'] - tab['y']) < 1
-                if entry in ['projects', 'anime', 'chatter', 'blog']:
-                    assert abs(b['x']) < 1
-                    assert abs(tab['x'] - b['width']) < 1
+                # Each entry stays on its window jamb. The card opens toward
+                # the lake and the gap remains part of the pointer target.
+                assert abs(tab['x'] - closed_tab['x']) < 1
+                if entry in ['blog', 'contact']:
+                    assert tab['y'] < b['y'] + b['height'] < tab['y'] + tab['height']
                 else:
-                    assert abs(b['x'] + b['width'] - width) < 1
-                    assert abs(tab['x'] + tab['width'] - b['x']) < 1
-                closed_inset = (min(150, max(72, width * .09)) - 56) / 2
-                assert abs(abs(tab['x'] - closed_tab['x']) - (b['width'] - closed_inset)) < 1
+                    assert abs(b['y'] + b['height']/2 - tab['y'] - tab['height']/2) < 2
+                if entry in sections[:4]:
+                    assert abs(tab['x'] + tab['width'] - b['x']) < 2
+                else:
+                    assert abs(b['x'] + b['width'] - tab['x']) < 2
                 if width == 1440:
                     capture(page, 'sidebar-' + entry)
-                # The unused strip beneath the moved tab must stay click-through.
+                # The unused strip beneath the tab must stay click-through.
                 if b['height'] > tab['height'] + 8:
                     empty = {'x': tab['x'] + tab['width'] / 2, 'y': tab['y'] + tab['height'] + 4}
                     assert page.evaluate("p => !document.elementFromPoint(p.x,p.y).closest('[data-home-edge]')", empty)
@@ -283,15 +342,15 @@ with sync_playwright() as p:
                 page.mouse.move(width / 2, height - 150)
                 expect(trigger).to_have_attribute('aria-expanded', 'false')
                 assert abs(trigger.bounding_box()['x'] - closed_tab['x']) < 1
-                # Match the original paper flow: hover open, then click the moved tab to pin.
-                trigger.hover()
-                expect(trigger).to_have_attribute('aria-expanded', 'true')
-                trigger.click()
-                page.mouse.move(width / 2, height - 150)
-                page.wait_for_timeout(200)
-                expect(trigger).to_have_attribute('aria-expanded', 'true')
-                page.mouse.click(width / 2, 20)
-                expect(trigger).to_have_attribute('aria-expanded', 'false')
+                if entry == 'contact':
+                    trigger.hover()
+                    expect(trigger).to_have_attribute('aria-expanded', 'true')
+                    trigger.click()
+                    page.mouse.move(width / 2, 20)
+                    page.wait_for_timeout(200)
+                    expect(trigger).to_have_attribute('aria-expanded', 'true')
+                    page.mouse.click(width / 2, 20)
+                    expect(trigger).to_have_attribute('aria-expanded', 'false')
                 page.keyboard.press('Tab')
                 trigger.focus()
                 page.keyboard.press('Tab')
@@ -305,13 +364,11 @@ with sync_playwright() as p:
                 page.keyboard.press('Tab')
             expect(page.locator('[data-edge-trigger=contact]')).to_have_attribute('aria-expanded', 'false')
             dock = page.locator('[data-home-music]')
-            paper_trigger = page.locator('[data-edge-trigger=papers]')
-            paper_trigger.hover()
-            expect(paper_trigger).to_have_attribute('aria-expanded', 'true')
-            paper_trigger.click()
+            contact = page.locator('[data-edge-trigger=contact]')
+            contact.click()
             page.mouse.move(width / 2, 20)
             dock.locator('h2').click()
-            expect(page.locator('[data-edge-trigger=papers]')).to_have_attribute('aria-expanded', 'false')
+            expect(contact).to_have_attribute('aria-expanded', 'false')
             play = dock.get_by_role('button', name='播放', exact=True)
             expect(play).to_be_visible()
             b = dock.bounding_box()
@@ -327,37 +384,28 @@ with sync_playwright() as p:
             page.keyboard.press('ArrowRight')
             expect(seek).not_to_have_value('0')
             expect(page.get_by_role('region', name='当前歌词')).to_be_visible()
-            # Native two-level reading preserves focus and hover dismissal.
-            trigger = page.locator('[data-edge-trigger=papers]')
-            trigger.hover()
-            page.locator('[data-paper-summary]').click()
-            expect(page.locator('#tda-issue-dialog')).to_be_visible()
-            page.locator('#tda-issue-dialog ol button').first.click()
-            expect(page.locator('#tda-paper-dialog')).to_be_visible()
-            page.keyboard.press('Escape')
-            page.keyboard.press('Escape')
-            page.mouse.move(width / 2, 20)
-            expect(trigger).to_have_attribute('aria-expanded', 'false')
-            trigger.focus()
-            page.keyboard.press('Tab')
-            page.keyboard.press('Enter')
-            expect(page.locator('#tda-issue-dialog')).to_be_visible()
-            page.keyboard.press('Escape')
-            expect(page.locator('[data-paper-summary]')).to_be_focused()
-            page.wait_for_timeout(200)
-            expect(trigger).to_have_attribute('aria-expanded', 'true')
-            page.keyboard.press('Tab')
-            expect(trigger).to_have_attribute('aria-expanded', 'false')
             page.mouse.click(width / 2, 20)
             capture(page, f'home-sidebar-{width}x{height}')
             # Verify a preview uses soft navigation and keeps the root audio playing.
-            page.locator('[data-edge-trigger=friends]').hover()
             before = page.locator('audio').evaluate('e => ({time:e.currentTime, src:e.currentSrc})')
-            page.get_by_role('link', name='进入友链', exact=True).click()
-            page.wait_for_url('**/friends')
+            if width == 1440:
+                page.locator('[data-edge-trigger=papers]').focus()
+                page.keyboard.press('Tab')
+                expect(page.get_by_role('link', name='进入论文', exact=True)).to_be_focused()
+                page.keyboard.press('Enter')
+                page.wait_for_url('**/papers')
+                paper = page.locator('[aria-controls=paper-library-preview]').first
+                paper.click()
+                expect(page.locator('#paper-library-preview')).to_be_visible()
+                page.keyboard.press('Escape')
+                expect(paper).to_be_focused()
+            else:
+                page.locator('[data-edge-trigger=friends]').hover()
+                page.get_by_role('link', name='进入友链', exact=True).click()
+                page.wait_for_url('**/friends')
             after = page.locator('audio').evaluate('e => ({time:e.currentTime, src:e.currentSrc})')
             assert before['src'] == after['src'] and after['time'] >= before['time']
-            check(f'{width}x{height}: four per side, all previews, pointer/keyboard dismissal, bottom music, two-level reader, soft navigation')
+            check(f'{width}x{height}: window rails, all previews, pointer/keyboard dismissal, bottom music, soft navigation')
             context.close()
         assert not errors, errors
     browser.close()

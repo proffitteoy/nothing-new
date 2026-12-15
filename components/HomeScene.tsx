@@ -17,6 +17,7 @@ import {
   Link2,
   Mail,
   MessageCircle,
+  MoveRight,
   NotebookPen,
   UserRound,
 } from "lucide-react"
@@ -32,6 +33,7 @@ import projectsPreview from "../public/page-previews/projects.webp"
 import animePreview from "../public/page-previews/anime.webp"
 import chatterPreview from "../public/page-previews/chatter.webp"
 import blogPreview from "../public/page-previews/blog.webp"
+import papersPreview from "../public/page-previews/papers.webp"
 import friendsPreview from "../public/page-previews/friends.webp"
 import aboutPreview from "../public/page-previews/about.webp"
 
@@ -41,7 +43,7 @@ const pagePreviews = {
   "/anime": { icon: Clapperboard, preview: animePreview },
   "/chatter": { icon: MessageCircle, preview: chatterPreview },
   "/blog": { icon: NotebookPen, preview: blogPreview },
-  "/papers": { icon: BookOpen, preview: "/profile-studio.png" },
+  "/papers": { icon: BookOpen, preview: papersPreview },
   "/friends": { icon: Link2, preview: friendsPreview },
   "/about": { icon: UserRound, preview: aboutPreview },
 }
@@ -106,7 +108,7 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
     closeTimer.current = setTimeout(() => {
       if (pinned.current || document.querySelector("dialog[open]")) return
       const hovered = root.current?.querySelector(
-        `[data-edge-trigger="${id}"]:hover, [data-home-preview="${id}"] [data-edge-summary]:hover`,
+        `[data-edge-trigger="${id}"]:hover, [data-home-preview="${id}"]:hover`,
       )
       const focused = (document.activeElement as Element | null)?.closest(
         `[data-home-edge="${id}"]`,
@@ -271,13 +273,19 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
                               alt={`${name}页面预览`}
                               fill
                               loading="eager"
+                              placeholder="blur"
                               className="object-cover"
-                              sizes="(max-width: 1023px) 220px, 264px"
+                              sizes="(max-width: 1023px) 216px, (max-width: 1440px) 21vw, 304px"
                             />
+                          </span>
+                          <span className={styles.caption} aria-hidden="true">
+                            <span className={`journal-title ${styles.label}`}>{name}</span>
+                            <MoveRight size={24} strokeWidth={1.4} />
                           </span>
                         </Link>
                       ) : (
                         <div className={styles.contactPanel} data-edge-summary>
+                          <span className={`journal-title ${styles.label}`}>联系</span>
                           <ProfileActions />
                         </div>
                       )}
