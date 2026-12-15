@@ -42,6 +42,26 @@
 
   p {
     margin-block: 1em;
+    line-height: 1.85;
+  }
+
+  a[role="anchor"] > svg {
+    display: inline-block;
+    vertical-align: middle;
+  }
+
+  .katex-display {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-block: 4px 8px;
+  }
+
+  .katex-display > .katex {
+    width: max-content;
+    min-width: 100%;
+    font-size: 1.08em;
   }
 
   .callout-title-inner > p {
@@ -72,7 +92,8 @@
   :is(h1, h2, h3, h4, h5, h6) {
     font-weight: 700;
     line-height: 1.4;
-    scroll-margin-top: 5.6rem;
+    text-wrap: balance;
+    scroll-margin-top: 4.5rem;
   }
 
   > :is(h1, h2) {
@@ -140,7 +161,8 @@ a.internal.tag-link::before {
   margin-right: 0.08rem;
 }
 
-.note-native-shell,
+// ComponentResources scopes .page to the same element as .quartz-note.
+.page,
 .note-card-excerpt {
   --light: var(--page-surface);
   --lightgray: var(--page-line);
@@ -152,8 +174,25 @@ a.internal.tag-link::before {
   --highlight: var(--core-selected);
   --textHighlight: var(--core-selected);
 }
-.quartz-note article.popover-hint {
-  :is(h1, h2, h3, h4, h5, h6) { color: var(--page-heading); }
-  blockquote { border-left-color: var(--page-heading); }
-  .katex { color: var(--page-ink); }
+.page > article.popover-hint {
+  .callout {
+    border: 0;
+    border-left: 3px solid var(--color, var(--site-accent));
+    border-radius: 0;
+    &[data-callout="note"] {
+      background: color-mix(in srgb, var(--core-selected) 58%, transparent);
+    }
+  }
+  .callout-title {
+    font-weight: 600;
+  }
+  :is(h1, h2, h3, h4, h5, h6) {
+    color: var(--page-heading);
+  }
+  blockquote {
+    border-left-color: var(--page-heading);
+  }
+  .katex {
+    color: var(--page-ink);
+  }
 }

@@ -1,5 +1,6 @@
+import Image from "next/image"
 import Link from "next/link"
-import { CalendarDays, CornerUpLeft, Hash, Link2 } from "lucide-react"
+import { ChevronDown, CornerUpLeft, Hash, List } from "lucide-react"
 
 import { getNoteManifest } from "@/lib/notes/server"
 import type { NoteArtifact } from "@/lib/notes/types"
@@ -19,167 +20,144 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
   const sectionTitle = note.section === "blog" ? "笔记" : "杂谈"
   const sectionRoute = `/${note.section}`
   const displayDate = formatDate(note.dates.modified ?? note.dates.created)
+  const cover =
+    note.section === "chatter" && note.cover?.startsWith("/chatter-covers/") ? note.cover : null
   const manifest = await getNoteManifest()
 
+  const toc = note.toc.length > 0 && (
+    <ol className="space-y-2 text-sm leading-6 text-[var(--site-muted)] [overflow-wrap:anywhere]">
+      {note.toc.map((entry) => (
+        <li key={entry.slug} style={{ paddingLeft: entry.depth * 7 }}>
+          <a
+            className="hover:text-[var(--site-accent)] hover:underline"
+            href={`#${entry.slug}`}
+            aria-label={entry.mathHtml ? entry.text : undefined}
+          >
+            {entry.mathHtml ? (
+              <span
+                className="quartz-note contents!"
+                dangerouslySetInnerHTML={{ __html: entry.mathHtml }}
+              />
+            ) : (
+              entry.text
+            )}
+          </a>
+        </li>
+      ))}
+    </ol>
+  )
+  const backlinks = note.backlinks.length > 0 && (
+    <section className="border-t border-[var(--site-line)] pt-5">
+      <h2 className="mb-3 flex items-center gap-2 font-semibold">
+        <CornerUpLeft size={16} className="text-[var(--site-accent)]" aria-hidden="true" />
+        反向链接
+      </h2>
+      <ul className="space-y-2 text-sm leading-6 text-[var(--site-muted)] [overflow-wrap:anywhere]">
+        {note.backlinks.map((backlink) => (
+          <li key={backlink.route}>
+            <Link className="hover:text-[var(--site-accent)] hover:underline" href={backlink.route}>
+              {backlink.title}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+
   return (
-    <div data-page-palette={note.section} className="note-native-shell relative isolate min-h-screen overflow-x-clip bg-transparent pb-20 text-[var(--site-ink)]">
+    <div data-page-palette={note.section} className="note-native-shell min-h-screen pb-16">
+      {/* Quartz generates this stylesheet outside the Next.js module graph. */}
+      {/* eslint-disable-next-line @next/next/no-css-tags */}
       <link rel="stylesheet" href="/quartz-assets/note.css" precedence="default" />
       <PageTransition>
-        <main className="mx-auto grid w-full max-w-[94rem] grid-cols-1 gap-5 px-4 pt-24 sm:px-6 lg:grid-cols-[14rem_minmax(0,1fr)_12rem] lg:px-8 xl:grid-cols-[17rem_minmax(0,1fr)_15rem] xl:gap-6">
+        <main className="mx-auto grid max-w-[90rem] grid-cols-[minmax(0,1fr)] gap-3 px-3 pt-2 [font-family:var(--journal-ui)] md:gap-4 md:px-5 md:pt-24 lg:grid-cols-[17%_minmax(0,1fr)_16%] lg:gap-6 xl:px-8">
           <NoteExplorer
             section={note.section}
             tree={manifest.trees[note.section]}
             currentPath={note.route}
           />
 
-          <section className="min-w-0 max-w-full overflow-hidden">
-            <header
-              className="mb-5 rounded-2xl border border-[var(--site-line)] bg-[var(--site-surface)] p-6 shadow-[0_20px_55px_-42px_rgba(23,50,79,0.65)] sm:p-8"
-            >
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-[var(--site-muted)] md:text-[13px]">
-                <Link
-                  href={sectionRoute}
-                  className="rounded-full bg-[var(--site-accent)]/10 px-3 py-1.5 text-[var(--site-accent)] hover:bg-[var(--site-accent)]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--site-accent)]"
-                >
-                  {sectionTitle}
-                </Link>
-                {displayDate && (
-                  <span className="inline-flex items-center gap-1.5">
-                    <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-                    {displayDate}
-                  </span>
-                )}
+          <section className="min-w-0 px-2 pb-10 sm:px-7 lg:border-x lg:border-[var(--site-line)] xl:px-9">
+            <header className="journal-entry-head">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-[var(--site-muted)]">
+                  <Link
+                    href={sectionRoute}
+                    className="font-semibold tracking-widest text-[var(--journal-rust)] hover:underline"
+                  >
+                    {sectionTitle}
+                  </Link>
+                  {displayDate && (
+                    <time dateTime={note.dates.modified ?? note.dates.created}>{displayDate}</time>
+                  )}
+                  {note.tags.length > 0 && (
+                    <ul className="flex flex-wrap gap-x-3 gap-y-1" aria-label="笔记标签">
+                      {note.tags.map((tag) => (
+                        <li key={tag} className="flex items-center gap-1 [overflow-wrap:anywhere]">
+                          <Hash size={13} aria-hidden="true" />
+                          {tag}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <h1 className="mt-3 text-balance text-[clamp(1.65rem,3vw,2.6rem)] leading-snug font-bold tracking-tight text-[var(--page-heading)] [font-family:var(--journal-display)] [overflow-wrap:anywhere]">
+                  {note.title}
+                </h1>
               </div>
-              <h1 className="mt-5 break-words font-serif text-3xl font-black leading-tight tracking-[-0.035em] text-[var(--page-heading)] sm:text-4xl">
-                {note.title}
-              </h1>
-              {note.tags.length > 0 && (
-                <ul className="mt-5 flex flex-wrap gap-2" aria-label="笔记标签">
-                  {note.tags.map((tag) => (
-                    <li
-                      key={tag}
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--page-line)] bg-[var(--page-soft)] px-3 py-1.5 text-[11px] font-bold text-[var(--page-heading)] md:text-xs"
-                    >
-                      <Hash className="h-3 w-3" aria-hidden="true" />
-                      {tag}
-                    </li>
-                  ))}
-                </ul>
+              {cover ? (
+                <div className="journal-photo">
+                  <Image
+                    src={cover}
+                    alt=""
+                    fill
+                    sizes="(max-width: 639px) 80px, 152px"
+                    className="object-cover"
+                  />
+                </div>
+              ) : (
+                <span className="journal-sketch" aria-hidden="true" />
               )}
             </header>
 
-            {note.toc.length > 0 && (
-              <details
-                className="mb-5 rounded-xl border border-[var(--site-line)] bg-[var(--site-surface)] p-4 text-sm shadow-sm lg:hidden"
-              >
-                <summary className="cursor-pointer font-black text-[var(--site-ink)]">
+            {toc && (
+              <details className="group border-b border-[var(--site-line)] open:pb-4 lg:hidden">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-[var(--site-accent)] [&::-webkit-details-marker]:hidden">
+                  <List size={16} aria-hidden="true" />
                   本页目录
+                  <ChevronDown
+                    size={16}
+                    aria-hidden="true"
+                    className="ml-auto group-open:rotate-180"
+                  />
                 </summary>
-                <ol className="mt-3 space-y-2 pl-4">
-                  {note.toc.map((entry) => (
-                    <li
-                      key={`${entry.slug}-${entry.depth}`}
-                      style={{ paddingLeft: entry.depth * 12 }}
-                    >
-                      <a
-                        className="text-[var(--site-muted)] hover:text-[var(--site-accent)]"
-                        href={`#${entry.slug}`}
-                      >
-                        {entry.text}
-                      </a>
-                    </li>
-                  ))}
-                </ol>
+                {toc}
               </details>
             )}
 
-            <div
-              className="quartz-note page min-h-0 min-w-0 !max-w-full overflow-hidden rounded-2xl border border-[var(--site-line)] !bg-[var(--site-surface)] p-5 shadow-[0_24px_62px_-44px_rgba(23,50,79,0.68)] sm:p-8 md:p-10"
-            >
+            <div className="quartz-note page !w-full !min-h-0 min-w-0 !max-w-full !bg-transparent pt-5 sm:pt-7">
               <article
                 id="main-content"
-                className="popover-hint min-w-0 max-w-full overflow-x-hidden [overflow-wrap:anywhere] [&_.katex-display]:max-w-full [&_.katex-display]:overflow-x-auto [&_.table-container]:max-w-full [&_.table-container]:overflow-x-auto [&_pre]:max-w-full [&_pre]:overflow-x-auto"
+                className="popover-hint min-w-0 max-w-full overflow-x-hidden [overflow-wrap:anywhere] [&_.table-container]:max-w-full [&_.table-container]:overflow-x-auto [&_pre]:max-w-full [&_pre]:overflow-x-auto"
                 dangerouslySetInnerHTML={{ __html: note.html }}
               />
             </div>
 
-            {note.backlinks.length > 0 && (
-              <section
-                className="mt-5 rounded-2xl border border-[var(--site-line)] bg-[var(--site-surface)] p-5 lg:hidden"
-              >
-                <h2 className="flex items-center gap-2 text-sm font-black text-[var(--site-ink)]">
-                  <CornerUpLeft className="h-4 w-4 text-[var(--site-accent)]" aria-hidden="true" />
-                  反向链接
-                </h2>
-                <ul className="mt-3 space-y-2">
-                  {note.backlinks.map((backlink) => (
-                    <li key={backlink.route}>
-                      <Link
-                        className="text-sm text-[var(--site-muted)] hover:text-[var(--site-accent)]"
-                        href={backlink.route}
-                      >
-                        {backlink.title}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
+            {backlinks && <div className="mt-8 lg:hidden">{backlinks}</div>}
           </section>
 
-          <aside className="hidden lg:block" aria-label="笔记辅助信息">
-            <div className="sticky top-24 space-y-4">
-              {note.toc.length > 0 && (
-                <nav
-                  className="rounded-2xl border border-[var(--site-line)] bg-[var(--site-surface)] p-5 shadow-[0_14px_38px_-28px_rgba(23,50,79,0.55)]"
-                >
-                  <h2 className="flex items-center gap-2 text-sm font-black text-[var(--site-ink)]">
-                    <Link2 className="h-4 w-4 text-[var(--site-accent)]" aria-hidden="true" />
+          <aside className="hidden min-w-0 lg:block" aria-label="笔记辅助信息">
+            <div className="sticky top-24 max-h-[calc(100dvh-7rem)] space-y-6 overflow-y-auto py-3 pr-1">
+              {toc && (
+                <nav aria-label="本页目录">
+                  <h2 className="mb-4 flex items-center gap-2 text-xl font-semibold [font-family:var(--journal-hand)]">
+                    <List size={17} className="text-[var(--journal-rust)]" aria-hidden="true" />
                     本页目录
                   </h2>
-                  <ol className="mt-4 max-h-[45vh] space-y-2 overflow-y-auto pr-1">
-                    {note.toc.map((entry) => (
-                      <li
-                        key={`${entry.slug}-${entry.depth}`}
-                        style={{ paddingLeft: entry.depth * 10 }}
-                      >
-                        <a
-                          className="text-sm leading-6 text-[var(--site-muted)] hover:text-[var(--site-accent)]"
-                          href={`#${entry.slug}`}
-                        >
-                          {entry.text}
-                        </a>
-                      </li>
-                    ))}
-                  </ol>
+                  {toc}
                 </nav>
               )}
-
-              {note.backlinks.length > 0 && (
-                <section
-                  className="rounded-2xl border border-[var(--site-line)] bg-[var(--site-surface)] p-5 shadow-[0_14px_38px_-28px_rgba(23,50,79,0.55)]"
-                >
-                  <h2 className="flex items-center gap-2 text-sm font-black text-[var(--site-ink)]">
-                    <CornerUpLeft
-                      className="h-4 w-4 text-[var(--site-accent)]"
-                      aria-hidden="true"
-                    />
-                    反向链接
-                  </h2>
-                  <ul className="mt-4 space-y-2.5">
-                    {note.backlinks.map((backlink) => (
-                      <li key={backlink.route}>
-                        <Link
-                          className="text-sm leading-6 text-[var(--site-muted)] hover:text-[var(--site-accent)]"
-                          href={backlink.route}
-                        >
-                          {backlink.title}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
+              {backlinks}
             </div>
           </aside>
         </main>
