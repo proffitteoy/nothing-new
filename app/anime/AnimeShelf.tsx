@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ChevronDown, Clapperboard, RotateCcw, Sparkles, Star } from "lucide-react"
+import { ArrowDown, ChevronDown, Clapperboard, Play, RotateCcw, Star } from "lucide-react"
 import {
   ANIME_BATCH_SIZE,
   getAnimeTitle,
@@ -10,6 +10,7 @@ import {
 } from "../../lib/anime/schema"
 import { useImageLoadingPolicy } from "../../lib/image-loading"
 import AnimeCoverImage from "./AnimeCoverImage"
+import AnimeLoading from "./loading"
 import { loadAnimeSnapshot } from "../../lib/anime/client"
 import { groupAnimeByScore, sortAnimeByScore } from "./collection"
 
@@ -80,7 +81,7 @@ export default function AnimeShelf() {
         }}
       />
     ) : (
-      <ShelfState title="正在加载番剧…" />
+      <AnimeLoading />
     )
   }
 
@@ -132,13 +133,25 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
   }, [hashTarget])
 
   return (
-    <main data-page-palette="anime" className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-20 pt-28 sm:px-6 lg:px-10">
-      <section id="watching" aria-labelledby="watching-title" className="scroll-mt-24">
-        <SectionHeading
-          id="watching-title"
-          title="正在看"
-          icon="play"
-        />
+    <main data-page-palette="anime" className="journal-page">
+      <header className="journal-plate">
+        <div>
+          <h1 className="journal-title">番剧</h1>
+          <div className="journal-heading">
+            <span>{snapshot.items.length} 部</span>
+            <a href="#watched">
+              看过的 {watched.length} 部 <ArrowDown size={16} aria-hidden="true" />
+            </a>
+          </div>
+        </div>
+        <span aria-hidden="true" className="journal-sketch" />
+      </header>
+      <section
+        id="watching"
+        aria-labelledby="watching-title"
+        className="scroll-mt-18 md:scroll-mt-8"
+      >
+        <SectionHeading id="watching-title" title="正在看" icon="play" />
         {visibleWatching.length > 0 ? (
           <AnimeGrid
             items={visibleWatching}
@@ -155,27 +168,26 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
         />
       </section>
 
-      <section id="watched" aria-labelledby="watched-title" className="mt-12 scroll-mt-24">
-        <SectionHeading
-          id="watched-title"
-          title="看过"
-          icon="star"
-        />
+      <section
+        id="watched"
+        aria-labelledby="watched-title"
+        className="mt-12 scroll-mt-18 md:scroll-mt-8"
+      >
+        <SectionHeading id="watched-title" title="看过" icon="star" />
         {watchedGroups.length > 0 ? (
           <div className="space-y-12">
             {watchedGroupsWithOffsets.map(({ group, offset }) => {
               const groupId = group.score === null ? "anime-unrated" : `anime-rating-${group.score}`
               return (
                 <section key={groupId} aria-labelledby={groupId}>
-                  <div className="mb-4 flex items-center gap-3">
-                    <h3 id={groupId} className="text-lg font-black text-[var(--page-heading)]">
+                  <div className="mb-4 flex items-center gap-4">
+                    <h3 id={groupId} className="text-lg font-semibold text-[var(--site-accent)]">
                       {group.score === null ? "未评分" : `${group.score} 分`}
                     </h3>
-                    <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-r from-[var(--site-line)] to-transparent" />
+                    <span aria-hidden="true" className="h-px flex-1 bg-[var(--site-accent)]/25" />
                   </div>
                   <AnimeGrid
                     items={group.items}
-                    showRating
                     immediateCount={
                       prioritizeWatched ? Math.max(0, loadingPolicy.immediateBudget - offset) : 0
                     }
@@ -198,43 +210,30 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
   )
 }
 
-function SectionHeading({
-  id,
-  title,
-  icon,
-}: {
-  id: string
-  title: string
-  icon: "play" | "star"
-}) {
-  const Icon = icon === "play" ? Sparkles : Star
+function SectionHeading({ id, title, icon }: { id: string; title: string; icon: "play" | "star" }) {
+  const Icon = icon === "play" ? Play : Star
   return (
-    <div
-      className="mb-5 flex items-end gap-3 px-1"
+    <h2
+      id={id}
+      className="mb-5 flex items-center gap-2 text-[22px] font-semibold tracking-wide [font-family:var(--journal-display)]"
     >
-      <div>
-        <h2 id={id} className="flex items-center gap-2 text-2xl font-black text-[var(--page-heading)]">
-          <Icon className="h-5 w-5 text-[var(--site-accent)]" aria-hidden="true" />
-          {title}
-        </h2>
-      </div>
-    </div>
+      <Icon size={19} className="text-[var(--journal-rust)]" aria-hidden="true" />
+      {title}
+    </h2>
   )
 }
 
 function AnimeGrid({
   items,
-  showRating = false,
   immediateCount = 0,
   nearViewportMarginPx,
 }: {
   items: AnimeItem[]
-  showRating?: boolean
   immediateCount?: number
   nearViewportMarginPx: number
 }) {
   return (
-    <div className="grid grid-cols-4 gap-x-2 gap-y-5 sm:grid-cols-5 sm:gap-x-3 sm:gap-y-6 lg:grid-cols-6 lg:gap-x-4 lg:gap-y-8">
+    <div className="grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-4 sm:gap-5 md:grid-cols-5 lg:grid-cols-6 lg:gap-6">
       {items.map((anime, index) => {
         const title = getAnimeTitle(anime)
         return (
@@ -243,26 +242,24 @@ function AnimeGrid({
             href={`https://bgm.tv/subject/${anime.id}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="group min-w-0"
+            className="group min-w-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--site-accent)]"
           >
-            <span className="relative block aspect-[3/4] overflow-hidden rounded-xl border border-[var(--site-line)] bg-[var(--site-recess)] shadow-md transition duration-500 group-hover:-translate-y-1 group-hover:rotate-[0.35deg] group-hover:shadow-xl sm:rounded-2xl">
+            <span className="relative block aspect-[3/4] overflow-hidden border-3 border-[var(--site-surface)] bg-[var(--site-recess)] shadow-[0_2px_8px_rgba(36,57,52,0.16)] transition-transform motion-safe:group-hover:-translate-y-1 sm:border-5">
               <AnimeCoverImage
                 src={anime.cover}
                 alt={`${title}封面`}
                 immediate={index < immediateCount}
                 nearViewportMarginPx={nearViewportMarginPx}
               />
-              <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/20 via-transparent to-white/20 opacity-70 transition-opacity group-hover:opacity-40" />
-              <span className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-white/20 sm:rounded-2xl" />
-              {showRating && (
-                <span className="absolute right-2 top-2 text-[11px] font-black text-white [text-shadow:0_1px_5px_rgba(0,0,0,0.95)] sm:right-2.5 sm:top-2.5 sm:text-xs">
+              {anime.status === "watched" && (
+                <span className="absolute right-0 bottom-2 border-l-2 border-dashed border-[#f7dcc4] bg-[var(--journal-rust)] px-2 py-1 text-xs font-medium text-white">
                   {anime.score === undefined ? "未评" : `${anime.score} 分`}
                 </span>
               )}
             </span>
             <span
               title={title}
-              className="mt-2 block line-clamp-2 text-center text-[10px] font-black leading-4 text-[var(--site-ink)] transition-colors group-hover:text-[var(--site-accent)] sm:mt-2.5 sm:text-xs sm:leading-5 md:line-clamp-3 md:text-sm md:font-semibold md:leading-6"
+              className="mt-2.5 line-clamp-2 text-[13px] leading-5 font-semibold [font-family:var(--journal-display)] text-[var(--site-ink)] transition-colors group-hover:text-[var(--site-accent)] sm:text-[15px] sm:leading-6"
             >
               {title}
             </span>
@@ -275,9 +272,7 @@ function AnimeGrid({
 
 function EmptyShelf({ message }: { message: string }) {
   return (
-    <div
-      className="rounded-[1.75rem] border border-dashed border-[var(--site-line)] bg-[var(--site-surface)] px-6 py-14 text-center shadow-lg"
-    >
+    <div className="rounded-md bg-[var(--site-surface)] px-6 py-9 text-center">
       <Clapperboard className="mx-auto h-8 w-8 text-[var(--site-accent)]" aria-hidden="true" />
       <p className="mt-4 text-sm font-black text-[var(--site-ink)]">{message}</p>
     </div>
@@ -295,49 +290,39 @@ function LoadMoreControl({
 }) {
   if (remaining <= 0) return null
   return (
-    <div ref={containerRef} className="relative mt-8 flex flex-col items-center pt-8">
-      <div className="pointer-events-none absolute inset-x-0 -top-20 h-28 bg-gradient-to-b from-transparent to-white/20" />
+    <div ref={containerRef} className="relative mt-8 flex flex-col items-center">
       <button
         type="button"
         onClick={onLoadMore}
-        className="relative inline-flex items-center gap-2 rounded-full border border-[var(--core-border)] bg-[var(--core-surface)] px-5 py-3 text-xs font-black text-[var(--site-ink)] shadow-lg transition hover:-translate-y-0.5 hover:border-[var(--site-accent)] hover:text-[var(--site-accent)]"
+        className="inline-flex min-h-11 items-center gap-2 text-sm text-[var(--site-accent)] hover:underline"
       >
-        <ChevronDown className="h-4 w-4 animate-bounce" aria-hidden="true" />
+        <ChevronDown className="h-4 w-4" aria-hidden="true" />
         继续展开 · 还有 {remaining} 部
       </button>
     </div>
   )
 }
 
-function ShelfState({
-  title,
-  description,
-  action,
-}: {
-  title: string
-  description?: string
-  action?: () => void
-}) {
+function ShelfState({ title, action }: { title: string; action: () => void }) {
   return (
-    <main data-page-palette="anime" className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-24 pt-20 sm:px-6 lg:px-10">
-      <div
-        className="mt-8 rounded-[1.75rem] border border-[var(--site-line)] bg-[var(--site-surface)] px-6 py-16 text-center shadow-xl"
-      >
-        <Clapperboard className="mx-auto h-9 w-9 text-[var(--site-accent)]" aria-hidden="true" />
-        <h1 className="mt-5 text-xl font-black text-[var(--site-ink)]">{title}</h1>
-        {description && (
-          <p className="mt-2 text-sm font-medium text-[var(--site-muted)]">{description}</p>
-        )}
-        {action && (
-          <button
-            type="button"
-            onClick={action}
-            className="mt-6 inline-flex items-center gap-2 rounded-full border border-[var(--core-border)] bg-[var(--core-surface)] px-4 py-2.5 text-xs font-black text-[var(--site-ink)] shadow-md transition hover:text-[var(--site-accent)]"
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            重试
-          </button>
-        )}
+    <main data-page-palette="anime" className="journal-page">
+      <header className="journal-plate">
+        <h1 className="journal-title">番剧</h1>
+        <span aria-hidden="true" className="journal-sketch" />
+      </header>
+      <div className="flex flex-wrap items-center gap-4 rounded-md bg-[var(--site-surface)] p-6 sm:p-9">
+        <Clapperboard className="text-[var(--site-accent)]" size={28} aria-hidden="true" />
+        <p role="status" className="mr-auto">
+          {title}
+        </p>
+        <button
+          type="button"
+          onClick={action}
+          className="inline-flex min-h-11 items-center gap-2 rounded-md bg-[var(--site-accent)] px-5 text-sm text-white hover:bg-[var(--core-hover)]"
+        >
+          <RotateCcw size={16} aria-hidden="true" />
+          重试
+        </button>
       </div>
     </main>
   )

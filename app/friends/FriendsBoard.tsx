@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { ArrowUpRight, Check, Copy, Eye, RotateCw, X } from "lucide-react"
+import { ArrowDown, ArrowUpRight, Check, Copy, Eye, RotateCw, X } from "lucide-react"
 import { friendsData, type Friend } from "../../data/friends"
 import { siteConfig } from "../../siteConfig"
 import styles from "./FriendsBoard.module.css"
@@ -160,12 +160,11 @@ export default function FriendsBoard() {
       }}
     >
       <div className={styles.previewHeader}>
-        <span className={styles.windowDots} aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </span>
-        <span>{new URL(preview.friend.url).hostname}</span>
+        <strong>{preview.friend.name}</strong>
+        <a href={preview.friend.url} target="_blank" rel="noopener noreferrer">
+          打开网站 <ArrowUpRight size={15} aria-hidden="true" />
+          <span className="sr-only">（新窗口打开）</span>
+        </a>
         <button type="button" onClick={closePreview} aria-label="关闭首页预览">
           <X size={16} aria-hidden="true" />
         </button>
@@ -217,23 +216,26 @@ export default function FriendsBoard() {
           }
         />
       </div>
-      <div className={styles.previewFooter}>
-        <div>
-          <strong>{preview.friend.name}</strong>
-          <span>首页快照</span>
-        </div>
-        <a href={preview.friend.url} target="_blank" rel="noopener noreferrer">
-          打开网站 <ArrowUpRight size={15} aria-hidden="true" />
-          <span className="sr-only">（新窗口打开）</span>
-        </a>
-      </div>
     </div>
   )
 
   return (
     <main data-page-palette="friends" className={styles.board}>
-      <div className={styles.inner}>
+      <div className="journal-page">
+        <header className="journal-plate">
+          <div>
+            <h1 className="journal-title">友链</h1>
+            <div className="journal-heading">
+              <span>{friendsData.length} 个站点</span>
+              <a href="#friend-application">
+                交换友链 <ArrowDown size={16} aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+          <span aria-hidden="true" className="journal-sketch" />
+        </header>
         <section aria-label="友链名录">
+          <h2 className="sr-only">友链名录</h2>
           <ol className={styles.list}>
             {friendsData.map((friend) => {
               const avatarFallback = avatarFallbacks[friend.id]
@@ -254,8 +256,11 @@ export default function FriendsBoard() {
                 <li
                   key={friend.id}
                   className={styles.friendRow}
-                  onPointerEnter={(event) => {
-                    if (event.pointerType === "mouse") openPreview(friend, event.currentTarget, 250)
+                  onPointerMove={(event) => {
+                    // Scrolling under a stationary mouse fires pointerenter as well.
+                    if (event.pointerType !== "mouse") return
+                    if (previewId === friend.id) cancelClose()
+                    else openPreview(friend, event.currentTarget, 250)
                   }}
                   onPointerLeave={scheduleClose}
                   onKeyDown={(event) => {
@@ -312,8 +317,9 @@ export default function FriendsBoard() {
                     </span>
                     <div className={styles.friendContent}>
                       <h3>{friend.name}</h3>
-                      <p className={styles.description}>{friend.description}</p>
+                      <span className={styles.host}>{new URL(friend.url).hostname}</span>
                     </div>
+                    <p className={styles.description}>{friend.description}</p>
                     <span className="sr-only">（新窗口打开）</span>
                   </a>
                   <button
@@ -334,7 +340,7 @@ export default function FriendsBoard() {
                       }
                     }}
                   >
-                    <Eye size={16} aria-hidden="true" />
+                    <Eye size={16} aria-hidden="true" /> 预览
                   </button>
                   {preview?.friend.id === friend.id && previewWindow}
                 </li>

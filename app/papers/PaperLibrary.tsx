@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { ArrowUpRight, BookOpen, Check, Search, X } from "lucide-react"
+import { ArrowUpRight, BookOpen, Check, ChevronDown, Search, X } from "lucide-react"
 import {
   buildPaperLibrary,
   type LibraryPaper,
@@ -15,7 +15,7 @@ import reading from "./PaperReports.module.css"
 import styles from "./PaperLibrary.module.css"
 import PaperFolderGraph from "./PaperFolderGraph"
 
-function Badges({ paper }: { paper: LibraryPaper }) {
+function Badges({ paper, weekly = false }: { paper: LibraryPaper; weekly?: boolean }) {
   return (
     <span className={styles.badges}>
       {paper.readingStatus === "read" && (
@@ -29,7 +29,7 @@ function Badges({ paper }: { paper: LibraryPaper }) {
           <BookOpen size={12} aria-hidden /> 有笔记
         </span>
       )}
-      {!!paper.reports.length && <span>周报收录</span>}
+      {!weekly && !!paper.reports.length && <span>周报收录</span>}
     </span>
   )
 }
@@ -178,9 +178,12 @@ export default function PaperLibrary({
 
   return (
     <main data-page-palette="papers" className={`${reading.panel} ${styles.page}`}>
-      <h1 className="sr-only">论文</h1>
       <section className={styles.catalogue} aria-label="论文目录">
-        <div className={styles.toolbar}>
+        <header className={`journal-head ${styles.toolbar}`}>
+          <div className={styles.masthead}>
+            <h1 className="journal-title">论文</h1>
+            <span aria-hidden="true" className="journal-sketch" />
+          </div>
           <div className={styles.tabs} role="group" aria-label="论文视图">
             {[
               ["weekly", "TDA 周报"],
@@ -196,7 +199,7 @@ export default function PaperLibrary({
               </button>
             ))}
           </div>
-          <label className={styles.search}>
+          <label className="journal-search">
             <Search size={16} aria-hidden />
             <input
               type="search"
@@ -209,7 +212,7 @@ export default function PaperLibrary({
               }}
             />
           </label>
-        </div>
+        </header>
         {status && (
           <p className={styles.status} role="status">
             {status}
@@ -226,6 +229,7 @@ export default function PaperLibrary({
           <div className={styles.weeklyWorkspace}>
             {tab === "weekly" && (
               <nav className={styles.issues} aria-label="周报期数">
+                <h2>周报期数</h2>
                 {reports.map((report) => (
                   <button
                     type="button"
@@ -257,7 +261,9 @@ export default function PaperLibrary({
                       className={`${reading.overview} ${styles.reportOverview}`}
                       key={issue.date}
                     >
-                      <summary>本期导读与综合判断</summary>
+                      <summary>
+                        本期导读与综合判断 <ChevronDown size={18} aria-hidden="true" />
+                      </summary>
                       <div className={reading.overviewBody}>
                         {issue.introduction && (
                           <div
@@ -294,7 +300,7 @@ export default function PaperLibrary({
                             {[paper.authors.join(" · "), paper.year].filter(Boolean).join(" · ")}
                           </span>
                         )}
-                        <Badges paper={paper} />
+                        <Badges paper={paper} weekly />
                       </span>
                       <ArrowUpRight size={17} aria-hidden className={styles.arrow} />
                     </button>
@@ -447,6 +453,7 @@ export default function PaperLibrary({
                         >
                           <summary>
                             {entry.date} {paper.priority && ` · 阅读优先级 ${paper.priority}`}
+                            <ChevronDown size={18} aria-hidden="true" />
                           </summary>
                           <div className={reading.overviewBody}>
                             <div
