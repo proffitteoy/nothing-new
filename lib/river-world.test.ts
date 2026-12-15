@@ -4,7 +4,140 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import * as THREE from "three"
 import { MeshoptDecoder } from "meshoptimizer"
-import { buildShore, RIVER_COLUMNS, riverLevel } from "./river-shore"
+import { buildShore, floodplainHeight, RIVER_COLUMNS, riverLevel, spreadBank } from "./river-shore"
+import { buildIrises } from "./river-irises"
+import { mallard, paddle, rainbowTrout } from "./cabin-wildlife"
+
+test("the moraine constricts the lower end of the braided outwash plain", () => {
+  const forest = new THREE.Vector3(-165, 23, 790)
+  const original = forest.clone()
+  spreadBank(forest)
+  assert.ok(original.equals(forest))
+  assert.ok(floodplainHeight(-143, 841) < 0)
+  for (const side of [-1, 1]) {
+    assert.ok(floodplainHeight(-143 + side * 22, 841) > 2)
+    const slope = new THREE.Vector3(-83 + side * 22, riverLevel(1000) + 20, 1000)
+    spreadBank(slope)
+    assert.ok((slope.x + 83) * side > 120)
+    assert.ok(slope.y - riverLevel(1000) < 3)
+  }
+  for (const [z, expected] of [
+    [906, 1],
+    [1016, 4],
+    [1045, 3],
+  ]) {
+    let channels = 0,
+      wet = false
+    for (let x = -180; x < 5; x += 0.25) {
+      const h = floodplainHeight(x, z)
+      assert.ok(h < 0.8, "low relief across the floodplain")
+      if (h < 0 && !wet) channels++
+      wet = h < 0
+    }
+    assert.equal(channels, expected)
+  }
+})
+
+test("the meltwater channel feeds a widening fan before reaching the flatter plain", () => {
+  const span = (z: number) => {
+    const water = []
+    for (let x = -120; x < 70; x += 0.25) if (floodplainHeight(x, z) < 0) water.push(x)
+    return water[water.length - 1] - water[0]
+  }
+  assert.ok(span(1240) < 12)
+  assert.ok(span(1190) > 32 && span(1190) < 52)
+  assert.ok(span(1110) > 95)
+  const climb = (z: number) => riverLevel(z + 50) - riverLevel(z)
+  assert.ok(climb(1250) > climb(1140) && climb(1140) > climb(1000))
+})
+
+test("iris roots meet the triangulated bars and leave two open channels at the fork", () => {
+  const geometry = new THREE.PlaneGeometry(40, 1150, RIVER_COLUMNS, 290)
+  geometry.translate(-83, -577.6, 0)
+  const template = new THREE.Mesh(geometry)
+  template.rotation.x = -Math.PI / 2 - Math.atan(0.006)
+  template.updateMatrix()
+  const bed = new THREE.Mesh(geometry.clone())
+  const { shore, barHeight, marsh } = buildShore(template, bed)
+  const water = geometry.getAttribute("position")
+  const row = 252 * (RIVER_COLUMNS + 1)
+  assert.ok(water.getX(row + RIVER_COLUMNS) - water.getX(row) > 250)
+  assert.equal(water.getX(row), bed.geometry.getAttribute("position").getX(row))
+  const vertices = shore.geometry.getAttribute("position")
+  const index = shore.geometry.index!
+  // Both triangles of the last dry-bar cells, including the coarse grid.
+  const centre = new THREE.Vector3(),
+    vertex = new THREE.Vector3()
+  for (let i = index.count - 6000; i < index.count; i += 3) {
+    centre.set(0, 0, 0)
+    for (let k = 0; k < 3; k++) centre.add(vertex.fromBufferAttribute(vertices, index.getX(i + k)))
+    centre.divideScalar(3)
+    assert.ok(Math.abs(centre.y - riverLevel(centre.z) - barHeight(centre.x, centre.z)) < 1e-5)
+  }
+  const { meadow, reeds } = buildIrises({ value: 0 }, barHeight, marsh)
+  assert.ok(marsh.some((p) => p.x < -10) && marsh.some((p) => p.x > 10))
+  assert.ok(
+    marsh.every((p) => p.z < 0 && Math.abs(p.x) > 4),
+    "open path through the delta",
+  )
+  assert.ok(reeds.count === marsh.length && reeds.count <= reeds.instanceMatrix.count)
+  const pose = new THREE.Matrix4(),
+    foot = new THREE.Vector3()
+  for (const name of ["iris-foreground", "iris-drift", "river-sedge"]) {
+    const mesh = meadow.getObjectByName(name) as THREE.InstancedMesh
+    assert.ok(mesh.count > 0 && mesh.count <= mesh.instanceMatrix.count)
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, pose)
+      foot.setFromMatrixPosition(pose)
+      const h = barHeight(foot.x, foot.z)
+      assert.ok(h > (name === "river-sedge" ? -0.1 : 0))
+      assert.ok(Math.abs(foot.y - riverLevel(foot.z) - h + 0.035) < 0.001)
+    }
+  }
+  let channels = 0,
+    wet = false
+  for (let x = -87; x < -64; x += 0.1) {
+    const below = barHeight(x, 1016) < 0
+    if (below && !wet) channels++
+    wet = below
+  }
+  assert.equal(channels, 2)
+})
+
+test("the pool contains both orbits, with tangent wakes and ripples at water crossings", () => {
+  const clock = { value: 0 }
+  const trout = rainbowTrout(clock)
+  const duck = mallard(true),
+    wake = new THREE.Vector4()
+  for (let i = 0; i < 600; i++) {
+    const t = i / 10
+    clock.value = t
+    trout.update()
+    const { x, y, z } = trout.fish.position
+    assert.ok(y > riverLevel(z) + floodplainHeight(x, z))
+    paddle(duck, wake, t - 0.001, 0)
+    const previous = duck.position.clone()
+    paddle(duck, wake, t + 0.001, 0)
+    const delta = duck.position.clone().sub(previous)
+    paddle(duck, wake, t, 0)
+    assert.ok(floodplainHeight(wake.x, wake.y) < -0.1)
+    assert.ok((delta.x * wake.z + delta.z * wake.w) / Math.hypot(delta.x, delta.z) > 0.9999)
+  }
+  const sample = (t: number) => {
+    clock.value = t
+    trout.update()
+    return trout.fish.position.clone()
+  }
+  const peak = sample(4.1)
+  const acceleration = sample(4).y + sample(4.2).y - 2 * peak.y
+  assert.ok(Math.abs(acceleration / 0.01 + 9.81) < 1e-6)
+  for (const [i, sign] of [-1, 1].entries()) {
+    const hit = sample(4.1 + sign * Math.sqrt((2 * (peak.y - riverLevel(peak.z))) / 9.81))
+    const ripple = trout.ripples[i]
+    assert.ok(Math.abs(hit.y - riverLevel(hit.z)) < 1e-6)
+    assert.ok(Math.hypot(hit.x - ripple.x, hit.z - ripple.y, ripple.z) < 1e-6)
+  }
+})
 
 test("gravel fans meet the sloping water, expose dry ground and sit above a submerged bed", () => {
   const geometry = new THREE.PlaneGeometry(32, 1150, RIVER_COLUMNS, 290)
@@ -46,9 +179,15 @@ test("gravel fans meet the sloping water, expose dry ground and sit above a subm
   assert.ok(exposed > pebbles.count * 0.4)
   showStones(new THREE.Vector3(0, 10, -600))
   assert.equal(pebbles.count, 0)
-  bed.geometry.computeBoundingBox()
-  assert.ok(bed.geometry.boundingBox!.max.z < 0)
-  assert.ok(bed.geometry.boundingBox!.min.z < -1.4)
+  const bottom = bed.geometry.getAttribute("position")
+  const surface = geometry.getAttribute("position")
+  let deepest = 0
+  for (let i = 0; i < bottom.count; i++) {
+    const depth = surface.getZ(i) - bottom.getZ(i)
+    assert.ok(depth > 0)
+    deepest = Math.max(deepest, depth)
+  }
+  assert.ok(deepest > 1.4)
 })
 
 const assetRoot = new URL("../public/home-river/", import.meta.url)
