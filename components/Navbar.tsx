@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react"
 import { usePathname } from "next/navigation"
 import { pagePaletteForPath } from "../lib/site-palette"
+import contours from "../data/opening-contours.json"
 import {
   motion,
   AnimatePresence,
@@ -16,14 +17,15 @@ import {
 import { navigationLinks, resolveNavigationHref, siteConfig } from "../siteConfig"
 import styles from "./Navbar.module.css"
 import EulerBridgeMark from "./EulerBridgeMark"
-import { Monitor, X } from "lucide-react"
+import { Menu, Monitor, X } from "lucide-react"
 import { isMobileHomeClient } from "../lib/home-scene"
 
 const subscribe = () => () => {}
 const clientDevice = () => (isMobileHomeClient() ? "mobile" : "desktop")
 
-const getMobileDragConstraints = () => {
+const getMobileDragConstraints = (inRoom: boolean) => {
   if (typeof window === "undefined") return { top: 0, bottom: 0 }
+  if (!inRoom) return { top: 0, bottom: Math.max(0, window.innerHeight - 60) }
   return { top: -(window.innerHeight / 2) + 80, bottom: window.innerHeight / 2 - 80 }
 }
 
@@ -37,6 +39,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
   )
   const mobileDevice = device === "mobile"
   const pathname = usePathname()
+  const inRoom = pathname === "/projects"
   useLayoutEffect(() => {
     document.documentElement.dataset.pagePalette = pagePaletteForPath(pathname)
   }, [pathname])
@@ -70,18 +73,20 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
   }
 
   const dragY = useMotionValue(0)
-  const [constraints, setConstraints] = useState(getMobileDragConstraints)
+  const [constraints, setConstraints] = useState(() => getMobileDragConstraints(inRoom))
 
   useEffect(() => {
     const resize = () => {
-      const next = getMobileDragConstraints()
+      const next = getMobileDragConstraints(inRoom)
       setConstraints(next)
       dragY.set(Math.max(next.top, Math.min(next.bottom, dragY.get())))
       if (window.innerWidth >= 768) setIsMobileMenuOpen(false)
     }
+    dragY.set(0)
+    resize()
     window.addEventListener("resize", resize)
     return () => window.removeEventListener("resize", resize)
-  }, [dragY])
+  }, [dragY, inRoom, pathname])
 
   useEffect(() => {
     if (!isMobileMenuOpen) return
@@ -126,31 +131,42 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
 
   return (
     <>
-      {mobileDevice && showDesktopNotice && (
-        <aside
-          role="status"
-          data-site-ui
-          className={`${styles.visualScope} ${styles.desktopNotice}`}
-        >
-          <Monitor size={20} aria-hidden="true" />
-          <p>使用电脑访问，可获得完整体验。</p>
-          <button
-            type="button"
-            aria-label="关闭电脑访问提示"
-            onClick={() => setShowDesktopNotice(false)}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-        </aside>
-      )}
-      <header data-site-ui className={`${styles.visualScope} ${styles.header}`}>
+      <header
+        data-site-ui
+        data-room={inRoom || undefined}
+        className={`${styles.visualScope} ${styles.header}`}
+      >
         <div className={styles.desktopInner}>
-          <Link href={mobileDevice ? blogHref : "/"} prefetch={false} className={styles.brand}>
+          <Link
+            href={mobileDevice ? blogHref : "/"}
+            prefetch={false}
+            className={styles.brand}
+            title={mobileDevice ? "进入笔记" : "回到观景窗"}
+          >
             <EulerBridgeMark className={styles.fieldMark} />
             <span>
               {siteConfig.navTitle || siteConfig.authorName}
               <span className={styles.brandAccent}>{siteConfig.navSuffix || "の"}</span>
               {siteConfig.navAfter || "宝藏之地"}
+            </span>
+            <span className={styles.lake} aria-hidden="true">
+              <svg
+                viewBox="0 110 1672 620"
+                preserveAspectRatio="none"
+                fill="none"
+                stroke="currentColor"
+              >
+                <path d={contours.ridge} strokeWidth="7" />
+                <path d={contours.folds.join(" ")} strokeWidth="4" opacity=".65" />
+                <path d={contours.shore} strokeWidth="6" />
+                <path d={contours.water} strokeWidth="4" />
+                <path
+                  d={contours.ridge}
+                  transform="translate(0 825) scale(1 -.5)"
+                  strokeWidth="6"
+                  opacity=".35"
+                />
+              </svg>
             </span>
           </Link>
           <nav aria-label="主导航" className={styles.desktopLinks}>
@@ -180,6 +196,23 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
           </nav>
         </div>
       </header>
+      {mobileDevice && showDesktopNotice && (
+        <aside
+          role="status"
+          data-site-ui
+          className={`${styles.visualScope} ${styles.desktopNotice}`}
+        >
+          <Monitor size={20} aria-hidden="true" />
+          <p>使用电脑访问，可获得完整体验。</p>
+          <button
+            type="button"
+            aria-label="关闭电脑访问提示"
+            onClick={() => setShowDesktopNotice(false)}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </aside>
+      )}
 
       <div className={`${styles.visualScope} ${styles.mobile}`} data-site-ui>
         <motion.button
@@ -202,9 +235,16 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
           onClick={(event) => {
             if (event.detail === 0 || !triggerDragged.current) setIsMobileMenuOpen(true)
           }}
-          className={styles.trigger}
+          className={`${styles.trigger} ${inRoom ? "" : styles.menuTrigger}`}
         >
-          {!isMobileMenuOpen && <EulerBridgeMark className={styles.fieldMark} />}
+          {inRoom ? (
+            <EulerBridgeMark className={styles.fieldMark} />
+          ) : (
+            <>
+              <Menu size={19} aria-hidden="true" />
+              导航
+            </>
+          )}
         </motion.button>
 
         <AnimatePresence>
@@ -231,7 +271,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
                 aria-label="移动导航"
                 className={styles.wheelDialog}
               >
-                <p className={styles.wheelCaption}>目录 / INDEX</p>
+                <p className={styles.wheelCaption}>站点导航</p>
                 <motion.div
                   ref={wheelRef}
                   style={{ rotate: rotation }}

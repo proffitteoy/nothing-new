@@ -360,7 +360,7 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
                   className={styles.paper}
                   width="100%"
                   height="100%"
-                  fill="#f7f8f7"
+                  fill="var(--journal-canvas)"
                   mask={`url(#${maskId}-paper)`}
                 />
                 <g className={styles.lines} mask={`url(#${maskId}-paper)`}>

@@ -1,4 +1,4 @@
-"""Check desktop chatter interactions and capture the actual asymmetric layout.
+"""Check desktop chatter filters, search and single-column reading order.
 
 Requires optional Python Playwright and a running Next server. No content writes.
 """
@@ -54,13 +54,9 @@ def assert_layout(page, width):
         for right in rects[i + 1:]:
             assert (left["right"] <= right["x"] + 1 or right["right"] <= left["x"] + 1
                     or left["bottom"] <= right["y"] + 1 or right["bottom"] <= left["y"] + 1), "Overlapping entries"
-    firsts = {}
-    for r in rects:
-        firsts.setdefault(round(r["x"]), r)
-    assert len(firsts) == 3
-    assert len({round(r["y"]) for r in firsts.values()}) == 3, "Column starts became aligned"
-    assert len({round(r["height"]) for r in firsts.values()}) > 1, "Lead images became equal-height"
-    return [{"x": r["x"], "y": r["y"], "height": r["height"]} for r in firsts.values()]
+    assert all(a["y"] < b["y"] for a, b in zip(rects, rects[1:])), "Entries must follow reading order"
+    assert len({round(r["x"]) for r in rects}) == 1, "Entries share a single margin"
+    return [{"x": r["x"], "y": r["y"], "height": r["height"]} for r in rects[:4]]
 
 
 with sync_playwright() as p:
@@ -79,6 +75,10 @@ with sync_playwright() as p:
     original = entries(page)
     assert original and {e["kind"] for e in original} == {"note", "folder"}
     report["entryCount"] = len(original)
+    filters = page.get_by_role("group", name="筛选杂谈")
+    for label, kind in [("项目", "folder"), ("随笔", "note"), ("全部", None)]:
+        filters.get_by_role("button", name=label).click()
+        assert entries(page) == [e for e in original if not kind or e["kind"] == kind]
     search = page.get_by_role("searchbox", name="搜索杂谈")
     for query in [" ", "ai", " AI ", "数学", original[0]["title"], "不存在的思绪_55_no_result"]:
         search.fill(query)

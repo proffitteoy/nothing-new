@@ -1,10 +1,5 @@
 .scene {
-  --scene-ink: var(--core-ink);
-  --scene-muted: var(--core-muted);
-  --scene-accent: var(--site-accent);
-  --scene-line: var(--core-line);
-  --scene-surface: var(--core-surface);
-  --edge-width: clamp(184px, 18.3vw, 264px);
+  --edge-width: min(clamp(216px, 21vw, 304px), 45dvh);
   --tab-height: clamp(58px, 11dvh, 104px);
   --edge-gap: clamp(6px, 1.2dvh, 12px);
   --rail-width: 56px;
@@ -148,11 +143,10 @@
   height: var(--tab-height);
   padding: 0;
   border: 0;
-  color: #272019;
+  color: var(--journal-heading);
   background: transparent;
   cursor: pointer;
-  font-size: clamp(14px, 1.1vw, 18px);
-  font-weight: 600;
+  font: 700 clamp(15px, 1.22vw, 19px) / 1.2 var(--journal-hand);
   text-decoration: none;
   pointer-events: auto;
   box-shadow: none;
@@ -180,56 +174,120 @@
 .tab:hover,
 .tab:focus-visible,
 .tab[aria-expanded="true"] {
-  color: var(--core-hover);
-  background: color-mix(in srgb, var(--core-selected) 45%, transparent);
+  color: #852e1e;
 }
 .preview {
   position: absolute;
-  top: 0;
+  top: 50%;
+  translate: 0 -50%;
   z-index: 1;
-  width: var(--edge-width);
+  width: calc(var(--edge-width) + 12px);
   pointer-events: none;
+  --slide: -10px;
+  --tilt: -1.2deg;
 }
 .left .preview {
-  left: calc(var(--rail-width) + 10px);
+  left: var(--rail-width);
+  padding-left: 12px;
 }
 .right .preview {
-  right: calc(var(--rail-width) + 10px);
+  right: var(--rail-width);
+  padding-right: 12px;
+  --slide: 10px;
+  --tilt: 1.2deg;
+}
+/* Keep the last two cards clear of the music controls and the sill bird. */
+.edge:last-child .preview {
+  top: auto;
+  bottom: 44%;
+  translate: none;
 }
 .preview[data-open="true"] {
   pointer-events: auto;
+}
+.preview[data-open="true"] :global([data-edge-summary]) {
+  animation: unfold 200ms ease-out both;
+}
+@keyframes unfold {
+  from {
+    opacity: 0;
+    translate: var(--slide) 0;
+  }
 }
 .preview[data-open="false"] :global([data-edge-summary]) {
   visibility: hidden;
   pointer-events: none;
 }
-.previewLink {
+.previewLink,
+.contactPanel {
+  position: relative;
   display: block;
-  aspect-ratio: 4/3;
-  color: inherit;
-  border-radius: 0;
-  box-shadow: 0 3px 10px rgb(28 43 57 / 20%);
-  outline: 1px solid rgb(238 244 249 / 70%);
+  padding: 8px;
+  background: var(--journal-canvas) var(--journal-grain);
+  background-blend-mode: multiply;
+  color: var(--journal-lake);
+  box-shadow:
+    0 7px 18px rgb(12 37 51 / 24%),
+    0 1px 3px rgb(12 37 51 / 20%);
+  rotate: var(--tilt);
+}
+.previewLink::before,
+.contactPanel::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  width: 30%;
+  height: 16px;
+  top: -7px;
+  left: 35%;
+  background: rgb(182 208 210 / 80%);
+  rotate: -4deg;
 }
 .summaryArt {
   position: relative;
   display: block;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 16 / 10;
   overflow: hidden;
-  border-radius: 12px 0 0 12px;
-}
-.left .previewLink,
-.left .previewLink > span {
-  border-radius: 0;
+  outline: 1px solid rgb(40 92 114 / 18%);
 }
 .previewLink img {
   object-position: top;
 }
+.caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 8px 2px;
+}
+.preview .label {
+  color: var(--journal-heading);
+  font-size: 22px;
+}
+.label::after {
+  font-size: 12px;
+  outline-offset: 1px;
+}
 .contactPanel {
-  padding: 16px;
-  border-radius: 10px;
-  background: var(--scene-surface);
-  font-size: 14px;
+  padding: 16px 12px 8px;
+  font: 15px var(--journal-display);
+}
+.contactPanel .label {
+  display: block;
+  padding: 0 8px 10px;
+  border-bottom: 1px solid rgb(40 92 114 / 22%);
+  background: url("/journal-xuanlingque.webp") no-repeat right 5px bottom -2px / 70px auto;
+}
+.contactPanel [role="group"] {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0;
+}
+.contactPanel a {
+  grid-column: span 3;
+}
+.contactPanel button {
+  grid-column: span 2;
+  padding-inline: 2px;
 }
 .windowSill {
   position: absolute;
@@ -251,11 +309,9 @@
   top: var(--music-y, 78.1dvh);
   translate: 0 -50%;
   margin: 0;
-  color: #392718;
-  font-family: "Source Han Serif SC", "Songti SC", serif;
-  font-size: clamp(15px, 1.58vw, 25px);
-  font-weight: 650;
-  letter-spacing: 0.12em;
+  color: var(--journal-heading);
+  font: 700 clamp(16px, 1.8vw, 27px) / 1.2 var(--journal-hand);
+  letter-spacing: 0.07em;
 }
 .musicDock .sillPlayer {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);

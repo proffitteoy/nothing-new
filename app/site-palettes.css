@@ -1,9 +1,12 @@
 /* Home keeps its scene palette and session-scoped controls.
- * Inner pages use the approved cyan-led mesh over neutral white reading surfaces.
+ * Reading pages pair a cool near-white canvas with white surfaces.
  * No beige, cream, ivory or yellow-tinted surfaces.
  * Only color tokens: this file must not define layout or add UI.
  */
 :root {
+  --journal-canvas: #f6fafb;
+  --journal-lake: #285c72;
+  --journal-heading: #193947;
   --inner-page-background:
     radial-gradient(ellipse 86% 118% at 4% 96%,rgba(126,219,204,.76) 0%,rgba(126,219,204,.52) 26%,rgba(126,219,204,0) 76%),
     radial-gradient(ellipse 95% 80% at 74% -12%,rgba(142,202,244,.58) 0%,rgba(142,202,244,0) 80%),
@@ -89,6 +92,25 @@ html:not([data-page-palette="home"]),
   --page-soft: #E8EBF1;
   --page-line: #D8DADC;
   --page-decoration: #6FC8CA;
+}
+
+/* Ink and mist-blue paper for the reading pages. The 3D scenes retain their own palette. */
+[data-page-palette]:not([data-page-palette="home"]):not([data-page-palette="projects"]) {
+  --core-surface: #ffffff;
+  --core-ink: #263b43;
+  --core-muted: #546872;
+  --core-line: #c9d8df;
+  --core-accent: var(--journal-lake);
+  --core-hover: #17485e;
+  --core-selected: #dcebf2;
+  --page-canvas: var(--journal-canvas);
+  --page-surface: var(--core-surface);
+  --page-ink: var(--core-ink);
+  --page-heading: var(--journal-heading);
+  --page-muted: var(--core-muted);
+  --page-line: var(--core-line);
+  --page-soft: #e7eff1;
+  --page-decoration: #bb5035;
 }
 
 /* Existing components consume these aliases; local scene roots can override

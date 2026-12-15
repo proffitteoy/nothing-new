@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { ChevronRight, FileText, Folder, Search } from "lucide-react"
+import { ChevronDown, ChevronRight, Folder, Search } from "lucide-react"
 import { useCallback, useMemo, useRef, useState } from "react"
 
 import type { NoteSearchRecord, NoteSection, NoteTreeNode } from "@/lib/notes/types"
@@ -64,12 +64,11 @@ function ExplorerNode({ node, currentPath }: { node: NoteTreeNode; currentPath: 
         aria-current={active ? "page" : undefined}
         className={`flex items-start gap-1.5 rounded-md px-2 py-1.5 text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--site-accent)] md:text-sm md:leading-6 ${
           active
-            ? "bg-[var(--core-selected)] font-bold text-[var(--core-accent)]"
+            ? "bg-[var(--site-recess)] font-bold text-[var(--journal-rust)]"
             : "text-[var(--site-muted)] hover:bg-[var(--site-accent)]/8 hover:text-[var(--site-accent)]"
         }`}
       >
-        <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
-        <span>{node.title}</span>
+        <span className="[overflow-wrap:anywhere]">{node.title}</span>
       </Link>
     </li>
   )
@@ -164,7 +163,7 @@ function ExplorerPanel({
     <div>
       <div className="flex items-end justify-between gap-3">
         <div>
-          <h2 className="mt-1 font-serif text-base font-bold text-[var(--site-ink)]">
+          <h2 className="text-xl font-semibold text-[var(--site-ink)] [font-family:var(--journal-hand)]">
             {sectionTitle}目录
           </h2>
         </div>
@@ -173,7 +172,7 @@ function ExplorerPanel({
         </span>
       </div>
 
-      <label className="relative mt-4 block" htmlFor={`${idPrefix}-note-search`}>
+      <label className="relative mt-3 block" htmlFor={`${idPrefix}-note-search`}>
         <Search
           className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--site-muted)]"
           aria-hidden="true"
@@ -187,11 +186,11 @@ function ExplorerPanel({
           onChange={(event) => handleQuery(event.target.value)}
           placeholder={`搜索${sectionTitle}`}
           autoComplete="off"
-          className="h-10 w-full rounded-lg border border-[var(--core-border)] bg-[var(--core-surface)] pl-9 pr-3 text-sm text-[var(--core-ink)] outline-none transition-colors placeholder:text-[var(--core-muted)] focus:border-[var(--site-accent)] focus:ring-2 focus:ring-[var(--site-accent)]/20"
+          className="h-11 w-full border-b border-[var(--site-line)] pl-9 pr-3 text-base md:text-sm text-[var(--core-ink)] outline-none transition-colors placeholder:text-[var(--core-muted)] focus:border-[var(--site-accent)] focus:shadow-[0_1px_var(--site-accent)]"
         />
       </label>
 
-      <div className="mt-3 max-h-[calc(100vh-15rem)] overflow-y-auto overscroll-contain pr-1 [scrollbar-color:var(--site-muted)_transparent] [scrollbar-width:thin]">
+      <div className="mt-3 max-h-[calc(100dvh-14rem)] overflow-y-auto overscroll-contain pr-1 [scrollbar-color:var(--site-muted)_transparent] [scrollbar-width:thin]">
         {loadError ? (
           <p className="rounded-lg border border-[var(--site-line)] px-3 py-2 text-xs leading-5 text-[var(--site-muted)]">
             搜索暂时不可用，目录仍可正常浏览。
@@ -248,10 +247,11 @@ export default function NoteExplorer({
   const [mobileOpen, setMobileOpen] = useState(false)
   return (
     <>
-      <aside className="hidden lg:block" aria-label="笔记探索栏">
-        <div
-          className="sticky top-24 rounded-2xl border border-[var(--site-line)] bg-[var(--site-surface)] p-4 shadow-[0_14px_38px_-28px_rgba(23,50,79,0.55)]"
-        >
+      <aside
+        className="hidden min-w-0 lg:block"
+        aria-label={section === "blog" ? "笔记探索栏" : "杂谈探索栏"}
+      >
+        <div className="sticky top-24 pt-3">
           <ExplorerPanel
             section={section}
             tree={tree}
@@ -263,10 +263,14 @@ export default function NoteExplorer({
 
       <details
         onToggle={(event) => setMobileOpen(event.currentTarget.open)}
-        className="rounded-xl border border-[var(--site-line)] bg-[var(--site-surface)] p-4 shadow-sm lg:hidden"
+        className="group min-w-0 px-2 open:rounded-md open:bg-[var(--site-surface)] open:pb-3 lg:hidden"
       >
-        <summary className="cursor-pointer font-bold text-[var(--site-ink)]">探索笔记</summary>
-        <div className="mt-4 border-t border-[var(--site-line)] pt-4">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-[var(--site-accent)] [&::-webkit-details-marker]:hidden">
+          <Search size={16} aria-hidden="true" />
+          {section === "blog" ? "搜索与浏览笔记" : "搜索与浏览杂谈"}
+          <ChevronDown size={16} aria-hidden="true" className="ml-auto group-open:rotate-180" />
+        </summary>
+        <div className="border-t border-[var(--site-line)] pt-4">
           {mobileOpen && (
             <ExplorerPanel
               section={section}

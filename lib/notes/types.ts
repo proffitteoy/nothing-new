@@ -3,6 +3,7 @@ export type NoteSection = "blog" | "chatter"
 export type NoteTocEntry = {
   depth: number
   text: string
+  mathHtml?: string
   slug: string
 }
 

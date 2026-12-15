@@ -13,11 +13,30 @@ import {
   getLegacyBlogAliases,
   getDescriptionHtml,
   getNoteRoute,
+  getNoteToc,
   getNoteSection,
   getResponsiveImageAttributes,
   isOptimizableSiteImage,
   resolveNoteCover,
 } from "./nextContent"
+
+it("keeps the original TOC anchors and renders heading math without nested links", async () => {
+  const pipeline = unified().use(remarkParse).use(remarkMath).use(remarkRehype).use(rehypeKatex)
+  const tree = await pipeline.run(pipeline.parse("### [条件](/ref) $\\sigma\\text{-finite}$"))
+  const heading = tree.children[0]
+  assert.ok(heading.type === "element")
+  heading.properties.id = "condition"
+  const entries = [
+    { slug: "condition", text: "条件 \\sigma\\text{-finite}", depth: 1 },
+    { slug: "plain", text: "结论", depth: 0 },
+  ]
+  const result = getNoteToc(tree, entries)
+  assert.equal(result[0].slug, "condition")
+  assert.match(result[0].mathHtml!, /条件 .*class="katex"/)
+  assert.match(result[0].mathHtml!, /σ/)
+  assert.doesNotMatch(result[0].mathHtml!, /<a\b/)
+  assert.deepEqual(result[1], entries[1])
+})
 
 describe("Next content artifact routes", () => {
   it("maps ordinary notes to readable blog routes", () => {

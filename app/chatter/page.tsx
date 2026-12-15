@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import "katex/dist/katex.min.css"
 
 import ChatterBoard from "@/components/ChatterBoard"
 import PageTransition from "@/components/PageTransition"

@@ -12,6 +12,7 @@ import {
 import { HOME_ROOM, homeWindowProjection } from "./home-scene"
 import { HOME_WINDOW_FRAGMENT } from "./home-window-shader"
 import { SPECTRAL_PLAYBACK_RATE } from "./spectral-field"
+import { xuanling } from "./cabin-wildlife"
 
 // These unlabelled props are merged into the room mesh. Clear only the reading
 // chair and standing lamp in front of the rear opening; keep the floor and desk.
@@ -520,6 +521,20 @@ export async function buildCabinWorld(
   const roomSurface = new THREE.Mesh(new THREE.BufferGeometry(), roomMaterial)
   roomSurface.name = "home-window-architecture"
   interior.add(roomSurface)
+  const sillBird = xuanling()
+  sillBird.name = "window-xuanling"
+  sillBird.rotation.y = 0.22
+  world.add(sillBird)
+  const deskBird = sillBird.clone()
+  deskBird.name = "desk-xuanling"
+  deskBird.position.set(-0.58, 1.293, -1.64)
+  deskBird.rotation.y = Math.PI + 0.28
+  const deskWall = model.getObjectByName("wall_back")
+  if (deskWall) world.add(deskBird)
+  const sillHead = sillBird.getObjectByName("xuanling-head")!
+  const deskHead = deskBird.getObjectByName("xuanling-head")!
+  const sillTail = sillBird.getObjectByName("xuanling-tail")!
+  const deskTail = deskBird.getObjectByName("xuanling-tail")!
   const exteriorUniforms = {
     ...homeUniforms,
     homeProjection: { value: projection },
@@ -766,6 +781,13 @@ export async function buildCabinWorld(
       rim(23, -0.012, -0.112),
       opening,
     ]
+    // Follow the actual slope of the sill just inside the lip of the opening.
+    const lip = section[section.length - 2]
+    const perch = lip[3].clone().lerp(opening[3], 0.9)
+    sillBird.position.copy(perch).lerp(lip[2].clone().lerp(opening[2], 0.9), 0.82)
+    // Keep both tail tips inside the jamb when a narrow viewport shrinks the opening.
+    sillBird.scale.setScalar(0.001 * Math.min(1, opening[2].distanceTo(opening[3]) / 1.85))
+    sillBird.rotation.x = -Math.atan2(opening[3].y - lip[3].y, opening[3].z - lip[3].z)
     for (let ring = 1; ring < section.length; ring++) {
       const a = section[ring - 1],
         b = section[ring]
@@ -933,6 +955,15 @@ export async function buildCabinWorld(
     // is outside. While crossing the aperture the frame is out of view already;
     // it never fades or swaps materials while viewed from inside the room.
     interior.visible = !camera || camera.position.z <= REAR_WINDOW_Z
+    sillBird.visible = interior.visible
+    deskBird.visible = !!deskWall?.visible && model.visible
+    // Short glances with long pauses, driven by the shared visible-time clock.
+    sillHead.rotation.y = 0.34 * Math.tanh(5 * Math.sin(seconds * 1.37))
+    sillHead.rotation.z = 0.05 - 0.28 * Math.max(0, Math.sin(seconds * 0.97)) ** 14
+    deskHead.rotation.y = 0.45 * Math.tanh(4 * Math.sin(seconds * 0.92 + 1.3))
+    deskHead.rotation.z = 0.08 - 0.32 * Math.max(0, Math.sin(seconds * 1.41 - 1)) ** 12
+    sillTail.rotation.z = 0.19 - 0.16 * Math.max(0, Math.sin(2.22 * seconds)) ** 12
+    deskTail.rotation.z = 0.18 - 0.18 * Math.max(0, Math.cos(1.74 * seconds)) ** 12
     for (const { wall, pane } of panes) {
       pane.visible = wall.visible && model.visible
       pane.material.uniforms.fade.value = (wall.material as THREE.Material).opacity

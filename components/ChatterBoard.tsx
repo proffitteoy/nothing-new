@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import Image from "next/image"
-import { useMemo, useState, useSyncExternalStore, type CSSProperties } from "react"
+import { useMemo, useState } from "react"
 import { ArrowUpRight, FolderOpen, Search, X } from "lucide-react"
 import {
   useImageLoadingPolicy,
@@ -26,34 +26,53 @@ function isNextOptimizableFolderCover(src: string) {
   }
 }
 
-function subscribeColumns(onChange: () => void) {
-  const query = window.matchMedia("(min-width: 1024px)")
-  query.addEventListener("change", onChange)
-  return () => query.removeEventListener("change", onChange)
-}
-
 export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
   const [searchQuery, setSearchQuery] = useState("")
+  const [category, setCategory] = useState<"all" | ChatterItem["kind"]>("all")
   const loadingPolicy = useImageLoadingPolicy("chatter")
-  const columnCount = useSyncExternalStore(
-    subscribeColumns,
-    () => (window.matchMedia("(min-width: 1024px)").matches ? 3 : 2),
-    () => 2,
-  )
 
   const filteredItems = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase("zh-CN")
     let imageIndex = 0
     return items
-      .filter((item) => !query || item.title.toLocaleLowerCase("zh-CN").includes(query))
+      .filter(
+        (item) =>
+          (category === "all" || category === item.kind) &&
+          (!query || item.title.toLocaleLowerCase("zh-CN").includes(query)),
+      )
       .map((item) => ({ item, imageIndex: item.kind === "note" ? imageIndex++ : -1 }))
-  }, [items, searchQuery])
+  }, [items, searchQuery, category])
+
+  const folders = items.filter((item) => item.kind === "folder").length
 
   return (
-    <main data-page-palette="chatter" className={styles.board} aria-labelledby="chatter-title">
-      <h1 id="chatter-title" className="sr-only">杂谈</h1>
-      <div className={styles.compactSearch}>
-        <div className={styles.search} role="search" aria-label="杂谈搜索">
+    <main data-page-palette="chatter" className="journal-page" aria-labelledby="chatter-title">
+      <header className="journal-river">
+        <h1 id="chatter-title" className="journal-title">
+          杂谈
+        </h1>
+        <p>研究之外的观察与随想</p>
+      </header>
+      <div className={styles.toolbar}>
+        <div className={styles.filters} role="group" aria-label="筛选杂谈">
+          {(
+            [
+              ["all", "全部", items.length],
+              ["note", "随笔", items.length - folders],
+              ["folder", "项目", folders],
+            ] as const
+          ).map(([key, label, count]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={category === key}
+              onClick={() => setCategory(key)}
+            >
+              {label} <span>{count}</span>
+            </button>
+          ))}
+        </div>
+        <div className={`journal-search ${styles.search}`} role="search" aria-label="杂谈搜索">
           <Search size={17} aria-hidden="true" />
           <label className="sr-only" htmlFor="chatter-search">
             搜索杂谈
@@ -61,7 +80,7 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
           <input
             id="chatter-search"
             type="search"
-            placeholder="搜寻被遗忘的思绪……"
+            placeholder="搜索随笔与项目"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
           />
@@ -72,32 +91,31 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
           )}
         </div>
       </div>
-
+      <span role="status" className="sr-only">
+        找到 {filteredItems.length} 条
+      </span>
       {filteredItems.length > 0 ? (
-        <div className={styles.columns}>
-          {Array.from({ length: columnCount }, (_, column) => (
-            <div key={column} className={styles.column}>
-              {filteredItems
-                .slice(
-                  column * Math.ceil(filteredItems.length / columnCount),
-                  (column + 1) * Math.ceil(filteredItems.length / columnCount),
-                )
-                .map(({ item, imageIndex }) => (
-                  <ChatterCard
-                    key={item.route}
-                    item={item}
-                    imageIndex={imageIndex}
-                    loadingPolicy={loadingPolicy}
-                  />
-                ))}
-            </div>
+        <div className={styles.entries}>
+          {filteredItems.map(({ item, imageIndex }) => (
+            <ChatterCard
+              key={item.route}
+              item={item}
+              imageIndex={imageIndex}
+              loadingPolicy={loadingPolicy}
+            />
           ))}
         </div>
       ) : (
         <div className={styles.empty}>
           <h2>没有找到符合当前搜索的内容。</h2>
           {searchQuery && (
-            <button type="button" onClick={() => setSearchQuery("")}>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("")
+                setCategory("all")
+              }}
+            >
               清空搜索，查看全部记录 <ArrowUpRight size={15} aria-hidden="true" />
             </button>
           )}
@@ -125,20 +143,9 @@ function ChatterCard({
   const lowPriorityImmediate = immediate && imageIndex > 0
   const folder = item.kind === "folder"
   const optimized = folder ? isNextOptimizableFolderCover(item.cover) : isSiteImage(item.cover)
-  // Reserve space even for legacy covers; extreme ratios get a gentle editorial crop.
-  const ratio = folder
-    ? 1.25
-    : item.coverDimensions
-      ? Math.max(0.75, Math.min(1.5, item.coverDimensions.width / item.coverDimensions.height))
-      : 4 / 3
-
   return (
     <article ref={elementRef} className={styles.article} data-kind={item.kind}>
-      <Link
-        href={item.route}
-        className={styles.card}
-        style={{ "--cover-ratio": ratio } as CSSProperties}
-      >
+      <Link href={item.route} className={styles.card}>
         <div className={styles.cover}>
           {shouldLoad && item.cover && !imageFailed ? (
             optimized ? (
@@ -146,7 +153,7 @@ function ChatterCard({
                 src={item.cover}
                 alt=""
                 fill
-                sizes="(max-width: 639px) calc((100vw - 3.5rem) / 2), (max-width: 1023px) calc((100vw - 5rem) / 2), (max-width: 1311px) calc((100vw - 6rem) / 3), 406px"
+                sizes="(max-width: 639px) 30vw, 248px"
                 loading={immediate ? "eager" : "lazy"}
                 fetchPriority={lowPriorityImmediate ? "low" : undefined}
                 decoding="async"
@@ -177,23 +184,37 @@ function ChatterCard({
               <span>{imageFailed || !item.cover ? "封面暂缺 · 内容仍在" : "随笔与项目"}</span>
             </span>
           )}
-          {folder && (
-            <span className={styles.folderTag}>
-              <FolderOpen size={13} aria-hidden="true" /> 项目文件夹
-            </span>
-          )}
         </div>
         <div className={styles.caption}>
           <div className={styles.meta}>
-            <span>{folder ? `${item.noteCount} 篇记录` : "随笔"}</span>
+            <span>
+              {folder ? (
+                <>
+                  <FolderOpen size={14} aria-hidden="true" />
+                  项目 · {item.noteCount} 篇
+                </>
+              ) : (
+                "随笔"
+              )}
+            </span>
             {item.modified && (
               <time dateTime={item.modified}>
                 {item.modified.slice(0, 10).replaceAll("-", ".")}
               </time>
             )}
           </div>
-          <h2 className={styles.cardTitle}>{item.title}</h2>
-          <ArrowUpRight className={styles.readArrow} size={16} aria-hidden="true" />
+          <h2 className={styles.cardTitle}>
+            {item.title}
+            <ArrowUpRight className={styles.readArrow} size={18} aria-hidden="true" />
+          </h2>
+          {item.kind === "note" && item.excerptHtml ? (
+            <div
+              className={styles.excerpt}
+              dangerouslySetInnerHTML={{ __html: item.excerptHtml }}
+            />
+          ) : item.excerpt ? (
+            <p className={styles.excerpt}>{item.excerpt}</p>
+          ) : null}
         </div>
       </Link>
     </article>

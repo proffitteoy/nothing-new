@@ -8,6 +8,9 @@ export default function EngineeringSection({ html }: { html: string }) {
       className={styles.section}
       aria-label="工程实践"
     >
+      <h2 className={styles.sectionTitle}>
+        <span aria-hidden="true">02</span> 工程身份
+      </h2>
       <div className={styles.prose} dangerouslySetInnerHTML={{ __html: html }} />
     </section>
   )
