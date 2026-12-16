@@ -273,6 +273,7 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
                               alt={`${name}页面预览`}
                               fill
                               loading="eager"
+                              fetchPriority="low"
                               placeholder="blur"
                               className="object-cover"
                               sizes="(max-width: 1023px) 216px, (max-width: 1440px) 21vw, 304px"

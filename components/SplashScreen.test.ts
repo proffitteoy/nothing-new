@@ -276,6 +276,9 @@ test("the pre-hydration guard redirects both scenes for touch iPads and keeps de
 test("startup prefetch preserves every navigation target and resolves the preferred note", async () => {
   const h = await startup({ artwork: "loading" })
   await h.advance(2000)
+  assert.deepEqual(h.prefetched, [])
+  h.home.dataset.homeArtwork = "ready"
+  await h.advance(3000)
   assert.deepEqual(h.prefetched, [
     "/projects",
     "/anime",
@@ -535,6 +538,7 @@ test("poster readiness requires both decoded images, or an actually drawn 3D sce
             ]
           },
         }
+      if (name.endsWith("/home-scene")) return { HOME_ROOM }
       if (name.endsWith("HomeProjectNavigation"))
         return { useHomeProjectState: () => ({ enabled: true, sceneStatus }) }
       if (name.endsWith(".webp")) return { __esModule: true, default: { src: "/image.webp" } }
@@ -555,8 +559,8 @@ test("poster readiness requires both decoded images, or an actually drawn 3D sce
   await flush()
   assert.equal(
     render().props["data-home-artwork"],
-    "loading",
-    "wait for the active renderer's first frame",
+    "ready",
+    "a decoded poster can cover a slow renderer",
   )
   sceneStatus = "error"
   assert.equal(

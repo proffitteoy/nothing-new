@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react"
 import { homeWindowProjection, HOME_ROOM } from "../lib/home-scene"
 import { useHomeProjectState } from "./HomeProjectNavigation"
 import landscape from "../public/home-window/convict-lake-day-study.webp"
-import room from "../public/home-window/observation-room-open.webp"
 import styles from "./HomeScene.module.css"
 
 // Static loading/error fallback only. The shared Three scene owns all live pixels.
@@ -83,8 +82,7 @@ export default function HomeScenePoster() {
       className={styles.poster}
       hidden={enabled && sceneStatus === "ready"}
       data-home-artwork={
-        sceneStatus === "ready" ||
-        (posterStatus === "ready" && (!enabled || sceneStatus === "error"))
+        sceneStatus === "ready" || posterStatus === "ready"
           ? "ready"
           : sceneStatus === "error" && posterStatus === "error"
             ? "error"
@@ -98,6 +96,7 @@ export default function HomeScenePoster() {
           src={retry ? { ...landscape, src: `${landscape.src}?retry=${retry}` } : landscape}
           alt="蓝天下的雪山与湖水"
           preload
+          fetchPriority="high"
           unoptimized
           sizes="100vw"
         />
@@ -105,9 +104,13 @@ export default function HomeScenePoster() {
       <Image
         className={styles.roomImage}
         data-home-room
-        src={retry ? { ...room, src: `${room.src}?retry=${retry}` } : room}
+        src={`/home-window/observation-room-open.webp${retry ? `?retry=${retry}` : ""}`}
+        width={HOME_ROOM.width}
+        height={HOME_ROOM.height}
+        crossOrigin="anonymous"
         alt="从明亮室内透过浅木观景窗望向山湖"
         preload
+        fetchPriority="high"
         unoptimized
         sizes="100vw"
       />

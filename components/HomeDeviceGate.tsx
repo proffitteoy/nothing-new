@@ -1,16 +1,15 @@
 "use client"
 
-import dynamic from "next/dynamic"
+import HomeScene from "./HomeScene"
 import { useEffect, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { isMobileHomeClient } from "../lib/home-scene"
 
-const HomeScene = dynamic(() => import("./HomeScene"), { ssr: false })
 const subscribe = () => () => {}
 const desktop = () => !isMobileHomeClient()
 
 export default function HomeDeviceGate({ blogHref }: { blogHref: string }) {
-  const allowed = useSyncExternalStore(subscribe, desktop, () => false)
+  const allowed = useSyncExternalStore(subscribe, desktop, () => true)
   useEffect(() => {
     if (isMobileHomeClient()) location.replace("/blog")
   }, [])
