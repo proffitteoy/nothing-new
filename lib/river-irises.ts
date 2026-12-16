@@ -12,22 +12,25 @@ function plant(flowers: boolean, near: boolean) {
   function blade(angle: number, rows: number[][]) {
     const c = Math.cos(angle),
       s = Math.sin(angle)
-    const petals = near && rows.length > 3
+    const petals = near && rows.length > 3 && rows[0][1] > 0.6
     const ridges = petals ? [-1, -0.65, -0.34, -0.18, 0, 0.18, 0.34, 0.65, 1] : [-1, 0, 1]
     for (const [row, [r, y, w, fold, rim, centre]] of rows.entries()) {
       for (const side of ridges) {
         const i = positions.length / 3
         const edge = Math.abs(side)
-        const pleat = petals ? Math.sin(10 * side + row + angle) * w * 0.14 : 0
+        const pleat = petals
+          ? Math.sin(15 * side + row * 0.73 + angle) * w * (0.12 + 0.2 * edge)
+          : 0
+        const radius = r + (petals ? 0.32 * w * edge * edge + pleat * 0.6 : 0)
         positions.push(
-          c * r - s * w * side,
+          c * radius - s * w * side,
           y + fold * (1 - edge * edge) + pleat,
-          s * r + c * w * side,
+          s * radius + c * w * side,
         )
         let tint = side ? rim : centre
         if (petals && side && edge < 1) {
-          if (centre > 0) tint = edge < 0.3 ? 0xffecb4 : -0.76
-          else tint = (rim * edge + centre * (1 - edge)) * (edge < 0.4 ? 0.69 : 1.13)
+          if (centre > 0) tint = edge < 0.3 ? 0xffecb4 : edge < 0.4 ? 0xdad4ff : -0.67
+          else tint = (rim * edge + centre * (1 - edge)) * (edge === 0.34 ? 0.56 : 1.1)
         }
         // Negative values give the intensity of the individual iris pigment.
         if (tint < 0) colors.push(tint, 0, 0)
@@ -59,12 +62,24 @@ function plant(flowers: boolean, near: boolean) {
       indices.push(k, k + 1, k + 2)
     } else
       blade(a, [
-        [0, -0.055, 0.016, 0, 0x182e1d, 0x294328],
-        [0.27 * r, 0.61 * h, 0.018, 0.009, 0x395d42, 0x7f934d],
-        [r, h, 0, 0, 0x91a85a, 0xbdc87b],
+        [0, -0.055, 0.016, 0, 0x102624, 0x163c38],
+        [0.09 * r, 0.43 * h, 0.019, 0.007, 0x215345, 0x54785a],
+        [0.44 * r, 0.81 * h, 0.013, 0.006, 0x407e59, 0x8aaa62],
+        [r, h, 0, 0, 0x90b36a, 0xc5cd83],
       ])
   }
   if (flowers) {
+    if (near) {
+      // The first bud opens from a paired green bract on a lateral stalk.
+      for (const side of [-1, 1])
+        blade(2.89, [
+          [0, 0.31, 0.006, 0, 0x315d3a, 0x789e55],
+          [0.096, 0.52, 0.005, 0, 0x467858, 0xa6bf7f],
+          [0.114, 0.552, 0.014, 0.01 * side, 0x497353, 0x91b05b],
+          [0.124, 0.586, 0.013, 0.008 * side, 0x919d72, -0.77],
+          [0.133, 0.633, 0.002, 0, -1.14, -1.6],
+        ])
+    }
     for (const a of [0, Math.PI / 2])
       blade(a, [
         [0, 0, 0.008, 0, 0x314925, 0x4c6b31],
@@ -112,13 +127,16 @@ function plant(flowers: boolean, near: boolean) {
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
   geometry.setIndex(indices)
+  geometry.computeVertexNormals()
   return geometry
 }
 
-export function buildIrises(
+export async function buildIrises(
   seconds: { value: number },
   barHeight: typeof floodplainHeight,
   marsh: THREE.Vector3[],
+  banks: THREE.Vector3[],
+  pause?: () => Promise<void>,
 ) {
   const meadow = new THREE.Group()
   meadow.name = "iris-floodplain"
@@ -139,10 +157,13 @@ export function buildIrises(
         p.xz+=vec2(sway,.44*sway)*position.y*position.y;
         vec4 eye=modelViewMatrix*vec4(p,1.);
         vec3 base=color.r<0.?instanceColor*(-color.r):color;
-        float sun=.73+.23*sin(.72*root.x+.24*root.z)+.17*sin(phase*3.7);
+        vec3 n=mat3(instanceMatrix)*normal;
+        float diffuse=abs(dot(n,normalize(vec3(-1.22,.94,-.52))))/max(.001,length(n));
+        float sun=.92+.18*sin(.72*root.x+.24*root.z)+.14*sin(phase*3.7);
+        vec3 light=vec3(.52,.64,.81)+vec3(.85,.73,.54)*diffuse;
         float shade=mix(.36,1.,smoothstep(.01,.49,position.y));
         float haze=.42*smoothstep(7.,56.,-eye.z)+.25*smoothstep(60.,135.,-eye.z);
-        tint=mix(base*sun*shade,vec3(.19,.27,.29),haze);
+        tint=mix(base*light*sun*shade,vec3(.135,.235,.25),haze);
         gl_Position=projectionMatrix*eye;
       }`,
     fragmentShader: `
@@ -164,20 +185,21 @@ export function buildIrises(
     const plot = new THREE.InstancedMesh(
       plant(flowers, near),
       material,
-      near ? 800 : flowers ? 5000 : 22000,
+      near ? 1100 : flowers ? 5500 : 22000,
     )
     plot.name = flowers ? (near ? "iris-foreground" : "iris-drift") : "river-sedge"
     plot.count = 0
     // Thin out across the more exposed outer bars, with small stands in
     // damp hollows beyond the dense patch around the sheltered channel.
     const patches = near
-      ? [[1, 10, 14, 0.285]]
+      ? [[1, 10, 10, 0.24]]
       : [
           [-32, 66, 34, flowers ? 0.43 : 0.245],
           [-103, 104, 80, flowers ? 1.25 : 1.06],
         ]
     for (const [outer, [start, end, extent, gap]] of patches.entries()) {
       for (let row = start; row < end; row += gap) {
+        await pause?.()
         for (let col = -extent; col < extent; col += gap) {
           const s = row + gap * random(),
             x = -76 + 0.3 * s + col + gap * random(),
@@ -193,7 +215,7 @@ export function buildIrises(
           const density = outer
             ? (flowers ? -0.055 : 0.51) + 0.27 * (patch + Math.sin(s * 0.19 - x * 0.12))
             : flowers
-              ? 0.44 + 0.36 * patch
+              ? 0.53 + 0.35 * patch
               : close
                 ? 1
                 : 0.43
@@ -201,7 +223,8 @@ export function buildIrises(
           const h = barHeight(x, z)
           if (outer && (h > (flowers ? 0.54 : 0.65) || h < 0.19)) continue
           if (h < (flowers ? 0.025 + 0.16 * drift : -0.095 + drift * 0.17)) continue
-          const scale = flowers ? 0.64 + 0.55 * random() : 0.42 + 0.82 * random()
+          const scale = flowers ? 0.76 + 0.58 * random() : 0.48 + 0.93 * random()
+          if (plot.count === plot.instanceMatrix.count) break
           stem.position.set(x, riverLevel(z) + h - 0.035, z)
           stem.rotation.set(0, 6.28 * random(), (random() - 0.5) * 0.38, "YXZ")
           stem.scale.setScalar(scale * (outer ? (flowers ? 1.19 : 1.86) : 1))
@@ -210,7 +233,7 @@ export function buildIrises(
           const shade =
             Math.sin(0.74 * x - 0.4 * s) + 0.74 * Math.sin(1.76 * s + x) + 0.65 * random()
           pigment.setHex(
-            shade > 2.13 ? 0xe2dcfb : shade > 1.1 ? 0xa596d9 : shade > -0.14 ? 0x7464ba : 0x5267b4,
+            shade > 1.99 ? 0xf4f2ff : shade > 1.09 ? 0xb6a6f3 : shade > -0.14 ? 0x6654c7 : 0x36499d,
           )
           plot.setColorAt(plot.count++, pigment)
         }
@@ -233,5 +256,30 @@ export function buildIrises(
     reeds.setMatrixAt(i, stem.matrix)
     reeds.setColorAt(i, pigment.setHex(0x92a842))
   }
-  return { meadow, reeds }
+  // Draw a short stretch of bank around the camera, sharing one set of
+  // folded blades across all clumps. Roots are on the triangulated shore.
+  const rushes = new THREE.InstancedMesh(plant(false, true), material, banks.length)
+  rushes.name = "bank-rushes"
+  rushes.frustumCulled = false
+  rushes.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  rushes.count = 0
+  rushes.setColorAt(0, pigment)
+  function showRushes(z: number) {
+    let count = 0
+    for (const root of banks) {
+      if (root.z < z - 3 || root.z > z + 88) continue
+      stem.position.copy(root)
+      stem.position.y -= 0.045
+      stem.rotation.set(0, root.x * 5.6 + root.z * 13.6, 0.24 * Math.cos(root.x * 5))
+      stem.scale.setScalar(
+        (1.58 + 0.59 * Math.sin(root.x * 26) + 0.37 * Math.sin(0.78 * root.z)) *
+          (1 - THREE.MathUtils.smoothstep(root.z - z, 60, 88)),
+      )
+      stem.updateMatrix()
+      rushes.setMatrixAt(count++, stem.matrix)
+    }
+    rushes.count = count
+    rushes.instanceMatrix.needsUpdate = true
+  }
+  return { meadow, reeds, rushes, showRushes }
 }

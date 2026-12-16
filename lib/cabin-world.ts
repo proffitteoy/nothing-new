@@ -1040,7 +1040,7 @@ export async function buildCabinWorld(
         river = await buildRiverWorld(outside, lake, cancelled)
         if (cancelled()) return river.dispose()
         river.place(homeUniforms.uRiverEntry.value)
-        await river.prepare(renderer, camera, scene)
+        await river.prepare(renderer, camera)
         if (cancelled()) return river.dispose()
         // Attach the corridor and its shader atomically after staging succeeds.
         riverReady = true
