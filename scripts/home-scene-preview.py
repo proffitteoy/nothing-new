@@ -276,7 +276,8 @@ with sync_playwright() as p:
             assert page.locator('[data-home-preview] img[loading=eager]').count() == len(sections)
             assert page.locator('[data-home-preview] img').evaluate_all('images => images.every(img => img.complete && img.naturalWidth > 0)')
             assert page.locator('audio').count() == 1
-            assert page.locator('[data-home-canvas]').count() == 1
+            assert page.locator('[data-home-canvas]').count() == 0
+            expect(page.locator('[data-enter-scene]')).to_be_enabled()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             for rail in [left, right]:
                 bounds = [trigger.bounding_box() for trigger in rail.all()]

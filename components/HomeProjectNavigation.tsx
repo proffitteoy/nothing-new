@@ -23,7 +23,7 @@ import {
   LAKE_LOADING_LIMIT,
   LAKE_SCREENS,
 } from "../lib/home-scene"
-import { preloadRiverModel, preloadRoomAssets } from "../app/projects/room-preload"
+import { preloadRoomAssets } from "../app/projects/room-preload"
 import type { RoomSceneProps } from "../app/projects/RoomScene"
 
 const UnifiedScene = dynamic(
@@ -33,6 +33,7 @@ const UnifiedScene = dynamic(
 
 type Mode = "narrative" | "free" | "returning"
 type Stage = "window" | "room" | "landscape" | "transition"
+type SceneStatus = "idle" | "loading" | "ready" | "error"
 const noop = () => {}
 const Context = createContext({
   enabled: false,
@@ -40,7 +41,8 @@ const Context = createContext({
   mode: "narrative" as Mode,
   setFreeView: noop as (free: boolean) => void,
   returnWindow: noop as (delay?: number) => void,
-  sceneStatus: "loading" as "loading" | "ready" | "error",
+  sceneStatus: "idle" as SceneStatus,
+  requestScene: noop,
   setRoomProps: noop as (props: RoomSceneProps | null) => void,
   retryScene: noop,
 })
@@ -63,8 +65,16 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
   const modeRef = useRef<Mode>("narrative")
   const [mode, updateMode] = useState<Mode>("narrative")
   const [roomProps, setRoomProps] = useState<RoomSceneProps | null>(null)
-  const [sceneStatus, setSceneStatus] = useState<"loading" | "ready" | "error">("loading")
+  const [sceneStatus, setSceneStatus] = useState<SceneStatus>("idle")
+  // Leaving the shared routes unmounts the canvas. A fresh visit starts on the poster.
+  if (!active && sceneStatus !== "idle") setSceneStatus("idle")
   const statusRef = useRef(sceneStatus)
+  const requestScene = useCallback(() => {
+    if (statusRef.current !== "idle") return
+    // Fetch the room in parallel with the dynamic renderer import.
+    void preloadRoomAssets().catch(() => {})
+    setSceneStatus("loading")
+  }, [])
   const [sceneVersion, setSceneVersion] = useState(0)
   const ready = useCallback(() => setSceneStatus("ready"), [])
   const failed = useCallback(() => setSceneStatus("error"), [])
@@ -180,12 +190,13 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       progress.current = pathname === "/projects" ? -1 : 0
       setMode("narrative")
     }
+    if (pathname === "/projects" || progress.current !== 0) requestScene()
     previous.current = pathname
     restoring.current = false
     automatic.current = null
     if (!sceneHandoff) root.scrollTop = homeProjectScroll(progress.current, height.current)
     root.dispatchEvent(new Event("scroll"))
-  }, [active, pathname, cancelReturn, setMode])
+  }, [active, pathname, cancelReturn, setMode, requestScene])
 
   useLayoutEffect(() => {
     if (!active) return
@@ -209,20 +220,25 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       previousTime = 0
     const reduced = matchMedia("(prefers-reduced-motion: reduce)")
     let savedRiverProgress = Math.max(0, progress.current)
-    const riverReady = () =>
-      root.querySelector("[data-world-canvas]")?.getAttribute("data-river-state") === "ready"
-    const blocked = () =>
+    const riverState = () =>
+      root.querySelector("[data-world-canvas]")?.getAttribute("data-river-state")
+    let pendingScroll = 0
+    const inputBlocked = () =>
       navigating.current ||
       modeRef.current === "free" ||
       performance.now() < lockUntil.current ||
       !!root.querySelector(
         '[data-home-preview][data-open="true"],dialog[open],[role="dialog"],details[open],[data-project-navigation-blocked="true"],[data-home-music-dragging="true"]',
       ) ||
-      !document.documentElement.classList.contains("splash-seen") ||
-      statusRef.current !== "ready"
+      !document.documentElement.classList.contains("splash-seen")
+    const blocked = () => inputBlocked() || statusRef.current !== "ready"
     const updateLock = () => {
       const locked = blocked()
       root.style.overflowY = locked ? "hidden" : "auto"
+      if (!locked && pendingScroll) {
+        root.scrollTop += pendingScroll
+        pendingScroll = 0
+      }
       if (locked && frame.current && performance.now() >= lockUntil.current) cancelReturn()
       if (!locked && !motionFrame) motionFrame = requestAnimationFrame(sync)
     }
@@ -235,13 +251,15 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       )
         return
       let target = homeProjectProgress(root.scrollTop, height.current)
-      const ready = riverReady()
+      const river = riverState()
+      const ready = river === "ready"
       if (!ready && target > 0) {
         if (target > LAKE_LOADING_LIMIT) {
           target = LAKE_LOADING_LIMIT
           root.scrollTop = homeProjectScroll(target, height.current)
         }
-        root.dispatchEvent(new Event("home-river-request"))
+        if (river === "idle" && statusRef.current === "ready")
+          root.dispatchEvent(new Event("home-river-request"))
       }
       const dt = previousTime ? Math.min((now - previousTime) / 1000, 0.05) : 1 / 60
       previousTime = now
@@ -305,6 +323,23 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       }
       scroll()
     }
+    const travel = (amount: number) => {
+      cancelReturn()
+      savedRiverProgress = 0
+      if (statusRef.current === "ready") {
+        root.scrollTop += amount
+        if (amount > 0 && root.scrollTop > 2 * height.current && riverState() === "error")
+          root.dispatchEvent(new Event("home-river-request"))
+      } else if (statusRef.current === "idle" || statusRef.current === "loading") {
+        // Remember one gesture without accumulating a trackpad's entire momentum.
+        if (
+          Math.sign(amount) !== Math.sign(pendingScroll) ||
+          Math.abs(amount) > Math.abs(pendingScroll)
+        )
+          pendingScroll = amount
+        requestScene()
+      }
+    }
     const wheel = (event: WheelEvent) => {
       if (event.ctrlKey) return
       const target = event.target as Element
@@ -313,20 +348,20 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
         return
       }
       if (modeRef.current === "free") return
-      if (blocked()) {
+      if (inputBlocked()) {
         if (!target.closest('dialog,[role="dialog"],details[open],[data-home-preview]'))
           event.preventDefault()
         return
       }
-      cancelReturn()
-      savedRiverProgress = 0
       // Wheel and keyboard input share the same native scroll target.
+      if (!event.deltaY) return
       event.preventDefault()
-      root.scrollTop +=
-        event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height.current : 1)
+      travel(
+        event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height.current : 1),
+      )
     }
     const keyboard = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.altKey || event.metaKey || blocked()) return
+      if (event.ctrlKey || event.altKey || event.metaKey || inputBlocked()) return
       if (
         (event.target as Element).closest(
           'a,button,input,textarea,select,summary,dialog,[role="dialog"],[contenteditable="true"]',
@@ -345,9 +380,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
                 : 0
       if (amount) {
         event.preventDefault()
-        cancelReturn()
-        savedRiverProgress = 0
-        root.scrollTop += amount
+        travel(amount)
       }
     }
     const resize = () => {
@@ -379,6 +412,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       if (destination.origin !== location.origin || destination.pathname === currentPath.current)
         return
       navigating.current = true
+      pendingScroll = 0
       savedRiverProgress = 0
       cancelReturn()
       cancelAnimationFrame(motionFrame)
@@ -406,28 +440,10 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     window.addEventListener("resize", resize)
     window.addEventListener("site-startup-phase", updateLock)
     document.addEventListener("visibilitychange", visibility)
-    router.prefetch("/projects")
-    router.prefetch("/")
-    let cancelled = false
-    const room = preloadRoomAssets()
-    const connection = (
-      navigator as Navigator & {
-        connection?: { saveData?: boolean; effectiveType?: string }
-      }
-    ).connection
-    void room
-      .then(() => {
-        if (cancelled || connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType ?? ""))
-          return
-        void preloadRiverModel().catch(() => {})
-        void import("../lib/river-world").catch(() => {})
-      })
-      .catch(() => {})
     root.scrollTop = homeProjectScroll(progress.current, height.current)
     sync()
     updateLock()
     return () => {
-      cancelled = true
       observer.disconnect()
       cancelReturn()
       cancelAnimationFrame(motionFrame)
@@ -447,7 +463,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       window.removeEventListener("site-startup-phase", updateLock)
       document.removeEventListener("visibilitychange", visibility)
     }
-  }, [active, router, cancelReturn])
+  }, [active, router, cancelReturn, requestScene])
   useEffect(() => {
     document.getElementById("app-scroll-root")?.dispatchEvent(new Event("home-project-status"))
   }, [sceneStatus])
@@ -459,10 +475,11 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       setFreeView,
       returnWindow,
       sceneStatus,
+      requestScene,
       setRoomProps,
       retryScene,
     }),
-    [active, mode, setFreeView, returnWindow, sceneStatus, retryScene],
+    [active, mode, setFreeView, returnWindow, sceneStatus, requestScene, retryScene],
   )
 
   return (
@@ -480,18 +497,20 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
               isolation: "isolate",
             }}
           >
-            <UnifiedScene
-              key={sceneVersion}
-              reduceMotion={false}
-              rotationEnabled={roomProps?.rotationEnabled ?? false}
-              wheelNavigation
-              paused={roomProps?.paused ?? false}
-              showLabels={roomProps?.showLabels ?? false}
-              resetKey={roomProps?.resetKey ?? 0}
-              onReady={ready}
-              onError={failed}
-              onChoose={roomProps?.onChoose ?? noop}
-            />
+            {sceneStatus !== "idle" && (
+              <UnifiedScene
+                key={sceneVersion}
+                reduceMotion={false}
+                rotationEnabled={roomProps?.rotationEnabled ?? false}
+                wheelNavigation
+                paused={roomProps?.paused ?? false}
+                showLabels={roomProps?.showLabels ?? false}
+                resetKey={roomProps?.resetKey ?? 0}
+                onReady={ready}
+                onError={failed}
+                onChoose={roomProps?.onChoose ?? noop}
+              />
+            )}
             {children}
             {sceneStatus === "error" && pathname === "/" && (
               <div

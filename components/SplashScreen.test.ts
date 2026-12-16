@@ -180,7 +180,6 @@ async function startup(
       if (name.endsWith("paper-reports-client"))
         return { loadPaperReports: () => new Promise(() => {}) }
       if (name.endsWith("anime/client")) return { loadAnimeSnapshot: () => new Promise(() => {}) }
-      if (name.endsWith("room-preload")) return { preloadRoomAssets: () => new Promise(() => {}) }
       if (name.endsWith(".webp")) return { __esModule: true, default: { src: "/lake.webp" } }
       if (name.endsWith(".css")) return { __esModule: true, default: {} }
       if (name.endsWith("opening-contours.json")) return { __esModule: true, default: contours }
@@ -273,13 +272,17 @@ test("the pre-hydration guard redirects both scenes for touch iPads and keeps de
   }
 })
 
-test("startup prefetch preserves every navigation target and resolves the preferred note", async () => {
+test("home waits for navigation intent and subpages preserve preferred note prefetch", async () => {
   const h = await startup({ artwork: "loading" })
   await h.advance(2000)
   assert.deepEqual(h.prefetched, [])
   h.home.dataset.homeArtwork = "ready"
   await h.advance(3000)
-  assert.deepEqual(h.prefetched, [
+  assert.deepEqual(h.prefetched, [])
+  h.cleanup()
+  const subpage = await startup({ path: "/about" })
+  await subpage.advance(1200)
+  assert.deepEqual(subpage.prefetched, [
     "/projects",
     "/anime",
     "/chatter",
@@ -288,7 +291,7 @@ test("startup prefetch preserves every navigation target and resolves the prefer
     "/friends",
     "/about",
   ])
-  h.cleanup()
+  subpage.cleanup()
   for (const path of ["/", "/projects", "/blog/preferred", "/about", "/papers"]) {
     const mobile = await startup({ mobile: true, path })
     assert.equal(mobile.dataset.startupPhase, "ready", path)
@@ -340,18 +343,24 @@ test("home waits for usable artwork independently of stalled background preloads
   h.cleanup()
 })
 
-test("missing and failed artwork both fail open by 4.75s", async () => {
-  for (const artwork of ["loading", "error"]) {
-    const h = await startup({ artwork })
-    await h.advance(3199)
-    assert.equal(h.dataset.startupPhase, "loading")
-    await h.advance(3200)
-    assert.equal(h.dataset.startupPhase, "exiting")
-    await h.advance(4750)
-    assert.equal(h.dataset.startupPhase, "ready")
-    assert.equal(h.timers.size, 0)
-    h.cleanup()
-  }
+test("failed artwork exposes retry as soon as the normal opening ends", async () => {
+  const h = await startup({ artwork: "error" })
+  await h.advance(2400)
+  assert.equal(h.dataset.startupPhase, "ready")
+  assert.equal(h.timers.size, 0)
+  h.cleanup()
+})
+
+test("pending artwork fails open by 4.75s", async () => {
+  const h = await startup({ artwork: "loading" })
+  await h.advance(3199)
+  assert.equal(h.dataset.startupPhase, "loading")
+  await h.advance(3200)
+  assert.equal(h.dataset.startupPhase, "exiting")
+  await h.advance(4750)
+  assert.equal(h.dataset.startupPhase, "ready")
+  assert.equal(h.timers.size, 0)
+  h.cleanup()
 })
 
 test("a missing SVG cannot prevent the independent 4.75s fail-open", async () => {
@@ -453,6 +462,7 @@ test("the pre-hydration watchdog releases input even if the crossfade is interru
       timers: (() => void)[] = []
     const dataset: Record<string, string> = {}
     const ui = { inert: true, removeAttribute() {} }
+    let openingMounted = true
     runInNewContext(bootstrap, {
       document: {
         documentElement: {
@@ -463,21 +473,28 @@ test("the pre-hydration watchdog releases input even if the crossfade is interru
           },
         },
         querySelectorAll: () => [ui],
+        querySelector: () => (openingMounted ? {} : null),
       },
       location: { pathname },
       Event,
       window: {
         setTimeout: (fn: () => void, delay: number) => {
-          assert.equal(delay, 22000)
+          assert.equal(delay, pathname === "/" ? [1500, 4750][timers.length] : 22000)
           timers.push(fn)
         },
         dispatchEvent: (event: Event) => events.push(event.type),
       },
     })
     assert.equal(dataset.startupEntry, pathname === "/" ? "home" : "page")
-    dataset.startupPhase = "exiting"
-    timers[0]()
-    timers[0]()
+    if (pathname === "/") {
+      timers[0]()
+      assert.equal(classes.has("splash-seen"), false)
+      openingMounted = false
+      timers[0]()
+      assert.ok(classes.has("splash-seen"))
+    } else dataset.startupPhase = "exiting"
+    timers.at(-1)!()
+    timers.at(-1)!()
     assert.ok(classes.has("splash-seen"))
     assert.equal(ui.inert, false)
     assert.deepEqual(events, ["site-startup-phase"])

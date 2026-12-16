@@ -366,6 +366,24 @@
 .lyrics p {
   text-shadow: none;
 }
+.enterScene {
+  position: absolute;
+  left: 18px;
+  bottom: 0;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--journal-heading);
+  text-shadow: 0 1px 3px #fff;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.enterScene:disabled {
+  cursor: progress;
+}
+.enterScene:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 .artCredit {
   position: absolute;
   right: 18px;

@@ -45,7 +45,7 @@ export default function ProjectsBoard() {
   const { setFreeView, returnWindow, retryScene, sceneStatus } = useHomeProjectState()
   const router = useRouter()
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
-    linkedNavigation ? sceneStatus : "loading",
+    linkedNavigation && sceneStatus !== "idle" ? sceneStatus : "loading",
   )
   const [staticView, setStaticView] = useState(false)
   const [sceneVersion, setSceneVersion] = useState(0)

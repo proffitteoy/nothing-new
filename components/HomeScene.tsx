@@ -218,7 +218,7 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
                       <Link
                         {...triggerProps}
                         href={resolveNavigationHref(href, blogHref)}
-                        prefetch={false}
+                        prefetch={expanded ? null : false}
                       >
                         {label}
                       </Link>
@@ -297,6 +297,19 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
             </nav>
           ))}
           <div className={styles.windowSill} data-home-sill>
+            {navigation.enabled &&
+              (navigation.sceneStatus === "idle" || navigation.sceneStatus === "loading") && (
+                <button
+                  type="button"
+                  className={styles.enterScene}
+                  data-enter-scene
+                  onClick={navigation.requestScene}
+                  disabled={navigation.sceneStatus === "loading"}
+                  aria-live="polite"
+                >
+                  {navigation.sceneStatus === "loading" ? "正在加载 3D…" : "开启 3D"}
+                </button>
+              )}
             <p className={styles.signature} data-home-ink="signature" aria-hidden="true">
               阿の宝藏之地
             </p>

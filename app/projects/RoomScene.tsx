@@ -55,12 +55,16 @@ function disposeModel(root: THREE.Object3D, extraTextures: Iterable<THREE.Textur
     texture.dispose()
   }
 }
-async function prepareRoom(unified: boolean): Promise<PreparedRoom> {
+const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+async function prepareRoom(unified: boolean, cancelled: () => boolean): Promise<PreparedRoom> {
   const data = await preloadRoomAssets()
+  if (cancelled()) throw Error("Room loading cancelled")
   const { scene: model } = await new GLTFLoader()
     .setMeshoptDecoder(MeshoptDecoder)
     .parseAsync(data, "/projects-room/")
   try {
+    if (cancelled()) throw Error("Room loading cancelled")
     if (unified) clearRearWindow(model)
     const meshes: THREE.Mesh[] = []
     model.traverse((node) => {
@@ -68,7 +72,8 @@ async function prepareRoom(unified: boolean): Promise<PreparedRoom> {
     })
     const trees = new Map<THREE.Mesh, MeshBVH>()
     for (const mesh of meshes) {
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await yieldToBrowser()
+      if (cancelled()) throw Error("Room loading cancelled")
       trees.set(mesh, new MeshBVH(mesh.geometry, { indirect: true }))
     }
     return { model, trees }
@@ -219,7 +224,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     let disposed = false
     let ready = false
     let reportedReady = false
-    let riverLoading = false
     let riverTimer: ReturnType<typeof setTimeout> | undefined
     let frame = 0
     let lastFrame = 0
@@ -732,17 +736,10 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       } else schedule()
     }
     function startRiver() {
-      if (
-        !world ||
-        disposed ||
-        riverLoading ||
-        world.river ||
-        canvas!.dataset.riverState !== "loading"
-      )
-        return
-      riverLoading = true
-      // Run after the synchronous room compile has captured its programs.
-      // Decoding can overlap the GPU wait without gating the first frame.
+      const state = canvas!.dataset.riverState
+      if (!world || disposed || !ready || (state !== "idle" && state !== "error")) return
+      canvas!.dataset.riverState = "loading"
+      // The first journey beyond the window owns the outdoor download.
       riverTimer = setTimeout(() => {
         void world?.loadRiver(renderer, camera).then(
           () => {
@@ -753,7 +750,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             schedule()
           },
           () => {
-            riverLoading = false
             if (!disposed && !renderer.getContext().isContextLost())
               canvas!.dataset.riverState = "error"
           },
@@ -762,7 +758,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
     function retryRiver() {
       if (canvas!.dataset.riverState !== "error") return
-      canvas!.dataset.riverState = "loading"
       startRiver()
     }
     function lost(event: Event) {
@@ -781,7 +776,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     controls.addEventListener("change", change)
     const scrollRoot = document.getElementById("app-scroll-root")
     scrollRoot?.addEventListener("home-project-frame", schedule)
-    scrollRoot?.addEventListener("home-river-request", retryRiver)
+    scrollRoot?.addEventListener("home-river-request", startRiver)
     window.addEventListener("online", retryRiver)
     window.addEventListener("site-startup-phase", schedule)
     reduceMedia.addEventListener("change", update)
@@ -796,7 +791,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     observer.observe(host)
     resize()
 
-    void Promise.all([prepareRoom(unified), roomLighting()])
+    void Promise.all([prepareRoom(unified, () => disposed), roomLighting()])
       .then(async ([room, bakedLight]) => {
         if (disposed) {
           bakedLight?.dispose()
@@ -818,11 +813,13 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         for (const [mesh, tree] of room.trees) hitTrees.set(mesh, tree)
         scene.add(model)
         if (unified) {
+          await yieldToBrowser()
+          if (disposed) return
           world = await buildCabinWorld(scene, model, schedule, {
             river: true,
             isCancelled: () => disposed,
           })
-          canvas.dataset.riverState = "loading"
+          canvas.dataset.riverState = "idle"
           world.resize(host.clientWidth, host.clientHeight)
           world.update(navigationRef.current.progress.current, visibleTime, homeLook, false, camera)
           worldTime = world.time
@@ -910,22 +907,25 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           basePositions.set(object, object.position.clone())
           anchors.set(id, anchor)
         }
+        // Give input and route changes a turn between geometry, shaders and uploads.
+        await yieldToBrowser()
+        if (disposed) return
         performance.mark("site:compile")
         // Upload the maps while the shader compiler is working, not during
         // the first visible frame. Don't re-upload the live fallback PMREM.
         const upload = async () => {
+          await yieldToBrowser()
           let slice = performance.now()
           for (const texture of [...bakedTextures, ...(world?.textures ?? [])]) {
             if (disposed) return
             renderer.initTexture(texture)
             if (performance.now() - slice > 6) {
-              await new Promise((resolve) => setTimeout(resolve, 0))
+              await yieldToBrowser()
               slice = performance.now()
             }
           }
         }
         if (bakedLight) renderer.initTexture(bakedLight)
-        if (unified) startRiver()
         await Promise.all([compileScene(renderer, scene, camera, () => disposed), upload()])
         performance.mark("site:compiled")
         if (disposed) return
@@ -958,7 +958,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       canvas.removeEventListener("webglcontextlost", lost)
       document.removeEventListener("visibilitychange", visibility)
       scrollRoot?.removeEventListener("home-project-frame", schedule)
-      scrollRoot?.removeEventListener("home-river-request", retryRiver)
+      scrollRoot?.removeEventListener("home-river-request", startRiver)
       window.removeEventListener("online", retryRiver)
       window.removeEventListener("site-startup-phase", schedule)
       reduceMedia.removeEventListener("change", update)

@@ -155,7 +155,8 @@ def navigation_checks(browser):
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(args.url + '/', wait_until='networkidle')
         page.wait_for_function("document.documentElement.classList.contains('splash-seen')", timeout=30000)
-        page.wait_for_selector('[data-world-canvas][data-home-artwork=ready]', state='attached', timeout=60000)
+        expect(page.locator('[data-enter-scene]')).to_be_enabled()
+        expect(page.locator('[data-world-canvas]')).to_have_count(0)
         for method in ['text', 'preview', 'keyboard']:
             for entry in ['projects', 'anime', 'chatter', 'blog', 'papers', 'friends', 'about']:
                 trigger = page.locator(f'[data-edge-trigger="{entry}"]')
@@ -192,8 +193,12 @@ def navigation_checks(browser):
                         page.locator('header a[href="/"]').click()
                 page.wait_for_url(args.url + '/')
                 expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'window')
-                page.wait_for_selector('[data-world-canvas][data-home-artwork=ready]', state='attached', timeout=60000)
-                expect(page.locator('[data-home-scene]')).to_have_attribute('data-home-surface', 'material')
+                if entry == 'projects':
+                    page.wait_for_selector('[data-world-canvas][data-home-artwork=ready]', state='attached', timeout=60000)
+                    expect(page.locator('[data-home-scene]')).to_have_attribute('data-home-surface', 'material')
+                else:
+                    expect(page.locator('[data-enter-scene]')).to_be_enabled()
+                    expect(page.locator('[data-world-canvas]')).to_have_count(0)
                 results.append(f'{"reduced" if reduced else "motion"}/{method}/{entry}')
                 print('PASS', results[-1], flush=True)
         for entry in ['contact']:
@@ -219,6 +224,7 @@ def navigation_checks(browser):
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.goto(args.url + '/', wait_until='domcontentloaded')
     page.wait_for_function("document.documentElement.classList.contains('splash-seen')", timeout=30000)
+    page.locator('[data-enter-scene]').click()
     page.wait_for_selector('[data-world-canvas][data-home-artwork=ready]', state='attached', timeout=60000)
     page.locator('[data-edge-trigger="about"]').click()
     page.wait_for_timeout(150)
@@ -342,9 +348,16 @@ def connection_checks(browser):
     page.goto(args.url + '/', wait_until='networkidle')
     page.wait_for_function("document.documentElement.classList.contains('splash-seen')", timeout=30000)
     expect(page.locator('[data-home-project-track]')).to_have_count(1)
+    assert not model_requests
+    expect(page.locator('[data-world-canvas]')).to_have_count(0)
+    page.locator('[data-enter-scene]').click()
     page.wait_for_function("document.querySelector('[data-world-canvas]')?.dataset.homeArtwork === 'ready'", timeout=30000)
     world = page.locator('[data-world-canvas]').element_handle()
+    assert world.get_attribute('data-river-state') == 'idle'
+    page.mouse.move(720,450)
+    page.mouse.wheel(0,240)
     page.wait_for_selector('[data-world-canvas][data-river-state=ready]', state='attached', timeout=60000)
+    return_window(page)
     expect(page.locator('canvas')).to_have_count(1)
     results.append('single-shared-webgl-scene')
     river = json.loads(page.locator('[data-world-canvas]').get_attribute('data-river'))
@@ -625,8 +638,9 @@ def connection_checks(browser):
             return_window(page)
         expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'window')
         if reduced:
-            page.wait_for_selector('[data-world-canvas][data-river-state=ready]', state='attached', timeout=60000)
             page.mouse.move(width//2,height//2)
+            page.mouse.wheel(0,240)
+            page.wait_for_selector('[data-world-canvas][data-river-state=ready]', state='attached', timeout=60000)
             page.mouse.wheel(0,12000)
             expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage','landscape')
             page.wait_for_function("(()=>{const d=document.querySelector('[data-world-canvas]').dataset;const e=d.riverEntry.split(',').map(Number);return d.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[e[0]-76,e[1]+8.5344,e[2]+1000][i])<.00002);})()")
@@ -664,6 +678,15 @@ def connection_checks(browser):
 
 def loading_checks(browser):
     from PIL import Image, ImageChops
+    def request_outdoors(page):
+        # Keep the camera fixed for failure injection and before/after pixel checks.
+        if page.url.endswith('/'):
+            page.locator('[data-enter-scene]').click()
+        canvas = page.locator('[data-world-canvas]')
+        expect(canvas).to_have_attribute('data-home-artwork', 'ready', timeout=45000)
+        expect(canvas).to_have_attribute('data-river-state', 'idle')
+        page.locator('#app-scroll-root').dispatch_event('home-river-request')
+
     def watch(page):
         page.on('pageerror', lambda error: errors.append(error.stack))
         page.on('console', lambda msg: errors.append(msg.text) if msg.type=='error' and re.search(r'WebGL|Shader Error|GL_INVALID|VALIDATE_STATUS',msg.text) else None)
@@ -681,11 +704,12 @@ def loading_checks(browser):
             watch(page)
             page.goto(args.url + path, wait_until='domcontentloaded')
             canvas = page.locator('[data-world-canvas]')
-            expect(canvas).to_have_attribute('data-home-artwork', 'ready', timeout=45000)
+            assert not held
+            request_outdoors(page)
             page.wait_for_function("document.documentElement.dataset.startupPhase==='ready'")
             page.wait_for_function("document.querySelector('[data-world-canvas]')?.dataset.riverState==='loading'")
             page.wait_for_timeout(300)
-            assert held, 'Outdoor work did not start after cabin readiness'
+            assert held, 'Outdoor work did not start on demand'
             identity = canvas.element_handle()
             expect(page.locator('canvas')).to_have_count(1)
             name = ('home' if path == '/' else 'projects') + ('-model' if asset == '*.glb' else '-texture')
@@ -739,6 +763,7 @@ def loading_checks(browser):
         page = context.new_page()
         watch(page)
         page.goto(args.url + path, wait_until='domcontentloaded')
+        request_outdoors(page)
         canvas = page.locator('[data-world-canvas]')
         expect(canvas).to_have_attribute('data-river-state','error',timeout=60000)
         expect(canvas).to_have_attribute('data-home-artwork','ready')
@@ -760,7 +785,7 @@ def loading_checks(browser):
     page = context.new_page()
     watch(page)
     page.goto(args.url, wait_until='domcontentloaded')
-    expect(page.locator('[data-world-canvas]')).to_have_attribute('data-home-artwork','ready',timeout=45000)
+    request_outdoors(page)
     page.wait_for_timeout(3000)
     assert held
     page.evaluate("document.querySelector('a[href=\"/about\"]').click()")
@@ -793,6 +818,7 @@ def loading_checks(browser):
     page = context.new_page()
     watch(page)
     page.goto(args.url, wait_until='domcontentloaded')
+    request_outdoors(page)
     page.wait_for_function('window.riverCompilerHeld===true', timeout=60000)
     canvas = page.locator('[data-world-canvas]')
     frames = int(canvas.get_attribute('data-render-frames'))
