@@ -1,7 +1,48 @@
 // Authored layouts of verified project excerpts; sources are recorded with the atlas.
 import sharp from "sharp"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { readFile, writeFile, unlink } from "node:fs/promises"
+
+// Bake Three's neutral studio once. The packed CubeUV map includes all
+// roughness levels. Like opening-preview, use an external Playwright install.
+if (process.argv.includes("--lighting")) {
+  const { build } = await import("esbuild")
+  const { chromium } = await import(
+    process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright"
+  )
+  const bundle = await build({
+    stdin: {
+      resolveDir: process.cwd(),
+      contents: `
+        import * as THREE from "three"
+        import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
+        const renderer = new THREE.WebGLRenderer()
+        const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04, .1, 100, {size:128})
+        const data = new Uint16Array(env.width * env.height * 4)
+        renderer.readRenderTargetPixels(env, 0, 0, env.width, env.height, data)
+        if (env.width !== 384 || env.height !== 512 || !data.some((n,i)=>i%4===0 && n>0))
+          throw Error("Invalid CubeUV bake")
+        for (let i=0; i<data.length; i+=4)
+          if(data[i]!==data[i+1] || data[i]!==data[i+2]) throw Error("Expected a neutral studio")
+        window.light = Array.from(data.filter((_,i)=>i%4===0))
+      `,
+    },
+    bundle: true,
+    write: false,
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+  try {
+    const page = await browser.newPage()
+    const values = await page.evaluate(bundle.outputFiles[0].text + "\nwindow.light")
+    await writeFile(
+      new URL("../public/projects-room/light-r184.bin", import.meta.url),
+      new Uint16Array(values),
+    )
+  } finally {
+    await browser.close()
+  }
+  process.exit(0)
+}
 
 if (process.argv.includes("--surfaces")) {
   const { format } = await import("prettier")

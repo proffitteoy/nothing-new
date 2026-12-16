@@ -1021,6 +1021,7 @@ export async function buildCabinWorld(
     return { width, height }
   }
   return {
+    textures: loaded,
     time: homeUniforms.uTime,
     get route() {
       return route

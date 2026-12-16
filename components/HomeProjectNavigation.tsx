@@ -23,7 +23,7 @@ import {
   LAKE_LOADING_LIMIT,
   LAKE_SCREENS,
 } from "../lib/home-scene"
-import { preloadRoomAssets } from "../app/projects/room-preload"
+import { preloadRiverModel, preloadRoomAssets } from "../app/projects/room-preload"
 import type { RoomSceneProps } from "../app/projects/RoomScene"
 
 const UnifiedScene = dynamic(
@@ -409,6 +409,15 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     router.prefetch("/projects")
     router.prefetch("/")
     void preloadRoomAssets().catch(() => {})
+    const connection = (
+      navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string }
+      }
+    ).connection
+    if (!connection?.saveData && !/(^|-)2g$/.test(connection?.effectiveType ?? "")) {
+      void preloadRiverModel().catch(() => {})
+      void import("../lib/river-world").catch(() => {})
+    }
     root.scrollTop = homeProjectScroll(progress.current, height.current)
     sync()
     updateLock()
