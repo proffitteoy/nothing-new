@@ -414,6 +414,26 @@
     font-size: 12px;
   }
 }
+/* The projected rails must fit on the wood even when the window is
+   width-limited. Keep the full touch width and the original two-character labels. */
+@media (max-width: 900px), (max-height: 450px) {
+  .scene {
+    --edge-gap: 2px;
+    --tab-height: clamp(30px, calc((var(--view-height, 180px) - 6px) / 4), 64px);
+  }
+  .tab {
+    font-size: 13px;
+    gap: 3px;
+  }
+}
+@media (max-width: 515px), (max-height: 320px) {
+  .tab > svg {
+    display: none;
+  }
+  .tab > span {
+    letter-spacing: 0.08em;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .scene *,
   .scene *::before,

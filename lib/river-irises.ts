@@ -162,7 +162,12 @@ export async function buildIrises(
         float sun=.92+.18*sin(.72*root.x+.24*root.z)+.14*sin(phase*3.7);
         vec3 light=vec3(.52,.64,.81)+vec3(.85,.73,.54)*diffuse;
         float shade=mix(.36,1.,smoothstep(.01,.49,position.y));
-        float haze=.42*smoothstep(7.,56.,-eye.z)+.25*smoothstep(60.,135.,-eye.z);
+        float haze=.23*smoothstep(7.,56.,-eye.z)+.31*smoothstep(60.,135.,-eye.z);
+        if(color.r>=0. && root.z<840.){
+          float dry=smoothstep(.18,.65,root.y-.006*max(0.,root.z-2.6));
+          float ripeness=.5+.5*sin(phase*1.7+3.1*root.x);
+          base*=mix(vec3(.65,.88,.75),vec3(1.46,1.03,.63),dry*(.55+.45*ripeness));
+        }
         tint=mix(base*light*sun*shade,vec3(.135,.235,.25),haze);
         gl_Position=projectionMatrix*eye;
       }`,
@@ -271,10 +276,11 @@ export async function buildIrises(
       stem.position.copy(root)
       stem.position.y -= 0.045
       stem.rotation.set(0, root.x * 5.6 + root.z * 13.6, 0.24 * Math.cos(root.x * 5))
-      stem.scale.setScalar(
-        (1.58 + 0.59 * Math.sin(root.x * 26) + 0.37 * Math.sin(0.78 * root.z)) *
-          (1 - THREE.MathUtils.smoothstep(root.z - z, 60, 88)),
-      )
+      const dry = THREE.MathUtils.smoothstep(root.y - riverLevel(root.z), 0.18, 0.86)
+      const size =
+        (1.31 + 0.53 * Math.sin(root.x * 26) + 0.39 * Math.sin(0.78 * root.z)) *
+        (1 - THREE.MathUtils.smoothstep(root.z - z, 60, 88))
+      stem.scale.set(1 + 0.49 * dry, 1 - 0.47 * dry, 1 + 0.49 * dry).multiplyScalar(size)
       stem.updateMatrix()
       rushes.setMatrixAt(count++, stem.matrix)
     }

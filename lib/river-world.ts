@@ -4,16 +4,86 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
 import type { Reflector } from "three/addons/objects/Reflector.js"
 import { LAKE_SCALE } from "./world-camera"
 import { buildShore, RIVER_COLUMNS, riverLevel, spreadBank } from "./river-shore"
+import { lakeWaves } from "./lake-islands"
 import { buildIrises } from "./river-irises"
+import { woodland, valleySite, outcropShader, rockBelt, depositAt } from "./valley"
+import { spectralParameterAt } from "./spectral-field"
 import { mallard, paddle, rainbowTrout } from "./cabin-wildlife"
 import manifest from "../public/home-river/manifest.json"
 import { compileScene, preloadRiverModel } from "../app/projects/room-preload"
+
+// Follow the actual triangulated surface, including the two low delta
+// lobes. Soil moisture controls the succession from willow to alder to
+// aspen. Older dry terraces remain available to the packed fir forest.
+export async function streamBanks(
+  ground: THREE.BufferGeometry,
+  time: { value: number },
+  foliage: { value: THREE.Texture | null },
+  cast: (x: number, z: number, radius: number, shade: number) => void,
+  pause?: () => Promise<void>,
+) {
+  const grid = ground.getAttribute("position"),
+    faces = ground.index!
+  const plots = woodland(time, foliage)
+  const a = new THREE.Vector3(),
+    ab = new THREE.Vector3(),
+    ac = new THREE.Vector3(),
+    normal = new THREE.Vector3()
+  for (let i = 0; i < faces.count; i += 3) {
+    if (i % 12288 === 0) await pause?.()
+    a.fromBufferAttribute(grid, faces.getX(i))
+    if (a.z < -108 || a.z > 1186) continue
+    ab.fromBufferAttribute(grid, faces.getX(i + 1)).sub(a)
+    ac.fromBufferAttribute(grid, faces.getX(i + 2)).sub(a)
+    normal.crossVectors(ab, ac)
+    // Sample horizontal area, not vertex count: the mesh becomes almost
+    // ten times finer near the flowers. Limit very large back-slope faces.
+    const area = 0.5 * Math.abs(normal.y)
+    const sample = spectralParameterAt(i + 97)
+    const rate = a.z < 0 ? 0.36 : a.z < 66 ? 0.175 : a.z < 830 ? 0.13 : a.z < 891 ? 0.055 : 0.075
+    if (sample.u >= Math.min(0.62, rate * area)) continue
+    const seed = spectralParameterAt(i * 17 + 9)
+    const t = Math.sqrt(seed.u)
+    const { x, y, z } = a.addScaledVector(ab, t * (1 - seed.v)).addScaledVector(ac, t * seed.v)
+    const above = y - riverLevel(z)
+    if (above < 0.055 || above > 8 || Math.abs(x) > 295 || (z < 0 && Math.abs(x) < 5)) continue
+    const slope = Math.hypot(normal.x, normal.z) / (2 * area)
+    const site = valleySite(x, z, above, slope)
+    if (!site.plant) continue
+    const distance = Math.hypot(x + 76, z - 1007)
+    if (distance < 15) continue
+    const patch =
+      Math.cos(0.27 * x + 0.19 * z) +
+      0.71 * Math.sin(0.32 * z - 0.22 * x) +
+      0.47 * Math.cos(0.8 * x + 0.46 * z)
+    const population = site.cover * (0.52 + 0.46 * patch)
+    const tree = site.plant === "pine" || site.plant === "aspen"
+    const border = THREE.MathUtils.smoothstep(distance, 18, 68)
+    const colonise = tree ? 0.06 + 0.21 * border : 0.46 + 0.54 * border
+    if (spectralParameterAt(i * 43 + 5).v > population * colonise) continue
+    const h =
+      (site.plant === "willow"
+        ? 1.46
+        : site.plant === "alder"
+          ? 3.75
+          : site.plant === "aspen"
+            ? 9.6
+            : 12.3) *
+      (0.35 + 0.9 * sample.v) *
+      (tree ? 0.62 + 0.38 * border : 1)
+    plots.plant(site.plant, x, y, z, h, i)
+    cast(x + 0.16 * h, z + 0.065 * h, h * (tree ? 0.44 : 0.95), 0.67)
+  }
+  return plots.build()
+}
 
 // The authoring scene owns procedural generation. The website loads its packed
 // geometry, instances and baked tree atlas into the existing room renderer.
 export async function buildRiverWorld(
   outside: THREE.Group,
   water: Reflector,
+  foliage: { value: THREE.Texture | null },
+  outcropsMap: { value: THREE.Texture | null },
   isCancelled = () => false,
 ) {
   const resources = new Set<{ dispose: () => void }>()
@@ -180,18 +250,29 @@ export async function buildRiverWorld(
             bankPoint.fromBufferAttribute(vertices, i)
             spreadBank(bankPoint)
             vertices.setXYZ(i, bankPoint.x, bankPoint.y, bankPoint.z)
-            const { x, y, z } = bankPoint
-            if (
-              (object.name === "wooded-headland" || object.name === "valley-ridge") &&
-              ((z < 370 && Math.abs(x) > 110) || (z > 1110 && z < 1500)) &&
-              y > riverLevel(z) + 1 &&
-              Math.sin(x * 0.062 + z * 0.083) + Math.cos(x * 0.031 - z * 0.092) > 0.1 &&
-              Math.sin(983.1 * i) > 0.57
-            ) {
-              upland.push(new THREE.Vector3(x, y - 0.72, z))
-            }
           }
           geometry.computeVertexNormals()
+          if (object.name === "wooded-headland" || object.name === "valley-ridge") {
+            const normals = geometry.getAttribute("normal")
+            for (let i = 0; i < vertices.count; i++) {
+              const { x, y, z } = bankPoint.fromBufferAttribute(vertices, i)
+              const rise = y - riverLevel(z)
+              if (rise < 1 || !((z < 370 && Math.abs(x) > 110) || (z > 1070 && z < 1570))) continue
+              const slope = normals.getY(i)
+              // Denser bands in sheltered hollows. Leave the steepest
+              // exposures and the upper ridgeline to scree and bare rock.
+              const patch =
+                0.5 +
+                0.22 * Math.sin(x * 0.062 + z * 0.083) +
+                0.24 * Math.cos(x * 0.031 - z * 0.092)
+              const density =
+                THREE.MathUtils.smoothstep(slope, 0.54, 0.91) *
+                (1 - THREE.MathUtils.smoothstep(rise, 48, 93)) *
+                patch
+              if (spectralParameterAt(i * 73 + 81).u < density)
+                upland.push(new THREE.Vector3(x, y - 0.52, z))
+            }
+          }
           geometry.computeBoundingBox()
           geometry.computeBoundingSphere()
         }
@@ -213,6 +294,15 @@ export async function buildRiverWorld(
             1,
           ),
         )
+      if (role === "terrain" || role === "bed") {
+        const vertices = object.geometry.getAttribute("position")
+        const strata = new Float32Array(vertices.count)
+        for (let i = 0; i < vertices.count; i++) {
+          bankPoint.fromBufferAttribute(vertices, i).applyMatrix4(object.matrix)
+          strata[i] = rockBelt(bankPoint.x, bankPoint.z)
+        }
+        object.geometry.setAttribute("belt", new THREE.BufferAttribute(strata, 1))
+      }
       const source = object.material as THREE.Material
       const detail = Number(object.userData.riverTreeDetail ?? 0)
       const key = source.uuid + ":" + role + ":" + detail
@@ -292,7 +382,7 @@ export async function buildRiverWorld(
             float riverDistance=length(vRiverWorld-cameraPosition);
             vec3 local=vRiverWorld-riverEntry;
             float riverHeight=local.y-riverLevel(local.z);
-            float riverFog=.71*(1.-exp(-max(riverDistance-21.,0.)*.00165));
+            float riverFog=.63*(1.-exp(-max(riverDistance-21.,0.)*.00125));
             float sunBreak=.5+.27*sin(local.x*.081+local.z*.049+.9*sin(local.z*.14))
               +.16*cos(local.z*.38-local.x*.26)+.07*sin(local.x*.72+local.y*.71);
             ${
@@ -311,7 +401,7 @@ export async function buildRiverWorld(
             `
                 : detail === 2
                   ? `
-              gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(dot(gl_FragColor.rgb,vec3(.22,.69,.09))),.48);
+              gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(dot(gl_FragColor.rgb,vec3(.22,.69,.09))),.21);
               gl_FragColor.rgb*=mix(vec3(.36,.47,.48),vec3(.83,.91,.96),smoothstep(.02,.76,riverHeight));
             `
                   : ""
@@ -321,22 +411,88 @@ export async function buildRiverWorld(
             #include <tonemapping_fragment>`,
           )
           if (role === "gravel") {
-            shader.uniforms.stoneSurface = { value: soil }
+            shader.uniforms.outcrops = outcropsMap
+            shader.uniforms.stoneSurface = { value: rock }
+            shader.uniforms.stoneHeight = { value: rockHeight }
+            shader.vertexShader =
+              "attribute vec3 wornPosition,wornNormal; attribute vec2 deposit; varying float contactLight,lithology;\n" +
+              shader.vertexShader
+                .replace(
+                  "#include <beginnormal_vertex>",
+                  `
+                #include <beginnormal_vertex>
+                float wear=deposit.x;
+                lithology=deposit.y;
+                objectNormal=normalize(mix(normal,wornNormal,wear));
+              `,
+                )
+                .replace(
+                  "#include <begin_vertex>",
+                  `
+                #include <begin_vertex>
+                transformed=mix(position,wornPosition,wear);
+                contactLight=.48+.52*smoothstep(-.17,.57,transformed.y);
+              `,
+                )
             shader.fragmentShader =
-              "uniform sampler2D stoneSurface;\n" +
-              shader.fragmentShader.replace(
-                "#include <color_fragment>",
-                `#include <color_fragment>
-              vec3 localStone=vRiverWorld-riverEntry;
-              vec2 stoneUv=localStone.xz*.81+localStone.y*vec2(.43,.56);
-              float fleck=texture2D(stoneSurface,stoneUv).g;
-              float wet=smoothstep(.01,.45,localStone.y-riverLevel(localStone.z));
-              diffuseColor.rgb*=(.25+fleck*2.75)*mix(vec3(.37,.49,.57),vec3(.83,.88,.95),wet);`,
-              )
+              outcropShader +
+              "uniform sampler2D stoneSurface,stoneHeight; varying float contactLight,lithology;\n" +
+              shader.fragmentShader
+                .replace(
+                  "#include <color_fragment>",
+                  `
+                #include <color_fragment>
+                vec3 localStone=vRiverWorld-riverEntry;
+                vec3 stoneN=inverseTransformDirection(normalize(vNormal),viewMatrix);
+                vec3 w=stoneN*stoneN; w*=w; w/=dot(w,vec3(1.));
+                vec3 uvw=.37*localStone;
+                // Blend three projections to keep the same grain on the sidewalls.
+                vec3 pigment=texture2D(stoneSurface,uvw.zy).rgb*w.x
+                  +texture2D(stoneSurface,uvw.xz).rgb*w.y+texture2D(stoneSurface,uvw.xy).rgb*w.z;
+                float relief=texture2D(stoneHeight,uvw.zy).r*w.x
+                  +texture2D(stoneHeight,uvw.xz).r*w.y+texture2D(stoneHeight,uvw.xy).r*w.z;
+                float grain=dot(pigment,vec3(.22,.69,.09));
+                float dry=smoothstep(.025,.24,localStone.y-riverLevel(localStone.z)+.11*(relief-.5));
+                float moss=smoothstep(.48,.86,stoneN.y)*smoothstep(.43,.65,relief)*dry;
+                vec2 bedding=vec2(localStone.x-.7*localStone.z,localStone.y+.27*localStone.x);
+                float band=texture2D(stoneHeight,bedding*vec2(.087,.35)+.019*relief).r;
+                float flake=texture2D(stoneSurface,1.75*bedding).g;
+                float grit=clamp(.4+2.2*grain+.75*flake+1.25*(band-.5),.24,1.95);
+                float stratum=bedding.y*24.+2.3*band+.76*relief;
+                float layers=sin(stratum)*(1.-smoothstep(.55,3.,fwidth(stratum)));
+                if(lithology<-.5)grit*=.87+.23*layers;
+                if(lithology>.5)grit=mix(.95,grit,.38)-.21*(1.-smoothstep(.01,.076,abs(band-.44)));
+                if(abs(lithology)<.5)grit+=.33*smoothstep(.34,.67,flake);
+                vec3 mineralColor=exposure(localStone*.61,stoneN,lithology,moss);
+                diffuseColor.rgb=mix(diffuseColor.rgb,mineralColor,.72)*contactLight*grit;
+                diffuseColor.rgb*=mix(vec3(.31,.43,.5),vec3(.95,.98,1.),dry);
+                diffuseColor.rgb=mix(diffuseColor.rgb,pigment*vec3(.43,.59,.21),.57*moss);
+              `,
+                )
+                .replace(
+                  "#include <roughnessmap_fragment>",
+                  `
+                #include <roughnessmap_fragment>
+                roughnessFactor=mix(.29,.89,dry);
+              `,
+                )
+                .replace(
+                  "#include <normal_fragment_maps>",
+                  `
+                #include <normal_fragment_maps>
+                vec3 sx=-dFdx(vViewPosition), sy=-dFdy(vViewPosition);
+                vec3 r1=cross(sy,normal),r2=cross(normal,sx);
+                float det=dot(sx,r1);
+                float surfaceDepth=relief+.64*band+.12*flake+.16*mineralColor.g;
+                vec3 grad=dFdx(surfaceDepth)*r1+dFdy(surfaceDepth)*r2;
+                normal=normalize(normal-sign(det)*.058*grad/max(1e-9,abs(det)));
+              `,
+                )
             return
           }
           if (role !== "terrain" && role !== "bed") return
           Object.assign(shader.uniforms, {
+            outcrops: outcropsMap,
             riverRock: { value: rock },
             riverSoil: { value: soil },
             riverRockHeight: { value: rockHeight },
@@ -344,18 +500,19 @@ export async function buildRiverWorld(
             riverContact: { value: contact },
           })
           shader.vertexShader =
-            `attribute float _skylight;
+            `attribute float _skylight, belt; varying float vBelt;
             varying float vRiverSky; varying vec3 vRiverNormal;\n` + shader.vertexShader
           shader.vertexShader = shader.vertexShader.replace(
             "#include <defaultnormal_vertex>",
             `
             #include <defaultnormal_vertex>
             vRiverNormal=inverseTransformDirection(transformedNormal,viewMatrix);
-            vRiverSky=_skylight;`,
+            vRiverSky=_skylight; vBelt=belt;`,
           )
           shader.fragmentShader =
             `
-            varying float vRiverSky; varying vec3 vRiverNormal;
+            ${outcropShader}
+            varying float vBelt,vRiverSky; varying vec3 vRiverNormal;
             uniform sampler2D riverRock,riverSoil,riverRockHeight,riverSoilHeight,riverContact;\n` +
             shader.fragmentShader
           shader.fragmentShader = shader.fragmentShader.replace(
@@ -402,14 +559,31 @@ export async function buildRiverWorld(
             float till=smoothstep(798.,828.,rel.z)*(1.-smoothstep(852.,888.,rel.z));
             float radial=abs(rel.x+8.-.375*(rel.z-1200.));
             float cone=smoothstep(1070.,1120.,rel.z)*(1.-smoothstep(.29,.65,radial/max(1.,1240.-rel.z)+.22*patchNoise));
-            float bare=max(.62*highland,max(cone,.81*till));
+            float bare=max(.32*highland,max(cone,.81*till));
             cover*=1.-bare*smoothstep(.22,.47,.51+.47*patchNoise-.19*hummock);
             dryStone=mix(dryStone,vec3(.8,.83,.85)*(.025+1.33*grit),max(highland,till));
             floorColor=mix(floorColor,vec3(.046,.097,.071)*(.63+1.5*grit+.8*silt),highland);
             float cliff=highland*smoothstep(3.,12.,above);
             dryStone*=mix(1.,.18+.65*silt+.51*tuft,cliff);
-            cover*=1.-cliff*smoothstep(.26,.4,meadowNoise);
+            float rib=texture2D(riverRockHeight,vec2(rel.x*.015+.006*rel.z,rel.z*.004+rel.y*.006)).r;
+            float talus=cliff*(1.-smoothstep(.53,.94,riverN.y+.48*(rib-.5)));
+            cover*=1.-talus;
+            cover=max(cover,cliff*(1.-talus)*smoothstep(.19,.66,rib+.19*patchNoise));
+            floorColor*=mix(vec3(1.),vec3(.56,.75,.84),cliff);
             dryStone=mix(dryStone,vec3(.48,.417,.333)*(.71+grit+.43*patchNoise),cone*(1.-highland));
+            // Jointed outcrops continue down the toes of the slopes. Broad
+            // bands remain legible where the small mineral grains disappear.
+            float band=vBelt+.35*patchNoise+.48*(rib-.5);
+            float dark=1.-smoothstep(-.54,-.30,band);
+            float pale=smoothstep(.71,.95,band);
+            vec3 bedrock=exposure(rel*.082,riverN,pale-dark,.44*cover);
+            vec2 strike=vec2(.4*rel.x+.8*rel.z,rel.y+.21*rel.x-.11*rel.z);
+            float layer=texture2D(riverRockHeight,strike*vec2(.013,.093)).r;
+            float cracks=smoothstep(.28,.63,layer+.27*patchNoise);
+            vec3 tint=mix(vec3(1.,.94,.81),vec3(.46,.57,.68),dark);
+            tint=mix(tint,vec3(1.26,1.19,1.12),pale);
+            dryStone=mix(dryStone*tint,bedrock,.34+.2*cliff)*(.73+.58*cracks);
+            dryStone*=mix(1.,.29+1.28*rib+.25*patchNoise,cliff);
             float dry=smoothstep(.02,.55,above+.23*patchNoise);
             dry=mix(dry,smoothstep(-.09,.11,above+.045*patchNoise),pasture);
             float shafts=mix(.86+.33*sin(rel.x*.31+rel.z*.18+3.*patchNoise),.54+.87*silt,pasture+highland);
@@ -494,14 +668,7 @@ export async function buildRiverWorld(
       uniform vec3 ripples[2];
       varying float vRiverPart, vAcross;
       varying vec4 reflectionUv;varying vec3 waterPoint;
-      vec2 slope(vec2 d,float wavelength,float amplitude){
-        float k=6.2831853/wavelength;
-        vec2 pos=waterPoint.xz;
-        vec2 drift=vec2(sin(.38*pos.x+.19*pos.y+seconds*.4),cos(.43*pos.y-.27*pos.x-seconds*.25));
-        float phase=k*dot(d,pos+.43*drift)-sqrt(9.81*k)*seconds;
-        float band=1.-smoothstep(.65,3.,fwidth(phase));
-        return d*(amplitude*k*band*cos(phase+2.5*dot(d,drift)));
-      }
+      ${lakeWaves}
       void main(){
         vec3 local=waterPoint-riverEntry;
         float plain=smoothstep(810.,925.,local.z);
@@ -511,8 +678,7 @@ export async function buildRiverWorld(
         float flow=sin(travel*1.8+2.8*sin(local.x*1.32+travel*.34)+1.2*sin(local.x*3.1+travel*.4));
         float riffle=sin(travel*5.2+3.*sin(local.x*1.86+travel*.69));
         float rapid=smoothstep(.35,.93,sin(local.z*.145+sin(local.x*.62)));
-        vec2 gradient=slope(vec2(.64,.768),5.3,.009)+slope(vec2(.8,.6),1.8,.004)
-          +slope(vec2(-.6,.8),.72,.0016)+slope(vec2(.28,-.96),.31,.0006);
+        vec2 gradient=waveSlope();
         float detail=1.-smoothstep(.6,3.,fwidth(travel));
         vec2 rippled=texture2D(siltMap,local.xz*vec2(.09,.23)+vec2(seconds*.014,seconds*.11)).rg;
         gradient+=vRiverPart*(.009+.019*rapid)*detail*vec2(flow+riffle*.42,riffle-.24);
@@ -548,8 +714,7 @@ export async function buildRiverWorld(
         vec2 uv=reflectionUv.xy/reflectionUv.w+
           gradient*mix(.085,.121,vRiverPart)/(1.+length(cameraPosition-waterPoint)*.01);
         vec3 reflected=texture2D(tDiffuse,clamp(uv,vec2(.001),vec2(.999))).rgb;
-        vec3 water=mix(mix(vec3(.021,.109,.159),vec3(.042,.213,.219),
-            .5+.5*sin(waterPoint.x*.061+waterPoint.z*.029+1.6*sin(.042*waterPoint.z))),
+        vec3 water=mix(lakeLight(gradient),
             mix(vec3(.008,.107,.143),vec3(.057,.241,.208),shoal),vRiverPart);
         float shallows=texture2D(siltMap,local.xz*vec2(.009,.005)).r;
         water=mix(water,mix(vec3(.014,.086,.147),vec3(.035,.215,.213),smoothstep(.18,.64,shallows)),plain);
@@ -574,6 +739,16 @@ export async function buildRiverWorld(
       pause,
     )
     performance.mark("river:forest")
+    const riparian = await streamBanks(shore.geometry, time, foliage, cast, pause)
+    const stands = (riparian.children as THREE.InstancedMesh[]).map((mesh) => {
+      own(mesh)
+      own(mesh.geometry)
+      own(mesh.material as THREE.Material)
+      mesh.frustumCulled = false
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+      return { mesh, roots: mesh.instanceMatrix.array.slice() }
+    })
+    root.add(riparian)
     meadow.traverse((mesh) => {
       if (!(mesh instanceof THREE.InstancedMesh)) return
       own(mesh)
@@ -674,7 +849,16 @@ export async function buildRiverWorld(
       mesh.renderOrder = 1
       mesh.frustumCulled = false
       root!.add(mesh)
-      return { mesh, matrices }
+      const tints = matrices.map((matrix) => {
+        const { x, y, z } = bankPoint.setFromMatrixPosition(matrix)
+        const { rock } = depositAt(x, z, y - riverLevel(z))
+        return new THREE.Color(
+          rock === "hornfels" ? 0x99afba : rock === "marble" ? 0xfff5e1 : 0xd8ccc0,
+        ).multiplyScalar(rock === "marble" ? 1.67 : 1.19)
+      })
+      mesh.setColorAt(0, tints[0])
+      mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage)
+      return { mesh, matrices, tints }
     })
     const trees = await Promise.all(
       [...treeBatches.values()].map(async (batch, variant) => {
@@ -711,7 +895,7 @@ export async function buildRiverWorld(
         const positions: THREE.Vector3[] = []
         const bins = new Map<number, number[]>()
         for (const [i, point] of ridge.entries()) {
-          const height = 6.5 + 3.1 * Math.sin(i * 9.27) + 2.3 * Math.cos(point.z * 0.17)
+          const height = 8.2 + 3.7 * Math.sin(i * 9.27) + 2.4 * Math.cos(point.z * 0.17)
           const bin = Math.floor(point.z / 30)
           if (!bins.has(bin)) bins.set(bin, [])
           bins.get(bin)!.push(matrices.length)
@@ -946,17 +1130,38 @@ export async function buildRiverWorld(
           )
           showStones(localCamera)
           showRushes(localCamera.z)
-          for (const { mesh, matrices } of rocks) {
+          // The many short willow shoots subtend very little beyond the
+          // next bend. Test their individual crowns, including the reflection.
+          for (const { mesh, roots } of stands) {
+            let count = 0
+            for (let i = 0; i < roots.length; i += 16) {
+              const h = roots[i + 5]
+              treeBounds.center.fromArray(roots, i + 12)
+              if (treeBounds.center.distanceToSquared(localCamera) > (95 + 33 * h) ** 2) continue
+              treeBounds.center.add(entry.value)
+              treeBounds.radius = 2 * h + 4
+              if (treeFrustum.intersectsSphere(treeBounds))
+                mesh.setMatrixAt(count++, instance.fromArray(roots, i))
+            }
+            mesh.count = count
+            mesh.instanceMatrix.needsUpdate = true
+          }
+          for (const { mesh, matrices, tints } of rocks) {
             let visible = 0
-            for (const matrix of matrices) {
+            for (let i = 0; i < matrices.length; i++) {
+              const matrix = matrices[i]
               treeBounds.center.setFromMatrixPosition(matrix)
               const distance = treeBounds.center.distanceToSquared(localCamera)
               const size = matrix.getMaxScaleOnAxis()
               if (distance > 124 * 124 || size * size < distance * 0.000035) continue
               treeBounds.center.add(entry.value)
               treeBounds.radius = size * 1.15 + 2
-              if (treeFrustum.intersectsSphere(treeBounds)) mesh.setMatrixAt(visible++, matrix)
+              if (treeFrustum.intersectsSphere(treeBounds)) {
+                mesh.setColorAt(visible, tints[i])
+                mesh.setMatrixAt(visible++, matrix)
+              }
             }
+            mesh.instanceColor!.needsUpdate = true
             mesh.count = visible
             mesh.instanceMatrix.needsUpdate = true
           }

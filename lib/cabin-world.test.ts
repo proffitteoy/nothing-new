@@ -8,7 +8,24 @@ import { buildCabinWorld, clearRearWindow, floorOcclusion } from "./cabin-world"
 import { directWorldCamera, HOME_POSITION, LAKE_LEVEL } from "./world-camera"
 import { homeWindowProjection, LAKE_LOADING_LIMIT } from "./home-scene"
 import { flights, perchMotion, redSquirrel, xuanling } from "./cabin-wildlife"
+import { sampleSpectralFamily, spectralParameterAt } from "./spectral-field"
 import { decodeProjectRoom } from "../scripts/project-room-test-utils"
+
+test("the six spectral modes transport velocity and acceleration with the flight path", () => {
+  const dt = 0.0001
+  for (const i of [0, 18, 43, 101]) {
+    const sample = (t: number) => sampleSpectralFamily(spectralParameterAt(i), t)
+    for (const t of [0, 0.81, 23, 121.23]) {
+      const a = sample(t - dt),
+        b = sample(t),
+        c = sample(t + dt)
+      assert.ok(Math.abs((c.x - a.x) / (2 * dt) - b.dx) < 1e-6)
+      assert.ok(Math.abs((c.y - a.y) / (2 * dt) - b.dy) < 1e-6)
+      assert.ok(Math.abs((c.dx - a.dx) / (2 * dt) - b.ddx) < 2e-6)
+      assert.ok(Math.abs((c.dy - a.dy) / (2 * dt) - b.ddy) < 2e-6)
+    }
+  }
+})
 
 test("flight headings follow the path tangent at the window and in the floodplain", () => {
   const world = new THREE.Group()
@@ -29,7 +46,7 @@ test("flight headings follow the path tangent at the window and in the floodplai
         group.getMatrixAt(0, pose)
         return pose
       }
-      for (const t of [0.6, 3.91, 5.68, 15.8]) {
+      for (const t of [0.6, 3.91, 5.68, 8.1, 14, 15.8, 25.3, 40.1]) {
         const pose = sample(t)
         const front = new THREE.Vector3().setFromMatrixColumn(pose, 2).normalize()
         const heading = new THREE.Vector3()
@@ -97,6 +114,16 @@ test("a perched bird lands on both marks, even on a tilted sill at narrow widths
     assert.deepEqual(sample(3.7), end)
     assert.deepEqual(sample(9.8), start)
     assert.deepEqual(sample(13.6), start)
+    const marks = new Set<number>()
+    for (let i = 3; i < 20; i++) {
+      const t = i * 6.8
+      const landing = sample(t)
+      marks.add(Math.round(landing.distanceTo(start) / scale))
+      assert.ok(landing.distanceTo(start) <= 96 * scale)
+      assert.ok(sample(t - 0.1).distanceTo(sample(t + 0.1)) < 1e-10)
+      assert.deepEqual(sample(t), landing)
+    }
+    assert.ok(marks.size > 8)
     for (const t of [3.49, 9.51]) {
       const peak = sample(t)
       const above = peak.clone().sub(start.clone().lerp(end, 0.5))
@@ -111,7 +138,7 @@ test("a perched bird lands on both marks, even on a tilted sill at narrow widths
   }
 })
 
-test("squirrel bounds leave and return to the sill, including at the loop boundary", () => {
+test("squirrel varies its rests and bounds without sliding or cutting through the window", () => {
   const { animal, update } = redSquirrel()
   const feet = animal.children[0]
   const point = (t: number) => {
@@ -125,7 +152,38 @@ test("squirrel bounds leave and return to the sill, including at the loop bounda
   assert.equal(point(6).y, start.y)
   assert.ok(point(6.2).y > start.y + 0.06)
   assert.ok(point(6.8).z < start.z - 0.7)
-  assert.deepEqual(point(13.6), start)
+  assert.notDeepEqual(point(13.6), start)
+  const tail = animal.getObjectByName("squirrel-tail") as THREE.Mesh
+  const brush = tail.geometry.getAttribute("position")
+  const vertex = new THREE.Vector3()
+  const marks = new Set<number>(),
+    intervals = new Set<number>()
+  let last = 0,
+    airborne = false
+  for (let j = 0; j < 6000; j++) {
+    const t = 0.02 * j,
+      p = point(t)
+    assert.ok(p.z >= -0.550001 && p.z <= 0.230001)
+    if (p.y > start.y && !airborne) {
+      if (t - last > 1) intervals.add(Math.round(t - last))
+      last = t
+    }
+    if (p.y === start.y && airborne) marks.add(Math.round(100 * p.z))
+    airborne = p.y > start.y
+    if (j % 5 === 0) {
+      tail.updateWorldMatrix(true, false)
+      for (let k = 0; k < brush.count; k += 37) {
+        vertex.fromBufferAttribute(brush, k).applyMatrix4(tail.matrixWorld)
+        assert.ok(vertex.x > -2.295 && vertex.y >= start.y - 0.001, "brush clears glass and sill")
+      }
+    }
+  }
+  assert.ok(marks.size > 12 && intervals.size > 4)
+  for (let j = 1; j <= 16; j++) {
+    const t = j * 7.4
+    assert.ok(point(t - 0.1).distanceTo(point(t + 0.1)) < 1e-10)
+  }
+  assert.deepEqual(point(0), start)
 })
 
 test("the two wings have thickness and the perched bird's joints replay on the same clock", () => {
@@ -161,7 +219,7 @@ test("the two wings have thickness and the perched bird's joints replay on the s
   assert.deepEqual(sample(0), rest)
 })
 
-test("the windows share a horizon and the birds follow the same reversible scene clock", async () => {
+test("the shore windows share a wooded terrace and wildlife follows a reversible clock", async () => {
   const scene = new THREE.Scene()
   const model = new THREE.Group()
   for (const name of ["wall_back", "wall_left"]) {
@@ -179,9 +237,14 @@ test("the windows share a horizon and the birds follow the same reversible scene
     >
     const desk = scene.getObjectByName("desk-window-view") as typeof side
     assert.equal(side.material.fragmentShader, desk.material.fragmentShader)
-    assert.equal(side.material.uniforms.panorama, desk.material.uniforms.panorama)
+    assert.equal(side.material.uniforms.panorama, undefined)
+    assert.equal(desk.material.uniforms.panorama, undefined)
     assert.equal(side.material.uniforms.seconds, desk.material.uniforms.seconds)
-    assert.equal(side.material.uniforms.shoreLatitude, desk.material.uniforms.shoreLatitude)
+    assert.equal(side.material.uniforms.lakeLevel.value, LAKE_LEVEL)
+    const terrace = scene.getObjectByName("cabin-terrace")!
+    assert.ok(terrace.getObjectByName("cabin-woodland-floor"))
+    assert.ok(terrace.getObjectByName("pine-stand"))
+    assert.ok(terrace.getObjectByName("aspen-stand"))
     const perch = scene.getObjectByName("window-xuanling")!
     const head = perch.getObjectByName("xuanling-head")!
     const flock = scene.getObjectByName("lake-gulls") as THREE.InstancedMesh
@@ -192,14 +255,16 @@ test("the windows share a horizon and the birds follow the same reversible scene
       [800, 720],
     ]) {
       world.resize(width, height)
-      const bank = world.riverEntry.clone().sub(HOME_POSITION)
-      // Extend the physical bank to the diagonal between the windows.
-      const corner = new THREE.Vector3(-bank.z, bank.y, bank.z).normalize()
-      assert.ok(Math.abs(Math.asin(corner.y) - side.material.uniforms.shoreLatitude.value) < 1e-6)
       const camera = new THREE.PerspectiveCamera(47, width / height)
       directWorldCamera(camera, 0, world.route)
       camera.updateMatrixWorld()
       assert.equal(world.update(0, 0, pointer, false, camera).hopping, false)
+      assert.equal(terrace.visible, false)
+      directWorldCamera(camera, -0.68, world.route)
+      world.update(-0.68, 0, pointer, false, camera)
+      assert.equal(terrace.visible, true)
+      directWorldCamera(camera, 0, world.route)
+      camera.updateMatrixWorld()
       const pose = head.quaternion.clone()
       const flight = flock.instanceMatrix.array.slice(0, 16)
       assert.ok(flock.count > 0)
@@ -304,8 +369,16 @@ test("the horizon stays behind the banks across viewport changes and has no bent
     const mountain = scene.getObjectByName("distant-mountains") as THREE.Mesh
     const lake = scene.getObjectByName("lake-water") as Reflector
     const islands = scene.getObjectByName("lake-islands")!
+    const bathymetry = (lake.material as THREE.ShaderMaterial).uniforms.shoalDepth
+      .value as THREE.DataTexture
+    const { width, height } = bathymetry.image
+    const seabed = bathymetry.image.data as Uint8Array
+    for (let row = 0; row < height; row++) assert.ok(seabed[row * width + width / 2] < 180)
     const point = new THREE.Vector3()
     for (const mesh of islands.children as THREE.Mesh[]) {
+      const col = Math.floor((mesh.position.x + 512) / 2)
+      const row = Math.floor(mesh.position.z / 2)
+      assert.equal(seabed[row * width + col], 255, "the island crown meets the shoal")
       mesh.updateMatrix()
       const vertices = mesh.geometry.getAttribute("position")
       let nearest = Infinity

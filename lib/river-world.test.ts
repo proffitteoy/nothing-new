@@ -6,7 +6,23 @@ import * as THREE from "three"
 import { MeshoptDecoder } from "meshoptimizer"
 import { buildShore, floodplainHeight, RIVER_COLUMNS, riverLevel, spreadBank } from "./river-shore"
 import { buildIrises } from "./river-irises"
+import { streamBanks } from "./river-world"
+import { depositAt, valleySite } from "./valley"
 import { mallard, paddle, rainbowTrout } from "./cabin-wildlife"
+
+test("drainage, sediment transport and bedrock vary through the basin", () => {
+  assert.equal(valleySite(14, -43, -0.1, 0).plant, null)
+  assert.equal(valleySite(14, -43, 0.21, 0.93).plant, null)
+  assert.equal(valleySite(14, -43, 0.14, 0.08).plant, "willow")
+  assert.equal(valleySite(14, -43, 0.61, 0.08).plant, "alder")
+  assert.equal(valleySite(-95, 981, 0.68, 0.07).plant, "aspen")
+  assert.equal(valleySite(45, 448, 2, 0.46).plant, "pine")
+  assert.ok(valleySite(14, -43, 0.21, 0.04).cover > valleySite(14, 1240, 0.21, 0.04).cover)
+  assert.ok(depositAt(0, -40, 0.1).wear > depositAt(0, 1240, 0.1).wear)
+  assert.ok(depositAt(0, 100, 0.1).wear > depositAt(0, 100, 1.1).wear)
+  const units = new Set(Array.from({ length: 160 }, (_, i) => depositAt(23, 10 * i - 140, 0).rock))
+  assert.deepEqual(units, new Set(["granite", "hornfels", "marble"]))
+})
 
 test("the moraine constricts the lower end of the braided outwash plain", () => {
   const forest = new THREE.Vector3(-165, 23, 790)
@@ -92,6 +108,32 @@ test("iris roots meet the triangulated bars and leave two open channels at the f
   assert.ok(reeds.count === marsh.length && reeds.count <= reeds.instanceMatrix.count)
   const pose = new THREE.Matrix4(),
     foot = new THREE.Vector3()
+  const riparian = await streamBanks(shore.geometry, { value: 0 }, { value: null }, () => {})
+  const kinds = new Set<string>()
+  let delta = 0,
+    plain = 0
+  for (const stand of riparian.children as THREE.InstancedMesh[]) {
+    kinds.add(stand.name)
+    for (let i = 0; i < stand.count; i++) {
+      stand.getMatrixAt(i, pose)
+      const { x, y, z } = foot.setFromMatrixPosition(pose)
+      const h = y - riverLevel(z)
+      assert.ok(h >= 0.055 - 1e-5 && Math.hypot(x + 76, z - 1007) > 14.99)
+      if (z < 0) {
+        assert.ok(Math.abs(x) > 4.99)
+        if (stand.name === "willow-stand" || stand.name === "alder-stand") delta++
+      }
+      if (z > 900 && z < 1070 && Math.abs(x + 83) < 70) {
+        assert.ok(
+          Math.abs(h - barHeight(x, z)) < 0.001,
+          "root meets the actual floodplain triangle",
+        )
+        plain++
+      }
+    }
+  }
+  assert.deepEqual(kinds, new Set(["willow-stand", "alder-stand", "aspen-stand", "pine-stand"]))
+  assert.ok(delta > 40 && plain > 60, "wet shrubs at the inlet and groves on the dry bars")
   for (const name of ["iris-foreground", "iris-drift", "river-sedge"]) {
     const mesh = meadow.getObjectByName(name) as THREE.InstancedMesh
     assert.ok(mesh.count > 0 && mesh.count <= mesh.instanceMatrix.count)
@@ -153,6 +195,31 @@ test("the pool contains both orbits, with tangent wakes and ripples at water cro
     return trout.fish.position.clone()
   }
   const peak = sample(4.1)
+  const heights = new Set<number>(),
+    spacing = new Set<number>()
+  let previousPeak = 4.1
+  for (let i = 1; i <= 24; i++) {
+    const boundary = 9.3 * i
+    assert.ok(sample(boundary - 0.0001).distanceTo(sample(boundary + 0.0001)) < 0.0002)
+    const t = boundary + 4.65
+    sample(t)
+    const apex = t - (trout.ripples[0].z + trout.ripples[1].z) / 2
+    const high = sample(apex)
+    heights.add(Math.round((high.y - riverLevel(high.z)) * 100))
+    spacing.add(Math.round(apex - previousPeak))
+    previousPeak = apex
+    const ddy = sample(apex - 0.05).y + sample(apex + 0.05).y - 2 * high.y
+    assert.ok(Math.abs(ddy / 0.05 ** 2 + 9.81) < 1e-6)
+    for (const j of [0, 1]) {
+      sample(apex)
+      const ring = trout.ripples[j]
+      const hit = sample(apex - ring.z)
+      assert.ok(Math.abs(hit.y - riverLevel(hit.z)) < 1e-7)
+      assert.ok(Math.hypot(hit.x - ring.x, hit.z - ring.y, ring.z) < 1e-7)
+    }
+  }
+  assert.ok(heights.size > 10 && spacing.size > 4)
+  assert.deepEqual(sample(4.1), peak)
   for (const t of [0, 3.31, 3.54, 3.78, 3.99, 4.28, 4.42, 4.73, 4.89, 8.75]) {
     const tangent = sample(t + 0.0001)
       .sub(sample(t - 0.0001))
@@ -182,6 +249,18 @@ test("gravel fans meet the sloping water, expose dry ground and sit above a subm
   template.updateMatrix()
   const bed = new THREE.Mesh(geometry.clone())
   const { shore, pebbles, showStones, headlands, contact } = await buildShore(template, bed)
+  const fractured = pebbles.geometry.getAttribute("position")
+  const worn = pebbles.geometry.getAttribute("wornPosition")
+  assert.equal(fractured.count, worn.count)
+  assert.notDeepEqual(fractured.array, worn.array)
+  for (const key of ["normal", "wornNormal"]) {
+    const normals = pebbles.geometry.getAttribute(key)
+    for (let i = 0; i < normals.count; i++) {
+      const n = new THREE.Vector3().fromBufferAttribute(normals, i)
+      assert.ok(Math.abs(n.length() - 1) < 1e-6)
+      assert.ok(n.dot(new THREE.Vector3().fromBufferAttribute(fractured, i)) > 0)
+    }
+  }
   assert.ok(contact.image.data)
   assert.ok(contact.image.data.some((value) => value > 100))
   assert.equal(contact.image.data[320 * 1024 + 768], 0)
