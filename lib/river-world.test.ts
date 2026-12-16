@@ -118,6 +118,13 @@ test("the pool contains both orbits, with tangent wakes and ripples at water cro
   const trout = rainbowTrout(clock)
   const duck = mallard(true),
     wake = new THREE.Vector4()
+  const neck = duck.getObjectByName("mallard-neck")!
+  paddle(duck, wake, 0, 0)
+  const raised = neck.quaternion.clone()
+  paddle(duck, wake, (Math.PI / 2 - 0.57) / 0.83, 0)
+  assert.ok(neck.rotation.z < -0.9)
+  paddle(duck, wake, 0, 0)
+  assert.ok(raised.equals(neck.quaternion))
   for (let i = 0; i < 600; i++) {
     const t = i / 10
     clock.value = t
@@ -131,6 +138,14 @@ test("the pool contains both orbits, with tangent wakes and ripples at water cro
     paddle(duck, wake, t, 0)
     assert.ok(floodplainHeight(wake.x, wake.y) < -0.1)
     assert.ok((delta.x * wake.z + delta.z * wake.w) / Math.hypot(delta.x, delta.z) > 0.9999)
+    const bill = new THREE.Vector3(1, 0, 0).applyQuaternion(duck.quaternion)
+    assert.ok(Math.abs(bill.x * wake.w - bill.z * wake.z) < 1e-9)
+    const a = delta
+      .addScaledVector(previous, 2)
+      .addScaledVector(duck.position, -2)
+      .divideScalar(0.001 ** 2)
+    const lean = duck.rotation.x - 0.037 * Math.cos((3.8 * t + 0.4 * Math.sin(0.76 * t)) * 0.5)
+    assert.ok(Math.abs(wake.z * a.z - wake.w * a.x - 9.81 * Math.tan(lean)) < 1e-6)
   }
   const sample = (t: number) => {
     clock.value = t
@@ -138,6 +153,17 @@ test("the pool contains both orbits, with tangent wakes and ripples at water cro
     return trout.fish.position.clone()
   }
   const peak = sample(4.1)
+  for (const t of [0, 3.31, 3.54, 3.78, 3.99, 4.28, 4.42, 4.73, 4.89, 8.75]) {
+    const tangent = sample(t + 0.0001)
+      .sub(sample(t - 0.0001))
+      .normalize()
+    sample(t)
+    const forward = new THREE.Vector3(1, 0, 0).applyQuaternion(trout.fish.quaternion)
+    assert.ok(
+      forward.dot(tangent) > 0.99999,
+      "fish follows the tangent above and below the surface",
+    )
+  }
   const acceleration = sample(4).y + sample(4.2).y - 2 * peak.y
   assert.ok(Math.abs(acceleration / 0.01 + 9.81) < 1e-6)
   for (const [i, sign] of [-1, 1].entries()) {

@@ -465,7 +465,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       // Native hit areas and picking use the pose before renderer.render does.
       // Reduced motion may draw only this frame, so no stale view matrix can remain.
       camera.updateMatrixWorld()
-      world?.update(
+      const pose = world?.update(
         navigationRef.current.progress.current,
         visibleTime,
         homeLook,
@@ -477,7 +477,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           return !hit || hit.distance >= camera.position.distanceTo(point) - 0.004
         },
       )
-      let changing = false
+      // A 180 ms hop would fit in only three or four idle frames.
+      let changing = Boolean(unified && !isReduced() && pose?.hopping)
       const wallCamera = camera.position
       for (const wall of walls) {
         const outside = wallCamera[wall.axis] * wall.sign > (wall.axis === "x" ? 1.95 : 1.5)

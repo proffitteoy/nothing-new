@@ -12,7 +12,7 @@ import {
 import { HOME_ROOM, homeWindowProjection } from "./home-scene"
 import { HOME_WINDOW_FRAGMENT } from "./home-window-shader"
 import { SPECTRAL_PLAYBACK_RATE } from "./spectral-field"
-import { flights, redSquirrel, xuanling } from "./cabin-wildlife"
+import { flights, perchMotion, redSquirrel, xuanling } from "./cabin-wildlife"
 import { lakeIslands } from "./lake-islands"
 
 // These unlabelled props are merged into the room mesh. Clear only the reading
@@ -538,10 +538,14 @@ export async function buildCabinWorld(
   deskBird.rotation.y = Math.PI + 0.28
   const deskWall = model.getObjectByName("wall_back")
   if (deskWall) world.add(deskBird)
-  const sillHead = sillBird.getObjectByName("xuanling-head")!
-  const deskHead = deskBird.getObjectByName("xuanling-head")!
-  const sillTail = sillBird.getObjectByName("xuanling-tail")!
-  const deskTail = deskBird.getObjectByName("xuanling-tail")!
+  const animateSill = perchMotion(sillBird)
+  const animateDesk = perchMotion(deskBird)
+  const perchScreen = new THREE.Vector3()
+  function inView(bird: THREE.Group, camera?: THREE.PerspectiveCamera) {
+    if (!camera) return false
+    const { x, y, z } = perchScreen.copy(bird.position).project(camera)
+    return Math.abs(x) <= 1 && Math.abs(y) <= 1 && Math.abs(z) <= 1
+  }
   const sideWall = model.getObjectByName("wall_left")
   const squirrel = sideWall && redSquirrel()
   if (squirrel) world.add(squirrel.animal)
@@ -990,13 +994,8 @@ export async function buildCabinWorld(
     interior.visible = !camera || camera.position.z <= REAR_WINDOW_Z
     sillBird.visible = interior.visible
     deskBird.visible = !!deskWall?.visible && model.visible
-    // Short glances with long pauses, driven by the shared visible-time clock.
-    sillHead.rotation.y = 0.34 * Math.tanh(5 * Math.sin(seconds * 1.37))
-    sillHead.rotation.z = 0.05 - 0.28 * Math.max(0, Math.sin(seconds * 0.97)) ** 14
-    deskHead.rotation.y = 0.45 * Math.tanh(4 * Math.sin(seconds * 0.92 + 1.3))
-    deskHead.rotation.z = 0.08 - 0.32 * Math.max(0, Math.sin(seconds * 1.41 - 1)) ** 12
-    sillTail.rotation.z = 0.19 - 0.16 * Math.max(0, Math.sin(2.22 * seconds)) ** 12
-    deskTail.rotation.z = 0.18 - 0.18 * Math.max(0, Math.cos(1.74 * seconds)) ** 12
+    const sillHop = sillBird.visible && animateSill(seconds + 0.63)
+    const deskHop = deskBird.visible && animateDesk(seconds + 2.3)
     if (squirrel && sideWall) {
       squirrel.animal.visible = sideWall.visible && model.visible
       if (squirrel.animal.visible) squirrel.update(seconds)
@@ -1022,7 +1021,8 @@ export async function buildCabinWorld(
         .map((n) => n.toFixed(3))
         .join(",")
     }
-    return { width, height }
+    const hopping = (sillHop && inView(sillBird, camera)) || (deskHop && inView(deskBird, camera))
+    return { width, height, hopping }
   }
   return {
     textures: loaded,
