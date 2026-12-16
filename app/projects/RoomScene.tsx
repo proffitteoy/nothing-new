@@ -549,7 +549,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           reportedReady = true
           latest.current.onReady()
         }
-        if (unified) startRiver()
         updateLabels()
         // Standard DOM diagnostics; no global debug API or persistent counters.
         canvas!.dataset.triangles = String(renderer.info.render.triangles)
@@ -734,20 +733,20 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
     function startRiver() {
       if (
-        !ready ||
-        !reportedReady ||
+        !world ||
         disposed ||
         riverLoading ||
-        world?.river ||
+        world.river ||
         canvas!.dataset.riverState !== "loading"
       )
         return
       riverLoading = true
-      // Let the usable cabin frame reach the screen before starting outdoor work.
+      // Run after the synchronous room compile has captured its programs.
+      // Decoding can overlap the GPU wait without gating the first frame.
       riverTimer = setTimeout(() => {
         void world?.loadRiver(renderer, camera).then(
           () => {
-            if (disposed || !ready) return
+            if (disposed || !world?.river) return
             canvas!.dataset.riverState = "ready"
             canvas!.dataset.river = JSON.stringify(world?.river)
             scrollRoot?.dispatchEvent(new Event("home-river-ready"))
@@ -755,7 +754,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           },
           () => {
             riverLoading = false
-            if (!disposed && ready) canvas!.dataset.riverState = "error"
+            if (!disposed && !renderer.getContext().isContextLost())
+              canvas!.dataset.riverState = "error"
           },
         )
       }, 0)
@@ -925,6 +925,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           }
         }
         if (bakedLight) renderer.initTexture(bakedLight)
+        if (unified) startRiver()
         await Promise.all([compileScene(renderer, scene, camera, () => disposed), upload()])
         performance.mark("site:compiled")
         if (disposed) return
