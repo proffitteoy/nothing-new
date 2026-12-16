@@ -553,6 +553,11 @@ test("poster readiness requires both decoded images, or an actually drawn 3D sce
   assert.equal(render().props["data-home-artwork"], "loading")
   second.resolve()
   await flush()
+  assert.equal(
+    render().props["data-home-artwork"],
+    "loading",
+    "wait for the active renderer's first frame",
+  )
   sceneStatus = "error"
   assert.equal(
     render().props["data-home-artwork"],

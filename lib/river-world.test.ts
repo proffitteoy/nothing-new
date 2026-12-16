@@ -51,14 +51,14 @@ test("the meltwater channel feeds a widening fan before reaching the flatter pla
   assert.ok(climb(1250) > climb(1140) && climb(1140) > climb(1000))
 })
 
-test("iris roots meet the triangulated bars and leave two open channels at the fork", () => {
+test("iris roots meet the triangulated bars and leave two open channels at the fork", async () => {
   const geometry = new THREE.PlaneGeometry(40, 1150, RIVER_COLUMNS, 290)
   geometry.translate(-83, -577.6, 0)
   const template = new THREE.Mesh(geometry)
   template.rotation.x = -Math.PI / 2 - Math.atan(0.006)
   template.updateMatrix()
   const bed = new THREE.Mesh(geometry.clone())
-  const { shore, barHeight, marsh } = buildShore(template, bed)
+  const { shore, barHeight, marsh, banks } = await buildShore(template, bed)
   const water = geometry.getAttribute("position")
   const row = 252 * (RIVER_COLUMNS + 1)
   assert.ok(water.getX(row + RIVER_COLUMNS) - water.getX(row) > 250)
@@ -74,7 +74,16 @@ test("iris roots meet the triangulated bars and leave two open channels at the f
     centre.divideScalar(3)
     assert.ok(Math.abs(centre.y - riverLevel(centre.z) - barHeight(centre.x, centre.z)) < 1e-5)
   }
-  const { meadow, reeds } = buildIrises({ value: 0 }, barHeight, marsh)
+  const { meadow, reeds, rushes, showRushes } = await buildIrises(
+    { value: 0 },
+    barHeight,
+    marsh,
+    banks,
+  )
+  showRushes(120)
+  assert.ok(rushes.count > 0 && rushes.count < rushes.instanceMatrix.count)
+  showRushes(945)
+  assert.equal(rushes.count, 0)
   assert.ok(marsh.some((p) => p.x < -10) && marsh.some((p) => p.x > 10))
   assert.ok(
     marsh.every((p) => p.z < 0 && Math.abs(p.x) > 4),
@@ -109,6 +118,13 @@ test("the pool contains both orbits, with tangent wakes and ripples at water cro
   const trout = rainbowTrout(clock)
   const duck = mallard(true),
     wake = new THREE.Vector4()
+  const neck = duck.getObjectByName("mallard-neck")!
+  paddle(duck, wake, 0, 0)
+  const raised = neck.quaternion.clone()
+  paddle(duck, wake, (Math.PI / 2 - 0.57) / 0.83, 0)
+  assert.ok(neck.rotation.z < -0.9)
+  paddle(duck, wake, 0, 0)
+  assert.ok(raised.equals(neck.quaternion))
   for (let i = 0; i < 600; i++) {
     const t = i / 10
     clock.value = t
@@ -122,6 +138,14 @@ test("the pool contains both orbits, with tangent wakes and ripples at water cro
     paddle(duck, wake, t, 0)
     assert.ok(floodplainHeight(wake.x, wake.y) < -0.1)
     assert.ok((delta.x * wake.z + delta.z * wake.w) / Math.hypot(delta.x, delta.z) > 0.9999)
+    const bill = new THREE.Vector3(1, 0, 0).applyQuaternion(duck.quaternion)
+    assert.ok(Math.abs(bill.x * wake.w - bill.z * wake.z) < 1e-9)
+    const a = delta
+      .addScaledVector(previous, 2)
+      .addScaledVector(duck.position, -2)
+      .divideScalar(0.001 ** 2)
+    const lean = duck.rotation.x - 0.037 * Math.cos((3.8 * t + 0.4 * Math.sin(0.76 * t)) * 0.5)
+    assert.ok(Math.abs(wake.z * a.z - wake.w * a.x - 9.81 * Math.tan(lean)) < 1e-6)
   }
   const sample = (t: number) => {
     clock.value = t
@@ -129,6 +153,17 @@ test("the pool contains both orbits, with tangent wakes and ripples at water cro
     return trout.fish.position.clone()
   }
   const peak = sample(4.1)
+  for (const t of [0, 3.31, 3.54, 3.78, 3.99, 4.28, 4.42, 4.73, 4.89, 8.75]) {
+    const tangent = sample(t + 0.0001)
+      .sub(sample(t - 0.0001))
+      .normalize()
+    sample(t)
+    const forward = new THREE.Vector3(1, 0, 0).applyQuaternion(trout.fish.quaternion)
+    assert.ok(
+      forward.dot(tangent) > 0.99999,
+      "fish follows the tangent above and below the surface",
+    )
+  }
   const acceleration = sample(4).y + sample(4.2).y - 2 * peak.y
   assert.ok(Math.abs(acceleration / 0.01 + 9.81) < 1e-6)
   for (const [i, sign] of [-1, 1].entries()) {
@@ -139,20 +174,26 @@ test("the pool contains both orbits, with tangent wakes and ripples at water cro
   }
 })
 
-test("gravel fans meet the sloping water, expose dry ground and sit above a submerged bed", () => {
+test("gravel fans meet the sloping water, expose dry ground and sit above a submerged bed", async () => {
   const geometry = new THREE.PlaneGeometry(32, 1150, RIVER_COLUMNS, 290)
   geometry.translate(0, -577.6, 0)
   const template = new THREE.Mesh(geometry)
   template.rotation.x = -Math.PI / 2 - Math.atan(0.006)
   template.updateMatrix()
   const bed = new THREE.Mesh(geometry.clone())
-  const { shore, pebbles, showStones, headlands, contact } = buildShore(template, bed)
+  const { shore, pebbles, showStones, headlands, contact } = await buildShore(template, bed)
   assert.ok(contact.image.data)
   assert.ok(contact.image.data.some((value) => value > 100))
   assert.equal(contact.image.data[320 * 1024 + 768], 0)
   assert.ok(headlands.some((p) => p.x < 0) && headlands.some((p) => p.x > 0))
   const eye = new THREE.Vector3(0, 3, 990)
+  showStones(new THREE.Vector3(0, 3, 120))
+  const lowerBank = shore.geometry.drawRange.count
+  showStones(new THREE.Vector3(0, 3, -40))
+  assert.ok(shore.geometry.drawRange.count > lowerBank)
+  assert.ok(shore.geometry.drawRange.count < shore.geometry.index!.count)
   showStones(eye)
+  assert.equal(shore.geometry.drawRange.count, shore.geometry.index!.count)
   assert.ok(pebbles.count > 0 && pebbles.count < pebbles.instanceMatrix.count)
   const p = shore.geometry.getAttribute("position")
   let edge = 0,

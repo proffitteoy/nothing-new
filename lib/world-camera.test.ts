@@ -68,6 +68,17 @@ test("both camera branches are continuous and exactly reversible", () => {
   assert.ok(camera.quaternion.angleTo(junction.quaternion) < 1e-7)
 })
 
+test("the lake route drops between the headlands and climbs over the last islet", () => {
+  const camera = new THREE.PerspectiveCamera(47, 1.6)
+  const height = (p: number) => {
+    directWorldCamera(camera, p)
+    return camera.position.y - LAKE_LEVEL
+  }
+  assert.ok(height(0.16) > 20)
+  assert.ok(height(0.34) < 5)
+  assert.ok(height(0.4) > 10)
+})
+
 test("the last bend overlooks the plain before descending to the irises", () => {
   for (const [w, h] of [
     [1440, 900],

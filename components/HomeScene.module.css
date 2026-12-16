@@ -1,4 +1,14 @@
 .scene {
+  --page-canvas: var(--journal-canvas);
+  --page-surface: #fff;
+  --page-ink: #263b43;
+  --page-muted: #4e6772;
+  --page-heading: var(--journal-heading);
+  --page-decoration: var(--journal-rust);
+  --core-ink: var(--page-ink);
+  --core-accent: var(--journal-lake);
+  --core-hover: var(--journal-rust);
+  --core-selected: #dcebf2;
   --edge-width: min(clamp(216px, 21vw, 304px), 45dvh);
   --tab-height: clamp(58px, 11dvh, 104px);
   --edge-gap: clamp(6px, 1.2dvh, 12px);
@@ -9,7 +19,7 @@
   isolation: isolate;
   overflow: hidden;
   color: var(--site-ink);
-  background: #676a6a;
+  background: var(--journal-canvas);
   color-scheme: light;
   font-family: var(--font-geist-sans), "Source Han Sans SC", "Microsoft YaHei", sans-serif;
 }
@@ -33,7 +43,7 @@
 }
 .poster {
   z-index: 0;
-  background: #c4c7c2;
+  background: #d2e1e4;
 }
 .scene[data-unified="true"] {
   z-index: 2;
@@ -44,6 +54,7 @@
   display: none;
 }
 .roomImage {
+  filter: saturate(0.55) brightness(1.06);
   position: absolute;
   left: var(--room-x, 0px);
   top: var(--room-y, 0px);
@@ -61,6 +72,7 @@
   background: #bad3e3;
 }
 .landscapeImage {
+  filter: saturate(0.72) brightness(1.08);
   position: absolute;
   left: var(--lake-x, -32px);
   top: var(--lake-y, -32px);
@@ -174,7 +186,7 @@
 .tab:hover,
 .tab:focus-visible,
 .tab[aria-expanded="true"] {
-  color: #852e1e;
+  color: var(--journal-rust);
 }
 .preview {
   position: absolute;
@@ -358,11 +370,11 @@
   position: absolute;
   right: 18px;
   bottom: 12px;
-  color: #f1f6fc;
+  color: var(--journal-heading);
   font-size: 12px;
   pointer-events: auto;
   text-decoration: none;
-  text-shadow: 0 1px 3px #172b43;
+  text-shadow: 0 1px 3px #fff;
 }
 .artCredit:hover {
   text-decoration: underline;

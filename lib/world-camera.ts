@@ -75,8 +75,13 @@ const roomCurve = new THREE.CatmullRomCurve3(roomPoints, false, "centripetal")
 export function lakeRoute(entry: THREE.Vector3) {
   const points = [
     HOME_POSITION,
-    new THREE.Vector3(entry.x * 0.2, LAKE_LEVEL + 25, entry.z * 0.25),
-    new THREE.Vector3(entry.x * 0.6, LAKE_LEVEL + 10, entry.z * 0.65),
+    // Descend towards the two small islets, skim the channel between
+    // the wooded points, then rise just enough to see over the last one.
+    new THREE.Vector3(0, LAKE_LEVEL + 21, entry.z * 0.096),
+    new THREE.Vector3(0, LAKE_LEVEL + 6, entry.z * 0.246),
+    new THREE.Vector3(0, LAKE_LEVEL + 3.3, entry.z * 0.38),
+    new THREE.Vector3(0, LAKE_LEVEL + 13, entry.z * 0.542),
+    new THREE.Vector3(0, LAKE_LEVEL + 5.5, entry.z * 0.75),
     new THREE.Vector3(entry.x, LAKE_LEVEL + 3.5, entry.z - 40),
     ...riverPoints.map(
       (point) =>
@@ -171,8 +176,22 @@ export function directWorldCamera(
     const overlook =
       THREE.MathUtils.smoothstep(camera.position.y - LAKE_LEVEL, 9, 28) *
       THREE.MathUtils.smoothstep(t, 0.73, 0.85)
+    // Look down over the first skerries, follow the narrow water between
+    // them and lift the sightline to the river mouth. No lateral camera jump.
+    const lake =
+      THREE.MathUtils.smoothstep(t, 0.07, 0.21) * (1 - THREE.MathUtils.smoothstep(t, 0.37, 0.53))
+    const bearing = THREE.MathUtils.clamp(
+      yaw + lake * 0.165 * Math.sin(t * 27 + 3.78),
+      -turnLimit,
+      turnLimit,
+    )
+    const dip = lake * THREE.MathUtils.smoothstep(camera.position.y - LAKE_LEVEL, 4, 19)
     riverTarget
-      .set(Math.sin(yaw) * 40, -1.75 - 1.9 * bend - 6.2 * overlook, Math.cos(yaw) * 40)
+      .set(
+        Math.sin(bearing) * 40,
+        -1.75 - 1.9 * bend - 6.2 * overlook - 6.45 * dip,
+        Math.cos(bearing) * 40,
+      )
       .add(camera.position)
     camera.quaternion.slerpQuaternions(
       homeDirection,

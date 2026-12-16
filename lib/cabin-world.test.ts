@@ -7,7 +7,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { buildCabinWorld, clearRearWindow, floorOcclusion } from "./cabin-world"
 import { directWorldCamera, HOME_POSITION, LAKE_LEVEL } from "./world-camera"
 import { homeWindowProjection, LAKE_LOADING_LIMIT } from "./home-scene"
-import { flights, redSquirrel } from "./cabin-wildlife"
+import { flights, perchMotion, redSquirrel, xuanling } from "./cabin-wildlife"
 import { decodeProjectRoom } from "../scripts/project-room-test-utils"
 
 test("flight headings follow the path tangent at the window and in the floodplain", () => {
@@ -44,6 +44,73 @@ test("flight headings follow the path tangent at the window and in the floodplai
   paths.dispose()
 })
 
+test("the gull's lift balances gravity and the measured acceleration across a turn", () => {
+  const world = new THREE.Group()
+  const clock = { value: 0 }
+  const paths = flights(world, clock)
+  const flock = world.getObjectByName("lake-gulls") as THREE.InstancedMesh
+  const camera = new THREE.PerspectiveCamera()
+  const point = (time: number) => {
+    clock.value = time
+    paths.update(new THREE.Vector3(0, LAKE_LEVEL, 1200), camera, new THREE.Vector3(1, 1.2, 2.03))
+    const pose = new THREE.Matrix4()
+    flock.getMatrixAt(0, pose)
+    return pose
+  }
+  const delta = 0.05
+  for (const t of [0, 2.7, 4.8, 7.2, 9.3, 12.7, 15.3]) {
+    const pose = point(t)
+    const required = new THREE.Vector3()
+      .setFromMatrixPosition(point(t - delta))
+      .add(new THREE.Vector3().setFromMatrixPosition(point(t + delta)))
+      .addScaledVector(new THREE.Vector3().setFromMatrixPosition(pose), -2)
+      .divideScalar(delta ** 2)
+    required.y += 9.81
+    const right = new THREE.Vector3().setFromMatrixColumn(pose, 0).normalize()
+    const up = new THREE.Vector3().setFromMatrixColumn(pose, 1).normalize()
+    assert.ok(Math.abs(required.dot(right)) < 0.003, "no unbalanced lateral force")
+    assert.ok(required.dot(up) > 0, "lift points up")
+  }
+  paths.dispose()
+})
+
+test("a perched bird lands on both marks, even on a tilted sill at narrow widths", () => {
+  const bird = xuanling()
+  const pose = perchMotion(bird)
+  const feet = bird.getObjectByName("xuanling-feet")!
+  const shadow = bird.getObjectByName("perch-shadow")!
+  const sample = (t: number) => {
+    pose(t)
+    const position = feet.getWorldPosition(new THREE.Vector3())
+    assert.equal(shadow.position.y, 0.8)
+    const ground = bird.localToWorld(shadow.position.clone().setY(0))
+    assert.ok(Math.hypot(position.x - ground.x, position.z - ground.z) < 1e-10)
+    return position
+  }
+  for (const scale of [0.001, 0.00065]) {
+    bird.scale.setScalar(scale)
+    bird.rotation.set(-0.17, 0.22, 0)
+    const start = sample(0)
+    const end = sample(5)
+    assert.ok(Math.abs(end.distanceTo(start) - 96 * scale) < 1e-10)
+    assert.deepEqual(sample(3.3), start)
+    assert.deepEqual(sample(3.7), end)
+    assert.deepEqual(sample(9.8), start)
+    assert.deepEqual(sample(13.6), start)
+    for (const t of [3.49, 9.51]) {
+      const peak = sample(t)
+      const above = peak.clone().sub(start.clone().lerp(end, 0.5))
+      assert.ok(above.distanceTo(new THREE.Vector3(0, 0.0397305, 0)) < 1e-10)
+      const accel = sample(t + 0.01)
+        .add(sample(t - 0.01))
+        .addScaledVector(peak, -2)
+        .divideScalar(0.01 ** 2)
+      assert.ok(accel.distanceTo(new THREE.Vector3(0, -9.81, 0)) < 1e-8)
+      assert.deepEqual(sample(t), peak)
+    }
+  }
+})
+
 test("squirrel bounds leave and return to the sill, including at the loop boundary", () => {
   const { animal, update } = redSquirrel()
   const feet = animal.children[0]
@@ -53,10 +120,45 @@ test("squirrel bounds leave and return to the sill, including at the loop bounda
   }
   const start = point(0)
   assert.ok(point(5.84).y > start.y + 0.06)
+  const ddy = point(5.85).y + point(5.83).y - 2 * point(5.84).y
+  assert.ok(Math.abs(ddy / 0.0001 + 9.81) < 1e-8)
   assert.equal(point(6).y, start.y)
   assert.ok(point(6.2).y > start.y + 0.06)
   assert.ok(point(6.8).z < start.z - 0.7)
   assert.deepEqual(point(13.6), start)
+})
+
+test("the two wings have thickness and the perched bird's joints replay on the same clock", () => {
+  const world = new THREE.Group()
+  const paths = flights(world, { value: 0 })
+  for (const name of ["lake-gulls", "barn-swallows"]) {
+    const group = world.getObjectByName(name) as THREE.InstancedMesh
+    const p = group.geometry.getAttribute("position")
+    for (const sign of [-1, 1]) {
+      const section = new Map<number, number>()
+      let thickness = 0
+      for (let i = 0; i < p.count; i++) {
+        if (p.getX(i) * sign < 0.16 || p.getX(i) * sign > 0.25) continue
+        const chord = Math.round(p.getZ(i) * 1e5)
+        const y = p.getY(i)
+        thickness = Math.max(thickness, Math.abs((section.get(chord) ?? y) - y))
+        section.set(chord, y)
+      }
+      assert.ok(thickness > 0.02, name)
+    }
+  }
+  paths.dispose()
+  const bird = xuanling(),
+    pose = perchMotion(bird)
+  const joints = ["xuanling-head", "xuanling-tail", "wing-left", "wing-right", "blinking-eyes"]
+  const sample = (t: number) => {
+    pose(t)
+    bird.updateMatrixWorld(true)
+    return joints.map((name) => bird.getObjectByName(name)!.matrix.clone())
+  }
+  const rest = sample(0)
+  for (const [i, joint] of sample(1.1).entries()) assert.ok(!joint.equals(rest[i]), joints[i])
+  assert.deepEqual(sample(0), rest)
 })
 
 test("the windows share a horizon and the birds follow the same reversible scene clock", async () => {
@@ -97,18 +199,20 @@ test("the windows share a horizon and the birds follow the same reversible scene
       const camera = new THREE.PerspectiveCamera(47, width / height)
       directWorldCamera(camera, 0, world.route)
       camera.updateMatrixWorld()
-      world.update(0, 0, pointer, false, camera)
+      assert.equal(world.update(0, 0, pointer, false, camera).hopping, false)
       const pose = head.quaternion.clone()
       const flight = flock.instanceMatrix.array.slice(0, 16)
       assert.ok(flock.count > 0)
       world.update(0, 2, pointer, false, camera)
       assert.ok(!pose.equals(head.quaternion))
       assert.notDeepEqual(flock.instanceMatrix.array.slice(0, 16), flight)
+      assert.equal(world.update(0, 2.86, pointer, false, camera).hopping, true)
       world.update(0, 0, pointer, false, camera)
       assert.ok(pose.equals(head.quaternion))
       assert.deepEqual(flock.instanceMatrix.array.slice(0, 16), flight)
       directWorldCamera(camera, 1, world.route)
-      world.update(1, 0, pointer, false, camera)
+      camera.updateMatrixWorld()
+      assert.equal(world.update(1, 2.86, pointer, false, camera).hopping, false)
       assert.equal(perch.visible, false)
       assert.ok(flock.count > 0 && flock.count <= flock.instanceMatrix.count)
     }
@@ -136,7 +240,12 @@ test("the window birds share plumage and keep their perches as the view changes"
     const tail = sill.getObjectByName("xuanling-tail") as THREE.Mesh
     const deskTail = desk.getObjectByName("xuanling-tail") as THREE.Mesh
     assert.equal(tail.geometry, deskTail.geometry)
-    assert.equal(tail.material, deskTail.material)
+    // Each bird owns the uniform that turns its neck on its own clock.
+    assert.ok(
+      tail.material instanceof THREE.Material && deskTail.material instanceof THREE.Material,
+    )
+    assert.notEqual(tail.material, deskTail.material)
+    assert.equal(tail.material.customProgramCacheKey(), deskTail.material.customProgramCacheKey())
     const pointer = new THREE.Vector2()
     for (const [width, height] of [
       [1440, 900],
@@ -156,7 +265,7 @@ test("the window birds share plumage and keep their perches as the view changes"
       world.update(0, 0, pointer, false, camera)
       const pose = head.quaternion.clone()
       const rest = tail.quaternion.clone()
-      for (const seconds of [0, 0.71]) {
+      for (const seconds of [0, 0.71, 2.86, 3.12, 8.88]) {
         world.update(0, seconds, pointer, false, camera)
         assert.ok(sill.visible && desk.visible)
         tail.updateWorldMatrix(true, false)
@@ -194,6 +303,21 @@ test("the horizon stays behind the banks across viewport changes and has no bent
     const world = await buildCabinWorld(scene, new THREE.Group(), undefined, { river: true })
     const mountain = scene.getObjectByName("distant-mountains") as THREE.Mesh
     const lake = scene.getObjectByName("lake-water") as Reflector
+    const islands = scene.getObjectByName("lake-islands")!
+    const point = new THREE.Vector3()
+    for (const mesh of islands.children as THREE.Mesh[]) {
+      mesh.updateMatrix()
+      const vertices = mesh.geometry.getAttribute("position")
+      let nearest = Infinity
+      for (let i = 0; i < vertices.count; i++) {
+        point.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrix)
+        if (point.y >= 0) nearest = Math.min(nearest, point.x * Math.sign(mesh.position.x))
+      }
+      assert.ok(
+        nearest > 8 && Number.isFinite(nearest),
+        "leave the flight path clear of exposed rocks",
+      )
+    }
     const camera = new THREE.PerspectiveCamera()
     for (const [w, h] of [
       [1430, 900],

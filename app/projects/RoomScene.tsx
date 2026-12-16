@@ -7,7 +7,7 @@ import { Reflector } from "three/addons/objects/Reflector.js"
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
 import { MeshBVH } from "three-mesh-bvh"
-import { preloadRoomAssets } from "./room-preload"
+import { compileScene, preloadRoomAssets, preloadRoomLight } from "./room-preload"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { lifeObjects, projects, roomTargets, type RoomTarget } from "./projects"
 import styles from "./room.module.css"
@@ -77,6 +77,28 @@ async function prepareRoom(unified: boolean): Promise<PreparedRoom> {
     throw error
   }
 }
+
+// scripts/encode-project-room.mjs --lighting stores the achromatic PMREM
+// in one half-float channel. Expand it without a lossy sRGB conversion.
+async function roomLighting() {
+  try {
+    const light = new Uint16Array(await preloadRoomLight())
+    if (light.length !== 384 * 512) return null
+    const rgba = new Uint16Array(light.length * 4)
+    for (let i = 0; i < light.length; i++) {
+      rgba[4 * i] = rgba[4 * i + 1] = rgba[4 * i + 2] = light[i]
+      rgba[4 * i + 3] = 0x3c00
+    }
+    const texture = new THREE.DataTexture(rgba, 384, 512, THREE.RGBAFormat, THREE.HalfFloatType)
+    texture.mapping = THREE.CubeUVReflectionMapping
+    texture.colorSpace = THREE.LinearSRGBColorSpace
+    texture.magFilter = texture.minFilter = THREE.LinearFilter
+    texture.needsUpdate = true
+    return texture
+  } catch {
+    return null
+  }
+}
 // This component owns all GPU resources. React owns the accessible text layer.
 // Music progress rerenders ProjectsBoard; only scene prop changes cross this boundary.
 export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
@@ -123,12 +145,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     // Include shadow and reflected draws in the published frame diagnostics.
     renderer.info.autoReset = false
     const scene = new THREE.Scene()
-    const environmentScene = new RoomEnvironment()
-    const pmrem = new THREE.PMREMGenerator(renderer)
-    const environment = pmrem.fromScene(environmentScene, 0.04)
-    environmentScene.dispose()
-    pmrem.dispose()
-    scene.environment = environment.texture
+    let environment: THREE.WebGLRenderTarget | null = null
+    let lighting: THREE.Texture | null = null
     scene.environmentIntensity = 0.36
     const daylight = new THREE.DirectionalLight(0xffedd0, 2.85)
     daylight.position.set(-3.85, 3.5, -1.25)
@@ -447,7 +465,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       // Native hit areas and picking use the pose before renderer.render does.
       // Reduced motion may draw only this frame, so no stale view matrix can remain.
       camera.updateMatrixWorld()
-      world?.update(
+      const pose = world?.update(
         navigationRef.current.progress.current,
         visibleTime,
         homeLook,
@@ -459,7 +477,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           return !hit || hit.distance >= camera.position.distanceTo(point) - 0.004
         },
       )
-      let changing = false
+      // A 180 ms hop would fit in only three or four idle frames.
+      let changing = Boolean(unified && !isReduced() && pose?.hopping)
       const wallCamera = camera.position
       for (const wall of walls) {
         const outside = wallCamera[wall.axis] * wall.sign > (wall.axis === "x" ? 1.95 : 1.5)
@@ -521,7 +540,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         // The room is behind the eye here. Its studio environment and second sun
         // must not light every leaf in the valley, or differ from the baked atlas.
         const outdoors = unified && camera.position.z > 12
-        scene.environment = outdoors ? null : environment.texture
+        scene.environment = outdoors ? null : lighting
         daylight.visible = !outdoors
         taskLight.visible = !outdoors
         renderer.info.reset()
@@ -530,7 +549,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           reportedReady = true
           latest.current.onReady()
         }
-        if (unified && document.documentElement.dataset.startupPhase === "ready") startRiver()
+        if (unified) startRiver()
         updateLabels()
         // Standard DOM diagnostics; no global debug API or persistent counters.
         canvas!.dataset.triangles = String(renderer.info.render.triangles)
@@ -777,14 +796,25 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     observer.observe(host)
     resize()
 
-    void prepareRoom(unified)
-      .then(async (room) => {
+    void Promise.all([prepareRoom(unified), roomLighting()])
+      .then(async ([room, bakedLight]) => {
         if (disposed) {
+          bakedLight?.dispose()
           disposeModel(room.model)
           room.trees.clear()
           return
         }
         model = room.model
+        if (bakedLight) lighting = bakedLight
+        else {
+          const environmentScene = new RoomEnvironment()
+          const pmrem = new THREE.PMREMGenerator(renderer)
+          environment = pmrem.fromScene(environmentScene, 0.04)
+          environmentScene.dispose()
+          pmrem.dispose()
+          lighting = environment.texture
+        }
+        scene.environment = lighting
         for (const [mesh, tree] of room.trees) hitTrees.set(mesh, tree)
         scene.add(model)
         if (unified) {
@@ -880,7 +910,23 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           basePositions.set(object, object.position.clone())
           anchors.set(id, anchor)
         }
-        await renderer.compileAsync(scene, camera)
+        performance.mark("site:compile")
+        // Upload the maps while the shader compiler is working, not during
+        // the first visible frame. Don't re-upload the live fallback PMREM.
+        const upload = async () => {
+          let slice = performance.now()
+          for (const texture of [...bakedTextures, ...(world?.textures ?? [])]) {
+            if (disposed) return
+            renderer.initTexture(texture)
+            if (performance.now() - slice > 6) {
+              await new Promise((resolve) => setTimeout(resolve, 0))
+              slice = performance.now()
+            }
+          }
+        }
+        if (bakedLight) renderer.initTexture(bakedLight)
+        await Promise.all([compileScene(renderer, scene, camera, () => disposed), upload()])
+        performance.mark("site:compiled")
         if (disposed) return
         ready = true
         update()
@@ -926,7 +972,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       nodeGeometry.dispose()
       nodeMaterial.dispose()
       daylight.shadow.dispose()
-      environment.dispose()
+      if (environment) environment.dispose()
+      else lighting?.dispose()
       renderer.dispose()
       // Strict Mode reuses the connected canvas immediately after effect cleanup.
       // Losing that context asynchronously would also kill the replacement renderer.

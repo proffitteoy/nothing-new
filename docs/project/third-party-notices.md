@@ -22,6 +22,7 @@ title: 第三方代码与授权说明
 - 地板：[Laminate Floor 02](https://polyhaven.com/a/laminate_floor_02)，Charlotte Baglioni（摄影）、Dario Barresi（处理），官方尺度 1.7 m × 1.7 m，沿用同一 CC0 许可。
 - 修改：官方 1K glTF 封装为自包含 GLB；家具在离线构建时定比例摆放、冻结姿态，并对台灯与柜体减面。木纹使用官方 2K 色彩图和粗糙度图。最终保留 PBR 材质通道，以 Meshopt / WebP 压缩进项目页 GLB，不在浏览器请求 Poly Haven。
 - 这些家具与纹理不再宣称为本站原创。房间布局、项目映射、其他自制物件及原创屏幕示意继续由本站维护。
+- `public/projects-room/light-r184.bin` 是由 [Three.js r184 的 RoomEnvironment](https://github.com/mrdoob/three.js/blob/r184/examples/jsm/environments/RoomEnvironment.js)（MIT）生成的中性环境光数据。可用 `node scripts/encode-project-room.mjs --lighting` 配合 Playwright 和 Chromium 重新烘焙。
 
 ## 首页连续河谷与独立 WebGPU 作者场景（2026-11-28）
 

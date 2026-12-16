@@ -83,7 +83,8 @@ export default function HomeScenePoster() {
       className={styles.poster}
       hidden={enabled && sceneStatus === "ready"}
       data-home-artwork={
-        sceneStatus === "ready" || posterStatus === "ready"
+        sceneStatus === "ready" ||
+        (posterStatus === "ready" && (!enabled || sceneStatus === "error"))
           ? "ready"
           : sceneStatus === "error" && posterStatus === "error"
             ? "error"
