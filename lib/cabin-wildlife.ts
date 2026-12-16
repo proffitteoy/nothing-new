@@ -2,6 +2,7 @@ import * as THREE from "three"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { riverLevel } from "./river-shore"
 import { lakeMaterial } from "./lake-islands"
+import { sampleSpectralFamily, spectralParameterAt, SPECTRAL_PLAYBACK_RATE } from "./spectral-field"
 
 const gravity = 9.81
 
@@ -92,7 +93,44 @@ function animalParts() {
       rgb.setXYZ(i, rgb.getX(i) * fade, rgb.getY(i) * fade, rgb.getZ(i) * fade)
     }
   }
-  return { parts, part, joint, profile, feather }
+  const p = new THREE.Vector3(),
+    paint = new THREE.Color()
+  const tex = new THREE.Vector2()
+  // Closed cross sections. t runs along the spine or quill, (c,s) around it.
+  function surface(
+    rows: number,
+    n: number,
+    sample: (t: number, c: number, s: number) => void,
+    skin = false,
+  ) {
+    const points: number[] = [],
+      colors: number[] = [],
+      uv: number[] = [],
+      indices: number[] = []
+    for (let i = 0; i <= rows; i++) {
+      const t = 0.5 - 0.5 * Math.cos((i * Math.PI) / rows)
+      for (let j = 0; j < n; j++) {
+        const a = (2 * Math.PI * j) / n
+        sample(t, Math.cos(a), Math.sin(a))
+        p.toArray(points, points.length)
+        paint.toArray(colors, colors.length)
+        if (skin) uv.push(tex.x, tex.y)
+        else uv.push(2 + t, Math.cos(a))
+        const k = i * n + j,
+          next = i * n + ((j + 1) % n)
+        if (i) indices.push(k - n, k, next, next, next - n, k - n)
+      }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
+    g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2))
+    g.setIndex(indices)
+    g.computeVertexNormals()
+    parts.push(g)
+  }
+
+  return { parts, part, joint, profile, feather, surface, p, paint, tex }
 }
 
 function contactShade() {
@@ -115,7 +153,7 @@ function contactShade() {
 }
 
 export function xuanling() {
-  const { parts, part, joint, profile } = animalParts()
+  const { parts, part, joint, profile, surface, p, paint, tex } = animalParts()
   const bird = new THREE.Group()
   const step = THREE.MathUtils.smoothstep
   const ink = new THREE.Color(0x18203f)
@@ -123,43 +161,6 @@ export function xuanling() {
   const sky = new THREE.Color(0x73cdf5)
   const pearl = new THREE.Color(0xfff9f4)
   const violet = new THREE.Color(0xa48cce)
-  const p = new THREE.Vector3(),
-    paint = new THREE.Color()
-  let longitude = 0
-  // Closed cross sections. t runs along the spine or quill, (c,s) around it.
-  function surface(
-    rows: number,
-    n: number,
-    sample: (t: number, c: number, s: number) => void,
-    skin = false,
-  ) {
-    const points: number[] = [],
-      colors: number[] = [],
-      uv: number[] = [],
-      indices: number[] = []
-    for (let i = 0; i <= rows; i++) {
-      const t = 0.5 - 0.5 * Math.cos((i * Math.PI) / rows)
-      for (let j = 0; j < n; j++) {
-        const a = (2 * Math.PI * j) / n
-        sample(t, Math.cos(a), Math.sin(a))
-        p.toArray(points, points.length)
-        paint.toArray(colors, colors.length)
-        if (skin) uv.push(4 + longitude, p.y)
-        else uv.push(2 + t, Math.cos(a))
-        const k = i * n + j,
-          next = i * n + ((j + 1) % n)
-        if (i) indices.push(k - n, k, next, next, next - n, k - n)
-      }
-    }
-    const g = new THREE.BufferGeometry()
-    g.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
-    g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
-    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2))
-    g.setIndex(indices)
-    g.computeVertexNormals()
-    parts.push(g)
-  }
-
   // One contour from the belly to the crown. Each station is
   // [height, front, back, half breadth], in millimetres.
   const stations = [
@@ -184,7 +185,7 @@ export function xuanling() {
     3,
   )
   function breast(y: number, c: number, s: number) {
-    longitude = Math.acos(c) / Math.PI
+    tex.set(4 + Math.acos(c) / Math.PI, y)
     const [front, back, r] = section.evaluate(y)
     const x = back + (front - back) * (0.5 + 0.5 * c)
     const down = 1 - step(y, 76, 112)
@@ -552,9 +553,17 @@ export function xuanling() {
   return bird
 }
 
-// Time in seconds, trajectory in the bird's local millimetres. The two
-// flights have equal duration and opposite velocities. See also redSquirrel.
-export function perchMotion(bird: THREE.Group) {
+// Each time slot owns one event, with enough resting time on both sides.
+// R2 selects the parameters, never the frame number. The two adjacent slots
+// share the very same landing mark, even after seeking backwards.
+function encounter(t: number, span: number, seed: number) {
+  const i = Math.floor(t / span)
+  const { u, v } = spectralParameterAt(13 * i + seed)
+  const offset = 0.5 + 0.5 * Math.sin(2 * Math.PI * u + 3 * Math.cos(2 * Math.PI * v))
+  return { i, elapsed: t - span * i, u, v, offset }
+}
+
+export function perchMotion(bird: THREE.Group, index = 0) {
   const hop = bird.getObjectByName("xuanling-hop")!
   const feet = bird.getObjectByName("xuanling-feet")!
   const shade = bird.getObjectByName("perch-shadow") as THREE.Mesh<
@@ -641,42 +650,48 @@ export function perchMotion(bird: THREE.Group) {
   const up = new THREE.Vector3(),
     inverse = new THREE.Quaternion()
   return (t: number) => {
-    const phase = THREE.MathUtils.euclideanModulo(t, 13.6)
-    const duration = 0.18
-    const u = THREE.MathUtils.clamp((phase - 3.4) / duration, 0, 1)
-    const v = THREE.MathUtils.clamp((phase - 9.42) / duration, 0, 1)
-    const air = 4 * (u * (1 - u) + v * (1 - v))
+    const { i, elapsed, u, v, offset } = encounter(t, 6.8, 17 + index)
+    const mark = (n: number) => {
+      if (!index && n >= 0 && n <= 2) return n === 1 ? 96 : 0
+      const r = spectralParameterAt(11 * n + index).u
+      return n % 2 ? 61 + 35 * r : 32 * r
+    }
+    const first = !index && (i === 0 || i === 1)
+    const start = first ? 3.4 - 0.78 * i : 1.18 + 4.1 * offset
+    const duration = first ? 0.18 : 0.124 + 0.064 * u
+    const dt = elapsed - start
+    const f = THREE.MathUtils.clamp(dt / duration, 0, 1)
+    const air = 4 * f * (1 - f)
     const height = ((gravity * duration ** 2) / 8) * air
     // Impulse at takeoff, free flight y = g τ (T - τ) / 2, then absorption.
-    const compress = (start: number) => {
-      const d = Math.abs(phase - start - duration / 2) - duration / 2
-      return d > 0 && d < 0.2 ? Math.sin((Math.PI * d) / 0.2) ** 2 : 0
-    }
-    const crouch = compress(3.4) + compress(9.42)
+    const d = Math.max(-dt, dt - duration)
+    const crouch = d > 0 && d < 0.2 ? Math.sin((Math.PI * d) / 0.2) ** 2 : 0
     // The sill slopes, and the narrow layout scales the model. Gravity
     // stays vertical in world metres in either case.
     up.set(0, 1, 0).applyQuaternion(inverse.copy(bird.quaternion).invert())
-    shade.position.x = 96 * (u - v)
+    shade.position.x = THREE.MathUtils.lerp(mark(i), mark(i + 1), f)
     hop.position.set(shade.position.x, 0, 0).addScaledVector(up, height / bird.scale.y)
     shade.scale.set(1 + 0.21 * air, 1 + 0.21 * air, 1)
     shade.material.uniforms.opacity.value = 0.56 / (1 + 1.7 * air)
-    const breath = Math.sin(5.2 * t + 0.18 * Math.sin(1.67 * t))
-    const dip = (s: number) => Math.max(0, Math.sin(1.46 * s)) ** 16
+    const look = sampleSpectralFamily(spectralParameterAt(7 + index), 1.47 * t)
+    const breath = Math.sin(5.2 * t + 0.65 * look.y)
+    const dip = (s: number) => Math.max(0, Math.sin(1.46 * s + 2.4 * look.x)) ** 16
     const tuck = 7 * crouch + 4 * air
     feet.scale.y = 1 - tuck / 36
     body.position.y = 1.15 * breath - tuck
-    const glance = (s: number) => Math.tanh(3 * Math.sin(1.25 * s) + Math.sin(3.33 * s))
-    head.rotation.y = 0.32 * glance(t - 1.1) + 0.07
+    head.rotation.y = 0.37 * Math.tanh(4 * look.y + look.x) + 0.07
     head.rotation.z = 0.037 - 0.37 * dip(t) + 0.024 * breath
-    head.rotation.x = 0.115 * Math.sin(1.69 * t)
+    head.rotation.x = 0.16 * look.x
     head.position.y = 123 - 3 * dip(t)
-    const blink = Math.sin(0.84 * t + 0.14 * Math.sin(t) - 0.88)
+    const blink = Math.sin(0.84 * t + 0.43 * look.y - 0.88)
     eyes.scale.y = 1 - 0.97 * Math.exp(-((blink * 19) ** 2))
     tail.rotation.z =
       0.075 - 0.29 * dip(t - 0.12) + 0.043 * Math.sin(3.51 * t) + 0.17 * air - 0.14 * crouch
     tail.rotation.y = -0.16 * head.rotation.y
     left.rotation.x =
-      0.026 * breath - 0.37 * air - 0.15 * Math.max(0, Math.cos(t * 1.16 + 1.8)) ** 24
+      0.026 * breath -
+      (0.26 + 0.17 * v) * air -
+      0.15 * THREE.MathUtils.smoothstep(look.x, 0.32, 0.67)
     right.rotation.x = -left.rotation.x
     left.rotation.z = right.rotation.z = -0.03 * breath + 0.06 * dip(t - 0.1) - 0.12 * air
     head.updateMatrix()
@@ -685,148 +700,504 @@ export function perchMotion(bird: THREE.Group) {
 }
 
 export function redSquirrel() {
-  const { part, joint, feather } = animalParts()
-  const rust = 0xb54213,
-    gold = 0xde6923,
-    cream = 0xffdc9c
+  const { part, joint, surface, p, paint, tex, parts } = animalParts()
   const animal = new THREE.Group()
   animal.name = "sill-squirrel"
   animal.scale.setScalar(0.001)
-  part(rust, -8, 85, 0, 88, 51, 48, 1.22)
-  part(cream, 22, 89, 0, 65, 32, 37, 1.34)
-  for (const s of [-1, 1]) {
-    part(0xc85317, -6, 47, 32 * s, 45, 40, 27, -0.42)
-    part(0x8b2e13, 18, 9, 35 * s, 38, 9, 14, 0.04)
-    part(gold, 42, 111, 30 * s, 39, 12, 13, -0.5)
-    part(0x853114, 77, 108, 17 * s, 16, 8, 9, 0.75)
+  const step = THREE.MathUtils.smoothstep
+  const chestnut = new THREE.Color(0x713827),
+    copper = new THREE.Color(0xc16a36),
+    honey = new THREE.Color(0xe6a262),
+    ivory = new THREE.Color(0xffedcd)
+  // Stations from the pelvis up to the nape, then the jaw up to the brow.
+  // Between the shoulders and the haunches the flanks narrow independently.
+  function coat(stations: number[][], face = false) {
+    const curve = new THREE.CubicInterpolant(
+      new Float32Array(stations.map((r) => r[0])),
+      new Float32Array(stations.flatMap((r) => r.slice(1))),
+      3,
+    )
+    surface(
+      42,
+      56,
+      (t, c, s) => {
+        const y = THREE.MathUtils.lerp(stations[0][0], stations[stations.length - 1][0], t)
+        const [front, back, r] = curve.evaluate(y)
+        const cheek = face ? Math.exp(-(((y + 8) / 14) ** 2)) : 0
+        const muzzle = cheek * c ** 6 * step(c, 0, 1)
+        const x = back + (front - back) * (0.5 + 0.5 * c) + 10 * muzzle
+        p.set(x, y, r * s * (1 + 0.23 * cheek * c))
+        const a = Math.acos(c)
+        const grain = 0.019 * Math.sin(21 * a + 0.12 * y) + 0.016 * Math.cos(36 * a - y * 0.23)
+        paint.lerpColors(chestnut, copper, step(c, -0.91, 0.54))
+        if (face) {
+          const eye = ((x - 24) / 18) ** 2 + ((y - 10) / 15) ** 2
+          paint
+            .lerp(honey, 0.53 * cheek + 0.34 * step(y, 9, 40))
+            .lerp(ivory, 1 - step(y - 9 * c + grain * 78, -22, -12))
+            .lerp(ivory, 0.87 * (1 - step(eye, 0.33, 1.1)))
+            .lerp(chestnut, 1 - step(eye, 0.42, 0.61))
+        } else {
+          paint
+            .lerp(honey, 0.46 * step(c, -0.17, 0.6))
+            .lerp(ivory, step(c + grain - 0.08 * Math.sin(0.048 * y), 0.55, 0.68))
+            .multiplyScalar(0.57 + 0.43 * step(y, 12, 66) - 0.26 * step(y, 112, 137))
+        }
+        tex.set(2 + a / Math.PI, face ? y + 0.62 * x : y - 0.27 * x)
+      },
+      true,
+    )
+  }
+  coat([
+    [7, -24, -24, 0],
+    [13, 7, -55, 30],
+    [34, 30, -68, 45],
+    [56, 38, -69, 48],
+    [86, 45, -54, 42],
+    [113, 46, -31, 36],
+    [136, 43, -13, 29],
+    [155, 27, 4, 14],
+    [158, 17, 17, 0],
+  ])
+  // Bent tapered limbs and digits. Rows give the centres and radius of
+  // transverse sections. The moving frame follows the tendon around the nut.
+  const axis = new THREE.Vector3(),
+    lateral = new THREE.Vector3(),
+    radial = new THREE.Vector3()
+  function limb(rows: number[][], root: number, tip: number, n = 8) {
+    const line = new THREE.CatmullRomCurve3(rows.map(([x, y, z]) => new THREE.Vector3(x, y, z)))
+    const base = new THREE.Color(root),
+      end = new THREE.Color(tip)
+    const tangent = line.getTangent(0.5)
+    const reference =
+      Math.abs(tangent.z) > Math.abs(tangent.x)
+        ? new THREE.Vector3(1, 0, 0)
+        : new THREE.Vector3(0, 0, -1)
+    const thickness = new THREE.CubicInterpolant(
+      new Float32Array(rows.map((_, i) => i)),
+      new Float32Array(rows.map((r) => r[3])),
+      1,
+    )
+    surface(
+      (rows.length - 1) * (n > 10 || n === 4 ? 6 : 2),
+      n,
+      (t, c, s) => {
+        const radius = Math.max(0, thickness.evaluate(t * (rows.length - 1))[0])
+        line.getPoint(t, p)
+        line.getTangent(t, axis)
+        lateral.crossVectors(axis, reference).normalize()
+        radial.crossVectors(lateral, axis)
+        p.addScaledVector(lateral, radius * c).addScaledVector(radial, radius * s)
+        paint.lerpColors(base, end, t)
+        tex.set(2 + Math.acos(c) / Math.PI, t * 50)
+      },
+      true,
+    )
+  }
+  for (const side of [-1, 1]) {
+    // Hock, long metatarsals and four load-bearing toes.
+    surface(
+      22,
+      28,
+      (t, c, s) => {
+        const a = 2 * t - 1,
+          r = Math.sqrt(1 - a * a)
+        const x = 42 * r * c,
+          y = 34 * a
+        p.set(-15 + 0.92 * x - 0.56 * y, 44 + 0.56 * x + 0.92 * y, side * 28 + 29 * r * s)
+        paint.lerpColors(chestnut, copper, 0.5 + 0.35 * a + 0.18 * c)
+        tex.set(2 + Math.acos(c) / Math.PI, y - 0.4 * x)
+      },
+      true,
+    )
+    limb(
+      [
+        [-41, 20, side * 33, 0],
+        [-27, 14, side * 34, 13],
+        [10, 10, side * 35, 10],
+        [35, 7, side * 35, 7],
+        [42, 6, side * 35, 0],
+      ],
+      0x7f3f29,
+      0xc37a49,
+      14,
+    )
     for (let i = 0; i < 4; i++) {
-      part(0x713221, 51, 5, s * (26 + 5 * i), 12, 2.6, 2.4, -0.11)
-      part(0x8c431a, 83, 105 + i * 4, s * 16, 10, 2.6, 3.3, 0.45)
-      feather(i % 2 ? 0xae4e21 : 0xde7932, 9 - i * 5, 68 + i * 6, 44 * s, 21, 4, 1.26)
+      const z = side * (26 + 6 * i),
+        x = 53 - 2 * (i - 1.4) ** 2
+      limb(
+        [
+          [25, 7, side * 35, 3],
+          [38, 6, z, 4.2],
+          [x - 3, 4, z, 3],
+          [x, 3, z, 1.7],
+          [x + 4, 0.5, z, 0],
+        ],
+        0xad6336,
+        0x47251a,
+      )
     }
   }
-  part(0x8c481c, 78, 114, 0, 18, 21, 17)
-  part(0x582714, 78, 126, 0, 19, 10, 19)
   const body = joint()
-  part(gold, 7, 9, 0, 50, 42, 45, -0.18)
-  part(cream, 33, -7, 0, 32, 21, 31, -0.31)
-  part(0x382024, 61, 0, 0, 7, 5, 10)
+  body.name = "squirrel-coat"
+  // The paws and the acorn pivot together about the shoulders.
   for (const s of [-1, 1]) {
-    part(rust, -14, 48, s * 24, 14, 32, 13, 0.24)
-    part(0x6d2517, -18, 68, s * 26, 7, 24, 7, 0.31)
-    part(0xef9b68, -4, 50, s * 31, 6, 18, 6, 0.23)
-    part(0xffc583, 26, 9, s * 38, 13, 15, 5)
-    part(0x241312, 27, 11, s * 40, 11, 12, 7)
-    part(0xffffff, 30, 15, s * 46, 3, 3, 2)
-    for (let i = 0; i < 5; i++) {
-      feather(
-        i % 2 ? rust : 0x712716,
-        -18 + i * 2,
-        65 + 4 * Math.sin(i * 3),
-        s * (25 + i * 1.3),
-        25,
-        2.1,
-        1.8 + i * 0.06,
+    limb(
+      [
+        [-4, 113, 21 * s, 0],
+        [11, 107, 27 * s, 16],
+        [32, 91, 34 * s, 13],
+        [44, 89, 32 * s, 10],
+        [54, 94, 26 * s, 8],
+        [68, 100, 17 * s, 7],
+        [75, 103, 16 * s, 0],
+      ],
+      0xbd6431,
+      0x76331f,
+      16,
+    )
+    for (let i = 0; i < 4; i++) {
+      const y = 94 + 4 * i
+      limb(
+        [
+          [62, y - 1, 19 * s, 2],
+          [71, y, 17 * s, 2.5],
+          [79, y + 2, 13 * s, 2],
+          [84, y + 2, 9 * s, 1],
+          [85, y, 7 * s, 0],
+        ],
+        0xa85630,
+        0x4e271f,
       )
-      const whisker = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(49, -4, 14 * s),
-        new THREE.Vector3(56 - i * 2, i * 3 - 9, 37 * s),
-        new THREE.Vector3(45 - i * 4, 6 * i - 19, 60 * s),
-      ])
-      part(0x6c3a2e, 0, 0, 0, 1, 1, 1, 0, new THREE.TubeGeometry(whisker, 5, 0.47, 4))
+    }
+  }
+  const bark = new THREE.Color(0x593726),
+    shell = new THREE.Color(0xb87938)
+  surface(
+    20,
+    40,
+    (t, c, s) => {
+      const a = Math.acos(c)
+      const w = 16 * Math.sin(Math.PI * t) ** 0.63 * (0.69 + 0.56 * t)
+      p.set(72 + w * c, 83 + 39 * t, w * s)
+      paint.lerpColors(bark, shell, t).multiplyScalar(1 + 0.1 * Math.cos(a * 15) + 0.08 * s)
+      tex.set(0, 0)
+    },
+    true,
+  )
+  surface(
+    14,
+    48,
+    (t, c, s) => {
+      const scale =
+        Math.sin(21 * Math.acos(c) + Math.floor(t * 5) * 3.14) * Math.sin(5 * Math.PI * t) ** 2
+      const w = (17 + 0.78 * scale) * Math.sin(Math.PI * t) ** 0.47
+      p.set(72 + w * c, 108 + 16 * t, w * s)
+      paint.copy(bark).lerp(honey, 0.28 + 0.19 * scale)
+      tex.set(0, 0)
+    },
+    true,
+  )
+  limb(
+    [
+      [72, 121, 0, 2.6],
+      [73, 125, 0, 2],
+      [78, 128, 0, 1],
+      [80, 127, 0, 0],
+    ],
+    0x74432a,
+    0x60301c,
+  )
+  const paws = joint()
+  paws.geometry.translate(-12, -108, 0)
+  paws.position.set(12, 108, 0)
+  paws.name = "squirrel-paws"
+
+  coat(
+    [
+      [-28, 14, 14, 0],
+      [-24, 35, -10, 21],
+      [-17, 48, -26, 32],
+      [-7, 52, -34, 37],
+      [7, 48, -36, 36],
+      [21, 40, -33, 32],
+      [33, 28, -25, 24],
+      [40, 12, -12, 12],
+      [42, 1, 1, 0],
+    ],
+    true,
+  )
+  part(0x37201e, 61, -5, 0, 4.6, 3.9, 6.1, 0, new THREE.SphereGeometry(1, 20, 12))
+  for (const side of [-1, 1]) {
+    part(0x1c1110, 64.3, -4.8, side * 2.5, 1.4, 1.2, 1.45)
+    limb(
+      [
+        [63, -7, 0, 0.56],
+        [60, -12, 0, 0.58],
+        [56, -15, side * 6, 0.59],
+        [50, -15, side * 14, 0],
+      ],
+      0x36201e,
+      0x6e3622,
+      5,
+    )
+    for (let i = 0; i < 6; i++) {
+      const y = -6 - i * 1.28
+      limb(
+        [
+          [53 - i, y, side * 12, 0.32],
+          [61 - i * 1.8, y + 4 - i * 0.83, side * 30, 0.23],
+          [60 - i * 4, y + 7 - 2 * i, side * 49, 0.135],
+          [50 - 6 * i, y + 12 - 5 * i, side * (61 + i), 0],
+        ],
+        0x583326,
+        0xd8a465,
+        4,
+      )
     }
   }
   const head = joint()
-  head.position.set(27, 155, 0)
-  const curl = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(),
-    new THREE.Vector3(-83, 12, 0),
-    new THREE.Vector3(-123, 93, 0),
-    new THREE.Vector3(-102, 170, 0),
-    new THREE.Vector3(-41, 202, 0),
-    new THREE.Vector3(-7, 181, 0),
-  ])
-  const plume = new THREE.TubeGeometry(curl, 32, 1, 16)
-  const p = plume.getAttribute("position")
-  const v = new THREE.Vector3(),
-    centre = new THREE.Vector3()
-  for (let i = 0; i < p.count; i++) {
-    const t = Math.floor(i / 17) / 32
-    curl.getPointAt(t, centre)
-    const radius = (1 - t) * 12 + 48 * Math.sin(Math.PI * t) ** 0.62
-    v.fromBufferAttribute(p, i)
-      .sub(centre)
-      .multiplyScalar(radius * (1 + 0.046 * Math.cos(i * 4.8)))
-      .add(centre)
-    p.setXYZ(i, v.x, v.y, v.z * 0.72)
+  head.name = "squirrel-head"
+  head.position.set(27, 154, 0)
+  for (const side of [-1, 1]) {
+    // The cornea faces partly forwards. A fine dark lid surrounds the iris.
+    function lens(tint: number, x: number, y: number, z: number, w: number, h: number, d: number) {
+      part(
+        tint,
+        x - 0.91,
+        y,
+        (z - 1.6) * side,
+        1,
+        1,
+        1,
+        0,
+        new THREE.SphereGeometry(1, 24, 16).scale(w, h, d).rotateY(0.54 * side),
+      )
+    }
+    lens(0x522b20, 24, 0, 30.2, 11.9, 11, 5.2)
+    lens(0xa6652c, 24.7, -0.6, 31.6, 10.35, 9.6, 5.3)
+    lens(0x160f13, 25.6, 0.4, 32.5, 9.35, 9.3, 5)
+    lens(0xfff7e6, 30, 3.7, 35.1, 2.23, 2.06, 0.66)
+    lens(0xc3dbe2, 24.6, -2, 37, 0.97, 0.84, 0.6)
   }
-  plume.computeVertexNormals()
-  part(rust, 0, 0, 0, 1, 1, 1, 0, plume)
-  const color = plume.getAttribute("color")
-  const c = new THREE.Color(),
-    chestnut = new THREE.Color(0x832710),
-    tip = new THREE.Color(0xf38c40)
-  for (let i = 0; i < color.count; i++) {
-    c.lerpColors(chestnut, tip, 0.16 + (0.5 * i) / color.count + 0.1 * Math.sin(23.5 * i))
-    color.setXYZ(i, c.r, c.g, c.b)
-  }
-  // Guard hairs lean with the tangent instead of forming a uniform tube.
-  for (let i = 0; i < 165; i++) {
-    const t = 0.16 + 0.79 * (i / 165)
-    curl.getPointAt(t, centre)
-    curl.getTangentAt(t, v)
-    const a = i * 2.4,
-      radius = 12 * (1 - t) + 46 * Math.sin(t * Math.PI) ** 0.62
-    const along = radius * Math.sin(a)
-    feather(
-      i % 3 ? 0xbd5925 : 0xee9248,
-      centre.x - v.y * along,
-      centre.y + v.x * along,
-      radius * 0.72 * Math.cos(a),
-      17 + 6 * Math.cos(i * 7),
-      3.8,
-      Math.atan2(v.y, v.x) + 0.35 * Math.sin(a),
+  const eyes = joint()
+  eyes.name = "squirrel-eyes"
+  eyes.position.y = 10
+  eyes.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.23 })
+  head.add(eyes)
+  const ears = [-1, 1].map((side) => {
+    // A cupped pinna with a folded, pale rim and a swept brush of dark hair.
+    const rose = new THREE.Color(0xe49a78)
+    surface(
+      23,
+      32,
+      (t, c, s) => {
+        const w = Math.sin(Math.PI * t) ** 0.61 * (18 - 6 * t)
+        const edge = step(Math.abs(s), 0.69, 0.95)
+        const front = w * c * (0.33 + 0.36 * edge) - 4 * c * c * step(c, 0, 1)
+        p.set(-12 * t + front - 0.49 * s * w * side, 44 * t, side * (6 * t + 0.54 * front) + w * s)
+        paint
+          .lerpColors(chestnut, copper, 1 - t)
+          .lerp(rose, step(c, 0.12, 0.58) * step(t, 0, 0.45))
+          .lerp(honey, edge * 0.74)
+        tex.set(2 + Math.acos(c) / Math.PI, 44 * t)
+      },
+      true,
     )
+    for (let i = 0; i < 19; i++) {
+      const q = spectralParameterAt(i + 11)
+      const z = (q.u - 0.5) * 18
+      limb(
+        [
+          [-12 - 0.52 * z * side, 28, side * 2 + z, 0.7],
+          [-13 - 0.47 * z * side, 36, side * 3.5 + 0.78 * z, 1.5],
+          [-16 - 0.39 * z * side, 42, side * 4 + 0.7 * z, 1.18],
+          [-16 - q.v * 9 - 0.35 * z * side, 44 + q.u * 5 + q.v * 11, side * 7 + 0.86 * z, 0],
+        ],
+        i % 3 ? 0x8f4525 : 0xbc7034,
+        0x48241c,
+        5,
+      )
+    }
+    const ear = joint()
+    ear.position.set(-10, 25, side * 21)
+    ear.name = side > 0 ? "squirrel-ear-left" : "squirrel-ear-right"
+    head.add(ear)
+    return ear
+  })
+  // Sweep the brush along a bent spine. Fur grows towards the tip, with
+  // longer silver guard hairs on the outside of the curl.
+  const curl = new THREE.CatmullRomCurve3(
+    [
+      [0, 0],
+      [-48, -3],
+      [-102, 23],
+      [-119, 79],
+      [-117, 142],
+      [-91, 194],
+      [-46, 210],
+      [-12, 194],
+    ].map(([x, y]) => new THREE.Vector3(x, y, 0)),
+  )
+  const brush = new THREE.Vector3()
+  function fur(t: number, c: number, s: number) {
+    curl.getPointAt(t, p)
+    curl.getTangentAt(t, axis)
+    const a = Math.acos(c)
+    const wave = Math.sin(17 * a - 4 * t) + 0.5 * Math.cos(37 * a + 6 * t)
+    const r = 15 * (1 - t) + (40 + 14 * step(t, 0.22, 0.65)) * Math.sin(Math.PI * t) ** 0.68
+    brush.set(-axis.y * c, axis.x * c, -0.79 * s)
+    p.addScaledVector(brush, r * (1 + 0.038 * wave))
+    paint
+      .lerpColors(chestnut, copper, 0.17 + 0.63 * t + 0.14 * wave)
+      .lerp(honey, 0.5 * step(c, 0.08, 0.96))
+      .lerp(ivory, 0.65 * step(t + 0.036 * wave, 0.81, 1))
+    tex.set(2 + a / Math.PI, t * 390)
   }
+  surface(56, 64, fur, true)
+  // Tapered strips share the surface normal so their edges catch skylight
+  // without reading as separate quills. All strands are one indexed mesh.
+  const points: number[] = [],
+    normals: number[] = [],
+    colors: number[] = [],
+    uv: number[] = [],
+    indices: number[] = []
+  for (let i = 0; i < 1370; i++) {
+    const { u, v } = spectralParameterAt(i)
+    const start = 0.035 + 0.89 * u,
+      angle = 2 * Math.PI * v
+    const length = (0.053 + 0.085 * Math.sin(13 * i) ** 2) * (1 - 0.53 * step(start, 0.79, 0.95))
+    const width = 0.45 + 1.6 * Math.cos(21 * i) ** 2
+    for (let j = 0; j <= 4; j++) {
+      const f = j / 4,
+        t = start + length * f
+      const a = angle + 0.035 * Math.sin(i + f * 2)
+      const k = points.length / 3
+      fur(t, Math.cos(a), Math.sin(a))
+      brush.normalize()
+      p.addScaledVector(brush, -2 + f * (6 + 7 * Math.cos(i * 34) ** 2))
+      paint.lerp(ivory, 0.06 * f * (1 + Math.sin(i * 73))).multiplyScalar(0.87 + 0.21 * Math.cos(i))
+      lateral.crossVectors(axis, brush).normalize()
+      for (const side of [-1, 1]) {
+        const d = side * width * (1 - f * f)
+        points.push(p.x + d * lateral.x, p.y + d * lateral.y, p.z + d * lateral.z)
+        brush.toArray(normals, normals.length)
+        paint.toArray(colors, colors.length)
+        uv.push(tex.x + side * 0.003, tex.y)
+      }
+      if (j) indices.push(k - 2, k - 1, k, k, k - 1, k + 1)
+    }
+  }
+  const strands = new THREE.BufferGeometry()
+  for (const [name, data] of Object.entries({
+    position: points,
+    color: colors,
+    normal: normals,
+    uv,
+  }))
+    strands.setAttribute(name, new THREE.Float32BufferAttribute(data, name === "uv" ? 2 : 3))
+  strands.setIndex(indices)
+  parts.push(strands)
   const tail = joint()
-  tail.position.set(-39, 53, 0)
+  tail.name = "squirrel-tail"
+  tail.position.set(-39, 52, 0)
+  body.material.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      "varying vec2 coat;\n" +
+      shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n coat=uv;")
+    shader.fragmentShader =
+      `varying vec2 coat;
+      float hair(float a){return sin(a)*(1.-smoothstep(1.,4.,fwidth(a)));}
+      ` +
+      shader.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `
+        #include <color_fragment>
+        float along=coat.y;
+        float across=(coat.x-2.)*157.+2.8*sin(along*.072+coat.x*8.)+.66*cos(along*.35+coat.x*42.);
+        float flow=across+.67*sin(across*.61+along*.104)+.24*sin(across*1.41-along*.2);
+        float guard=.32*hair(flow*1.83+along*.29)+.49*hair(flow*4.41-along*.33)+.43*hair(flow*9.58+along*.6);
+        guard+=.36*hair(11.1*flow+1.9*along+1.3*cos(.72*flow+along));
+        if(coat.x>1.5) diffuseColor.rgb*=1.+.43*guard+.06*hair(.61*flow+along*.17);
+      `,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `
+        float rim=1.-abs(dot(normal,normalize(vViewPosition)));
+        if(coat.x>1.5) outgoingLight+=.19*diffuseColor.rgb+vec3(.17,.083,.039)*pow(rim,3.);
+        #include <opaque_fragment>`,
+        )
+  }
   const shadow = contactShade()
   shadow.scale.set(1.35, 1.5, 1)
   const runner = new THREE.Group()
-  runner.add(body, head, tail)
+  runner.add(body, head, tail, paws)
   animal.add(runner, shadow)
   return {
     animal,
     update(seconds: number) {
-      // Two short ballistic bounds between feeding spots. The paws remain
-      // planted throughout each rest and the shadow stays on the sill.
-      const turn = Math.floor(seconds / 6.8)
-      const t = seconds - 6.8 * turn
-      const sign = turn % 2 ? -1 : 1
-      const flight = 0.238
-      let distance = 0,
-        rise = 0
-      for (const launch of [5.72, 6.08]) {
-        const u = THREE.MathUtils.clamp((t - launch) / flight, 0, 1)
-        distance += 0.39 * u
-        rise += 0.5 * gravity * flight * flight * u * (1 - u)
+      const { i, elapsed, u, v, offset } = encounter(seconds, 7.4, 37)
+      const mark = (n: number) => {
+        const spot = spectralParameterAt(n + 31)
+        const extent = 0.24 + 0.15 * Math.cos(6.28 * spot.u + 3.7 * spot.v)
+        return (n % 2 ? -1 : 1) * (n === 0 || n === 1 ? 0.39 : extent)
       }
-      animal.rotation.y = sign * 1.48 * (2 * THREE.MathUtils.smootherstep(t, 4.85, 5.64) - 1)
-      // Step towards the lip during the turn to clear the glass with the tail.
+      const from = mark(i),
+        to = mark(i + 1)
+      const launch = i === 0 ? 5.72 : 1.68 + 3.85 * offset
+      const t = elapsed - launch
+      const turn = THREE.MathUtils.smootherstep(t, -0.87, -0.08)
+      animal.rotation.y = Math.sign(from) * 1.48 * (2 * turn - 1)
       const facing = Math.cos(animal.rotation.y)
-      animal.position.set(-2.045 + 0.048 * facing, 0.878, -0.16 + sign * (0.39 - distance))
+      const distance = Math.abs(to - from)
+      const count = i === 0 ? 2 : distance < 0.38 ? 1 : v < 0.34 ? 3 : 2
+      const flight = i === 0 ? 0.238 : 0.142 + (0.19 * distance) / count + 0.038 * u
+      const interval = i === 0 ? 0.36 : flight + 0.08 + 0.17 * v
+      let advance = 0,
+        rise = 0,
+        crouch = 0
+      for (let j = 0; j < count; j++) {
+        const dt = t - j * interval
+        const f = THREE.MathUtils.clamp(dt / flight, 0, 1)
+        advance += f / count
+        rise += 0.5 * gravity * flight ** 2 * f * (1 - f)
+        const gap = Math.max(-dt, dt - flight)
+        if (gap > 0 && gap < 0.115) crouch += Math.sin((Math.PI * gap) / 0.115) ** 2
+      }
+      // Step toward the sill lip as the brush sweeps past the glass.
+      animal.position.set(
+        -2.045 + 0.048 * facing,
+        0.878,
+        -0.16 + THREE.MathUtils.lerp(from, to, advance),
+      )
       runner.position.y = rise * 1000
-      const crouch = Math.exp(-(((t - 5.67) / 0.09) ** 2)) + Math.exp(-(((t - 6.34) / 0.1) ** 2))
-      const tuck = rise / ((gravity * flight * flight) / 8)
-      runner.scale.y = 1 - 0.17 * crouch - 0.13 * tuck
-      runner.rotation.z = -0.24 * tuck
-      tail.rotation.y = 0.26 * Math.sin(3.4 * seconds) * (0.6 + 0.4 * tuck)
-      head.rotation.z =
-        -0.22 + 0.09 * Math.sin(17 * seconds) + 0.23 * Math.tanh(3 * Math.sin(1.59 * seconds))
-      head.rotation.y = 0.32 * Math.sin(seconds * 2.32)
-      tail.rotation.z =
-        0.09 * Math.sin(seconds * 2.1) + rise * 3 + 0.075 * crouch - 0.67 * facing ** 2
+      const tuck = rise / ((gravity * flight ** 2) / 8)
+      runner.scale.y = 1 - 0.115 * crouch - 0.11 * tuck
+      runner.rotation.z = -0.21 * tuck
+      const look = sampleSpectralFamily(spectralParameterAt(43), seconds * 1.21)
+      const listen = THREE.MathUtils.smoothstep(look.y + 0.34 * look.x, -0.12, 0.4)
+      const nibble = (1 - listen) * (1 - tuck)
+      const bite = nibble * Math.sin(seconds * 23 + 3 * look.y)
+      const breath = Math.sin(5.7 * seconds + 1.6 * look.x)
+      body.scale.y = 1 + 0.006 * breath
+      head.position.y = 154 + breath + 4 * listen
+      head.rotation.z = -0.21 + 0.34 * listen + 0.038 * bite - 0.09 * tuck
+      head.rotation.y = (0.22 + 0.5 * listen) * Math.tanh(3.1 * look.x)
+      head.rotation.x = 0.16 * look.y
+      paws.rotation.z = 0.054 * nibble - 0.18 * listen - 0.033 * bite + 0.14 * tuck
+      paws.rotation.y = 0.48 * head.rotation.y
+      eyes.scale.y =
+        1 - 0.96 * Math.exp(-((19 * (Math.sin(seconds * 0.89 + look.x * 0.54) - 0.47)) ** 2))
+      ears[0].rotation.x = 0.27 * look.x + 0.18 * listen
+      ears[1].rotation.x = 0.19 * look.y - 0.21 * listen
+      for (const ear of ears) ear.rotation.z = 0.14 - 0.24 * listen + 0.12 * tuck
+      tail.rotation.y = 0.32 * look.y + 0.16 * look.x + 0.12 * tuck
+      tail.rotation.z = -0.03 + 0.087 * look.x + 0.045 * breath - 0.26 * tuck - 0.51 * facing ** 2
       shadow.scale.x = 1.35 + rise * 3
+      shadow.material.uniforms.opacity.value = 0.56 / (1 + 1.7 * tuck)
+      return t > -0.88 && t < (count - 1) * interval + flight + 0.12
     },
   }
 }
@@ -925,20 +1296,24 @@ export function paddle(duck: THREE.Mesh, wake: THREE.Vector4, seconds: number, i
   const speed = 0.21 + 0.105 * 0.76 * Math.cos(0.76 * t)
   const accel = -0.105 * 0.76 ** 2 * Math.sin(0.76 * t)
   const s = Math.sin(a),
-    c = Math.cos(a),
-    drift = 0.14 * Math.sin(0.43 * seconds)
-  const x = -74.85 + 2.1 * s + drift,
-    z = 1010 + 1.28 * c
-  const vx = 2.1 * c * speed + 0.14 * 0.43 * Math.cos(0.43 * seconds),
-    vz = -1.28 * s * speed
-  const ax = 2.1 * (c * accel - s * speed ** 2) - 0.43 ** 2 * drift
-  const az = -1.28 * (s * accel + c * speed ** 2)
+    c = Math.cos(a)
+  const rate = SPECTRAL_PLAYBACK_RATE
+  const stream = sampleSpectralFamily(spectralParameterAt(13), seconds * rate)
+  const x = -74.85 + 2.1 * s + 0.31 * stream.x,
+    z = 1010 + 1.28 * c + 0.19 * stream.y
+  const vx = 2.1 * c * speed + 0.31 * rate * stream.dx,
+    vz = -1.28 * s * speed + 0.19 * rate * stream.dy
+  const ax = 2.1 * (c * accel - s * speed ** 2) + 0.31 * rate ** 2 * stream.ddx
+  const az = -1.28 * (s * accel + c * speed ** 2) + 0.19 * rate ** 2 * stream.ddy
   const yaw = Math.atan2(-vz, vx)
   // The local bill axis is +X. Use signed lateral acceleration, including
   // the drift, so the bird leans into a bend and its wake stays astern.
   const stroke = 3.8 * t + 0.4 * Math.sin(0.76 * t)
   const roll = Math.atan2(vx * az - vz * ax, gravity * Math.hypot(vx, vz))
-  const dip = Math.max(0, Math.sin(0.83 * t + 0.57)) ** 10
+  const feed = encounter(t, 6.3, 82 + index)
+  const bite = feed.i === 0 ? (Math.PI / 2 - 0.57) / 0.83 : 1.2 + 3.9 * feed.offset
+  const dip =
+    1 - THREE.MathUtils.smootherstep(Math.abs(feed.elapsed - bite), 0.08, 0.55 + 0.48 * feed.v)
   duck.position.set(x, riverLevel(z) + 0.008 * Math.sin(stroke), z)
   duck.rotation.set(
     roll + 0.037 * Math.cos(stroke * 0.5),
@@ -948,7 +1323,7 @@ export function paddle(duck: THREE.Mesh, wake: THREE.Vector4, seconds: number, i
   )
   const head = duck.getObjectByName("mallard-neck")!
   head.rotation.z = -0.98 * dip + 0.044 * Math.sin(stroke - 0.95)
-  head.rotation.y = 0.33 * Math.sin(1.48 * t) * (1 - dip)
+  head.rotation.y = 0.47 * Math.tanh(2 * stream.y + Math.sin(1.48 * t)) * (1 - dip)
   wake.set(x, z, Math.cos(yaw), -Math.sin(yaw))
 }
 
@@ -1014,48 +1389,55 @@ export function rainbowTrout(seconds: { value: number }) {
   }
   const ripples = [new THREE.Vector3(), new THREE.Vector3()]
   const cx = -74.88,
-    cz = 1006.8,
-    height = 0.41,
-    velocity = 2.28
-  const crossing = Math.sqrt((2 * height) / gravity)
-  const rate = (2 * Math.PI) / 9.3
+    cz = 1006.8
   const slope = riverLevel(cz + 1) - riverLevel(cz)
-  function swim(t: number) {
-    // Follow a closed orbit underwater. Only the submerged parts blend into
-    // the straight horizontal motion and free fall of the jump.
-    const a = t * rate
-    const angle = a + 1.365 * Math.sin(a) + 0.24 * Math.sin(2 * a)
-    const angularSpeed = rate * (1 + 1.365 * Math.cos(a) + 0.48 * Math.cos(2 * a))
-    const s = Math.sin(angle),
-      c = Math.cos(angle)
-    const u = THREE.MathUtils.clamp((Math.abs(t) - 0.32) / 0.47, 0, 1)
-    const blend = THREE.MathUtils.smootherstep(u, 0, 1)
-    const blendRate = (30 * u ** 2 * (1 - u) ** 2 * Math.sign(t)) / 0.47
-    const z = cz + 0.54 * (1 - c) * blend
-    const h = height - 0.5 * gravity * t * t
-    const depth = Math.tanh(h / 0.22)
-    fish.position.set(
-      cx + THREE.MathUtils.lerp(velocity * t, 1.19 * s, blend),
-      riverLevel(z) + (h >= 0 ? h : 0.22 * depth),
-      z,
-    )
-    // Product rule through the two underwater joins. During the jump
-    // these reduce exactly to (velocity, -g t, 0).
-    const vx =
-      THREE.MathUtils.lerp(velocity, 1.19 * c * angularSpeed, blend) +
-      (1.19 * s - velocity * t) * blendRate
-    const vz = 0.54 * (s * angularSpeed * blend + (1 - c) * blendRate)
-    const vy = slope * vz - gravity * t * (h >= 0 ? 1 : 1 - depth ** 2)
-    fish.rotation.set(0, Math.atan2(-vz, vx), Math.atan2(vy, Math.hypot(vx, vz)), "YXZ")
-  }
   return {
     fish,
     ripples,
     update() {
-      const t = THREE.MathUtils.euclideanModulo(seconds.value + 0.55, 9.3) - 4.65
-      swim(t)
-      ripples[0].set(cx - velocity * crossing, cz, t + crossing)
-      ripples[1].set(cx + velocity * crossing, cz, t - crossing)
+      const { i, elapsed, u, v, offset } = encounter(seconds.value, 9.3, 95)
+      const peak = i === 0 ? 4.1 : 2.91 + 3.48 * offset
+      const height = i === 0 ? 0.41 : 0.15 + 0.32 * v
+      const velocity = i === 0 ? 2.28 : 1.85 + 0.63 * u
+      const crossing = Math.sqrt((2 * height) / gravity)
+      const t = elapsed - peak
+      // Match the orbit's phase and rate at both submerged ends. The phase
+      // shift vanishes there, and is flat at the apex of each leap.
+      const span = t < 0 ? peak : 9.3 - peak
+      const w = Math.abs(t) / span
+      const shift = 4.65 - peak
+      const rate = (2 * Math.PI) / 9.3
+      const a = rate * (t - shift * THREE.MathUtils.smootherstep(w, 0, 1))
+      const da = rate * (1 - (shift * 30 * w ** 2 * (1 - w) ** 2 * Math.sign(t)) / span)
+      const angle = a + 1.365 * Math.sin(a) + 0.24 * Math.sin(2 * a)
+      const angularSpeed = da * (1 + 1.365 * Math.cos(a) + 0.48 * Math.cos(2 * a))
+      const s = Math.sin(angle),
+        c = Math.cos(angle)
+      const q = THREE.MathUtils.clamp((Math.abs(t) - 0.32) / 0.47, 0, 1)
+      const blend = THREE.MathUtils.smootherstep(q, 0, 1)
+      const blendRate = (30 * q ** 2 * (1 - q) ** 2 * Math.sign(t)) / 0.47
+      const launchX = i === 0 ? 0 : 0.48 * (v - 0.5),
+        launchZ = i === 0 ? 0 : 0.31 * (u - 0.5)
+      const line = launchX + velocity * t,
+        orbit = 0.54 * (1 - c)
+      const z = cz + THREE.MathUtils.lerp(launchZ, orbit, blend)
+      const h = height - 0.5 * gravity * t * t
+      const depth = Math.tanh(h / 0.22)
+      fish.position.set(
+        cx + THREE.MathUtils.lerp(line, 1.19 * s, blend),
+        riverLevel(z) + (h >= 0 ? h : 0.22 * depth),
+        z,
+      )
+      // Product rule through both blends. At the two water crossings
+      // the velocity is exactly (velocity, -g t, 0).
+      const vx =
+        THREE.MathUtils.lerp(velocity, 1.19 * c * angularSpeed, blend) +
+        (1.19 * s - line) * blendRate
+      const vz = 0.54 * s * angularSpeed * blend + (orbit - launchZ) * blendRate
+      const vy = slope * vz - gravity * t * (h >= 0 ? 1 : 1 - depth ** 2)
+      fish.rotation.set(0, Math.atan2(-vz, vx), Math.atan2(vy, Math.hypot(vx, vz)), "YXZ")
+      ripples[0].set(cx + launchX - velocity * crossing, cz + launchZ, t + crossing)
+      ripples[1].set(cx + launchX + velocity * crossing, cz + launchZ, t - crossing)
     },
   }
 }
@@ -1135,6 +1517,8 @@ function flyingBirds(time: { value: number }, swallow: boolean) {
     }
   }
   // Tapered body, tail and bill. The wings hinge beyond the shoulders.
+  const firstBody = positions.length / 3,
+    ring = 20
   for (const [z, radius, y] of [
     [-0.36, 0.108, 0.04],
     [-0.23, 0.033, 0.012],
@@ -1150,21 +1534,21 @@ function flyingBirds(time: { value: number }, swallow: boolean) {
     [0.34, 0.002, 0.016],
   ]) {
     const start = positions.length / 3
-    for (let j = 0; j < 8; j++) {
-      const a = (j * Math.PI) / 4,
+    for (let j = 0; j < ring; j++) {
+      const a = (j * Math.PI * 2) / ring,
         i = start + j,
-        next = start + ((j + 1) % 8)
+        next = start + ((j + 1) % ring)
       const fork = swallow && z < -0.3
       positions.push(
         radius * Math.cos(a) * (fork ? 1.7 : 1),
         y + Math.min(0.068, radius * (z < -0.3 ? 0.1 : 1)) * Math.sin(a),
         fork ? -0.32 - 0.42 * Math.abs(Math.cos(a)) : z,
       )
-      if (swallow && (j <= 4 || fork || z > 0.25)) colors.push(0.015, 0.028, 0.073)
+      if (swallow && (j <= ring / 2 || fork || z > 0.25)) colors.push(0.015, 0.028, 0.073)
       else if (swallow && z > 0.16) colors.push(0.73, 0.12, 0.04)
       else if (z > 0.25) colors.push(0.95, 0.46, 0.04)
       else colors.push(1, 0.98, 0.93)
-      if (z > -0.36) indices.push(i - 8, i, next, next, next - 8, i - 8)
+      if (z > -0.36) indices.push(i - ring, next, i, next, i - ring, next - ring)
     }
   }
   for (const side of [-1, 1]) {
@@ -1182,10 +1566,12 @@ function flyingBirds(time: { value: number }, swallow: boolean) {
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
   geometry.setIndex(indices)
+  geometry.computeVertexNormals()
   const material = lakeMaterial(
     `
       uniform float seconds;
-      in vec3 color;
+      in vec3 color, normal;
+      out vec3 bodyNormal, feather;
       in mat4 instanceMatrix;
       out vec3 plumage, birdPoint;
       void main(){
@@ -1194,9 +1580,13 @@ function flyingBirds(time: { value: number }, swallow: boolean) {
         float id=floor(size*100.+.5);
         // Dynamic similarity: the beat period varies with sqrt(span / g).
         float beat=seconds*15.*inversesqrt(size)+id*2.3;
-        float activeBeat=smoothstep(.04,.67,sin(seconds*1.8+id*3.1));
+        float activeBeat=smoothstep(.05,.62,sin(seconds*1.8+id*3.1)
+          +.64*sin(.71*seconds+id*1.3)+.46*cos(.37*seconds-id));
         vec3 p=position;
-        float arm=p.z<-.3 && abs(p.x)<.24?0.:clamp(abs(p.x)-.055,0.,.305), tip=max(0.,abs(p.x)-.36);
+        bool wing=gl_VertexID < ${firstBody};
+        bodyNormal=wing?vec3(0.):mat3(instanceMatrix)*normal;
+        feather=wing?vec3(abs(p.x),p.y,p.z):vec3(0.);
+        float arm=wing?clamp(abs(p.x)-.055,0.,.305):0., tip=max(0.,abs(p.x)-.36);
         float a=activeBeat*.66*sin(beat), b=activeBeat*.88*sin(beat-.73);
         p.y+=arm*sin(a)+tip*sin(b);
         p.y+=activeBeat*tip*(p.z+.05)*cos(beat-.73)*.62;
@@ -1206,13 +1596,20 @@ function flyingBirds(time: { value: number }, swallow: boolean) {
         birdPoint=point.xyz;
         gl_Position=projectionMatrix*modelViewMatrix*point;
       }`,
-    `in vec3 plumage, birdPoint;
+    `in vec3 plumage, birdPoint, bodyNormal, feather;
       vec3 shade(){
         // Shade the actual folding wing surfaces, including in the reflection.
         vec3 n=normalize(cross(dFdx(birdPoint),dFdy(birdPoint)));
+        if(dot(bodyNormal,bodyNormal)>.00001) n=normalize(bodyNormal);
+        // Stagger the two rows of coverts and filter the vanes at distance.
+        float quill=feather.x*32.+feather.z*(4.+8.*feather.x);
+        float tips=smoothstep(.38,.78,feather.x);
+        float fine=1.-smoothstep(.05,.64,fwidth(quill));
+        float line=.5+.5*cos(6.283*quill);
+        float vanes=1.-fine*(.11+.21*tips)*smoothstep(.78,1.,line)*smoothstep(.04,.21,feather.x);
         float sun=max(dot(n,normalize(vec3(-1.,.8,-.4))),0.);
         vec3 light=mix(vec3(.08,.115,.165),vec3(.78,.84,.89),n.y*.5+.5);
-        return plumage*(light+vec3(.45,.39,.3)*sun);
+        return plumage*vanes*(light+vec3(.45,.39,.3)*sun);
       }`,
     time,
   )
@@ -1361,6 +1758,33 @@ export function flights(world: THREE.Group, time: { value: number }) {
     velocity[axis] += rate * cosine
     acceleration[axis] += accel * cosine - rate * rate * sine
   }
+  // Transport the entire flight path by the original six spectral modes.
+  // The time scale enters the first and second derivatives once and twice.
+  function wind(seed: number, amplitude: number, rate: number) {
+    const f = sampleSpectralFamily(spectralParameterAt(seed), time.value * rate + 0.73 * seed)
+    pose.position.x += amplitude * f.x
+    pose.position.z += amplitude * f.y
+    velocity.x += amplitude * rate * f.dx
+    velocity.z += amplitude * rate * f.dy
+    acceleration.x += amplitude * rate ** 2 * f.ddx
+    acceleration.z += amplitude * rate ** 2 * f.ddy
+  }
+  // A single gull peels away, climbs and rejoins. The compact envelope
+  // (1-q²)³ has zero value, velocity and acceleration at both ends.
+  function stray(seed: number, member: number, count: number, reach: number) {
+    const { elapsed, u, v, offset } = encounter(time.value, 14, seed)
+    if (member !== Math.floor(u * count)) return
+    const half = 2.6 + 1.4 * v
+    const q = (elapsed - 4.2 - 5.6 * offset) / half
+    if (Math.abs(q) >= 1) return
+    const a = 1 - q * q,
+      heading = 2 * Math.PI * v
+    excursion.set(Math.cos(heading), 0.38 + 0.27 * u, Math.sin(heading)).multiplyScalar(reach)
+    pose.position.addScaledVector(excursion, a ** 3)
+    velocity.addScaledVector(excursion, (-6 * q * a * a) / half)
+    acceleration.addScaledVector(excursion, (6 * a * (5 * q * q - 1)) / half ** 2)
+  }
+  const excursion = new THREE.Vector3()
   function fly(mesh: THREE.InstancedMesh, size: number) {
     const { x: vx, y: vy, z: vz } = velocity
     const { x: ax, y: ay, z: az } = acceleration
@@ -1397,6 +1821,9 @@ export function flights(world: THREE.Group, time: { value: number }) {
       wave("y", 0.28, b + quarter, drift)
       wave("z", r, a + quarter, rate)
       wave("z", 0.15 * r, b, drift)
+      const seed = Math.round(phase * 71)
+      wind(seed + i, 0.19 * r, 0.17)
+      stray(seed, i, count, Math.min(0.48 * r, 5.5))
       fly(flock, 1.11 + 0.04 * Math.sin(phase) - 0.06 * i)
     }
   }
@@ -1410,6 +1837,7 @@ export function flights(world: THREE.Group, time: { value: number }) {
     wave("y", -0.625, 2 * a + quarter, 2 * rate)
     wave("y", 0.32, a + quarter, rate)
     wave("z", 0.41 * r, 2 * a, 2 * rate)
+    wind(Math.round(phase * 59), 0.27 * r, 0.28)
     fly(swallows, 0.265 + 0.025 * Math.cos(phase))
   }
   function flutter(x: number, y: number, z: number, r: number, phase: number, size: number) {
@@ -1424,10 +1852,11 @@ export function flights(world: THREE.Group, time: { value: number }) {
     wave("y", 0.044, high * a + quarter, high * rate, high * accel)
     wave("z", 0.52 * r, 2 * a, 2 * rate, 2 * accel)
     wave("z", 0.18 * r, Math.SQRT2 * a + quarter, Math.SQRT2 * rate, Math.SQRT2 * accel)
+    wind(Math.round(phase * 43), 0.53 * r, 0.56)
     fly(butterflies, size)
   }
   const bends = [
-    [0, 32, 6],
+    [0, 32, 9],
     [-31, 144, 8],
     [-95, 280, 9],
     [-158, 442, 10],
@@ -1459,6 +1888,8 @@ export function flights(world: THREE.Group, time: { value: number }) {
           pose.position.y += 2.2 * c ** 3
           velocity.y -= 6.6 * c * c * s * rate
           acceleration.y += 6.6 * c * (2 * s * s - c * c) * rate ** 2
+          wind(18 + i, 2.1, 0.18)
+          stray(55, i, 3, 4.2)
           fly(flock, 0.55 - i * 0.05)
         }
       }
@@ -1470,10 +1901,10 @@ export function flights(world: THREE.Group, time: { value: number }) {
         if (distance < 220 || distance < z - 40 || distance > z + 240) continue
         const channel = Math.min(1, entry.z / 1430)
         circle(
-          (i % 2 ? -6 : 6) * channel,
-          entry.y + 2.6 + (i % 3),
+          (i % 2 ? -11 : 11) * channel,
+          entry.y + 3.2 + (i % 3),
           distance,
-          7 * channel,
+          5.8 * channel,
           i * 2.8,
           3,
         )

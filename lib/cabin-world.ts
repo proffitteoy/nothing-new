@@ -996,9 +996,11 @@ export async function buildCabinWorld(
     deskBird.visible = !!deskWall?.visible && model.visible
     const sillHop = sillBird.visible && animateSill(seconds + 0.63)
     const deskHop = deskBird.visible && animateDesk(seconds + 2.3)
+    let squirrelHop = false
     if (squirrel && sideWall) {
       squirrel.animal.visible = sideWall.visible && model.visible
-      if (squirrel.animal.visible) squirrel.update(seconds)
+      squirrelHop =
+        squirrel.animal.visible && squirrel.update(seconds) && inView(squirrel.animal, camera)
     }
     for (const { wall, pane } of panes) {
       pane.visible = wall.visible && model.visible
@@ -1021,7 +1023,8 @@ export async function buildCabinWorld(
         .map((n) => n.toFixed(3))
         .join(",")
     }
-    const hopping = (sillHop && inView(sillBird, camera)) || (deskHop && inView(deskBird, camera))
+    const hopping =
+      squirrelHop || (sillHop && inView(sillBird, camera)) || (deskHop && inView(deskBird, camera))
     return { width, height, hopping }
   }
   return {

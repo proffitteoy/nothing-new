@@ -153,6 +153,31 @@ test("the pool contains both orbits, with tangent wakes and ripples at water cro
     return trout.fish.position.clone()
   }
   const peak = sample(4.1)
+  const heights = new Set<number>(),
+    spacing = new Set<number>()
+  let previousPeak = 4.1
+  for (let i = 1; i <= 24; i++) {
+    const boundary = 9.3 * i
+    assert.ok(sample(boundary - 0.0001).distanceTo(sample(boundary + 0.0001)) < 0.0002)
+    const t = boundary + 4.65
+    sample(t)
+    const apex = t - (trout.ripples[0].z + trout.ripples[1].z) / 2
+    const high = sample(apex)
+    heights.add(Math.round((high.y - riverLevel(high.z)) * 100))
+    spacing.add(Math.round(apex - previousPeak))
+    previousPeak = apex
+    const ddy = sample(apex - 0.05).y + sample(apex + 0.05).y - 2 * high.y
+    assert.ok(Math.abs(ddy / 0.05 ** 2 + 9.81) < 1e-6)
+    for (const j of [0, 1]) {
+      sample(apex)
+      const ring = trout.ripples[j]
+      const hit = sample(apex - ring.z)
+      assert.ok(Math.abs(hit.y - riverLevel(hit.z)) < 1e-7)
+      assert.ok(Math.hypot(hit.x - ring.x, hit.z - ring.y, ring.z) < 1e-7)
+    }
+  }
+  assert.ok(heights.size > 10 && spacing.size > 4)
+  assert.deepEqual(sample(4.1), peak)
   for (const t of [0, 3.31, 3.54, 3.78, 3.99, 4.28, 4.42, 4.73, 4.89, 8.75]) {
     const tangent = sample(t + 0.0001)
       .sub(sample(t - 0.0001))

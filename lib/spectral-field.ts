@@ -44,6 +44,10 @@ export function sampleSpectralFamily(
 ) {
   let x = 0
   let y = 0
+  let dx = 0,
+    dy = 0,
+    ddx = 0,
+    ddy = 0
   const activeModes = Math.min(modeCount, SPECTRAL_MODES.length)
 
   for (let mode = 0; mode < activeModes; mode++) {
@@ -55,12 +59,20 @@ export function sampleSpectralFamily(
     const amplitude =
       BASE_AMPLITUDES[mode] * (1 + AMPLITUDE_MODULATION[mode] * Math.sin(amplitudeWave))
     const phase = BASE_PHASES[mode] + PHASE_MODULATION[mode] * Math.sin(phaseWave)
-    const theta = SPECTRAL_LAMBDAS[mode] * time + phase
-    x += amplitude * Math.cos(theta)
-    y += amplitude * Math.sin(theta)
+    const rate = SPECTRAL_LAMBDAS[mode]
+    const theta = rate * time + phase
+    const real = amplitude * Math.cos(theta),
+      imaginary = amplitude * Math.sin(theta)
+    x += real
+    y += imaginary
+    // Differentiate each complex mode with respect to spectral time.
+    dx -= rate * imaginary
+    dy += rate * real
+    ddx -= rate * rate * real
+    ddy -= rate * rate * imaginary
   }
 
-  return { x, y }
+  return { x, y, dx, dy, ddx, ddy }
 }
 
 // The lake material uses the full spectrum. The project illustration samples two modes.
