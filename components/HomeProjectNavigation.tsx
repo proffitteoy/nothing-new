@@ -408,20 +408,26 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     document.addEventListener("visibilitychange", visibility)
     router.prefetch("/projects")
     router.prefetch("/")
-    void preloadRoomAssets().catch(() => {})
+    let cancelled = false
+    const room = preloadRoomAssets()
     const connection = (
       navigator as Navigator & {
         connection?: { saveData?: boolean; effectiveType?: string }
       }
     ).connection
-    if (!connection?.saveData && !/(^|-)2g$/.test(connection?.effectiveType ?? "")) {
-      void preloadRiverModel().catch(() => {})
-      void import("../lib/river-world").catch(() => {})
-    }
+    void room
+      .then(() => {
+        if (cancelled || connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType ?? ""))
+          return
+        void preloadRiverModel().catch(() => {})
+        void import("../lib/river-world").catch(() => {})
+      })
+      .catch(() => {})
     root.scrollTop = homeProjectScroll(progress.current, height.current)
     sync()
     updateLock()
     return () => {
+      cancelled = true
       observer.disconnect()
       cancelReturn()
       cancelAnimationFrame(motionFrame)

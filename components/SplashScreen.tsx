@@ -183,23 +183,16 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
         noteStyle.remove()
       }
     }
-    // Sidebar artwork remains warm, but does not gate the homepage handoff.
     const critical = async () => {
       const started = performance.now()
       while (performance.now() - started < 4000) {
         const roomLoading =
           document.querySelector<HTMLElement>("[data-room-status]")?.dataset.roomStatus ===
           "loading"
-        const homeArtwork = document.querySelector<HTMLElement>("[data-home-artwork-kind]")?.dataset
-          .homeArtwork
-        const homeLoading = homeEntry && homeArtwork !== "ready" && homeArtwork !== "error"
-        if (!roomLoading && !homeLoading) break
+        if (!roomLoading) break
         await sleep(32, signal)
       }
-      // HomeScene reports its room and exterior readiness above. Warm the
-      // restored sidebar screenshots while the opening plays.
       const images = Array.from(document.images).filter((img) => {
-        if (homeEntry && img.closest("[data-home-preview]")) return true
         if (!img.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false
         const rect = img.getBoundingClientRect()
         return img.loading !== "lazy" || (rect.top < innerHeight && rect.bottom > 0)
@@ -213,9 +206,6 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
       matchMedia("(min-width: 768px)").matches &&
       !reducedMotion.matches &&
       !constrained
-
-    const entryReady = Promise.race([critical(), sleep(4000, signal)])
-    const preloads = Promise.allSettled([warm(), entryReady])
 
     if (homeEntry) {
       queueMicrotask(() => {
@@ -236,6 +226,7 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
           element.setAttribute("data-startup-inert", "")
         })
         changePhase("exiting")
+        if (!constrained && animateHome) void prefetchNavigation().catch(() => {})
         const wash = surface.current?.querySelector<SVGPathElement>("[data-opening-wash]")
         if (wash) {
           const started = performance.now()
@@ -281,6 +272,8 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
       queueMicrotask(() => {
         if (!signal.aborted) changePhase("preparing")
       })
+      const entryReady = Promise.race([critical(), sleep(4000, signal)])
+      const preloads = Promise.allSettled([warm(), entryReady])
       // Non-home and accessibility fallbacks stay short; preload work may
       // continue without blocking the site.
       void Promise.race([
