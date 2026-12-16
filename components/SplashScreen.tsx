@@ -6,7 +6,6 @@ import { usePathname, useRouter } from "next/navigation"
 import { navigationLinks, resolveNavigationHref } from "../siteConfig"
 import { loadAnimeSnapshot } from "../lib/anime/client"
 import { loadPaperReports } from "../lib/paper-reports-client"
-import { preloadRoomAssets } from "../app/projects/room-preload"
 import {
   HOME_ROOM,
   homeOpeningRevealPath,
@@ -172,13 +171,7 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
       cover.srcset = props.srcSet ?? ""
       cover.src = props.src
       try {
-        await Promise.allSettled([
-          routes,
-          preloadRoomAssets(),
-          loadAnimeSnapshot(),
-          loadPaperReports(),
-          cover.decode(),
-        ])
+        await Promise.allSettled([routes, loadAnimeSnapshot(), loadPaperReports(), cover.decode()])
       } finally {
         noteStyle.remove()
       }
@@ -226,7 +219,6 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
           element.setAttribute("data-startup-inert", "")
         })
         changePhase("exiting")
-        if (!constrained && animateHome) void prefetchNavigation().catch(() => {})
         const wash = surface.current?.querySelector<SVGPathElement>("[data-opening-wash]")
         if (wash) {
           const started = performance.now()

@@ -48,8 +48,24 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               // Decide before hydration so subpage refreshes never show the home opening.
               document.documentElement.dataset.startupEntry = location.pathname === '/' ? 'home' : 'page';
               document.documentElement.dataset.startupPhase = location.pathname === '/' ? 'loading' : 'preparing';
-              // Last-resort fail-open if hydration or startup fails, including an interrupted crossfade.
-              window.setTimeout(function () { if (document.documentElement.classList.contains('splash-seen')) return; document.querySelectorAll('[data-startup-inert]').forEach(function (element) { element.inert = false; element.removeAttribute('data-startup-inert'); }); document.documentElement.classList.add('splash-seen'); document.documentElement.dataset.startupPhase = 'ready'; window.dispatchEvent(new Event('site-startup-phase')); }, 22000);
+              function revealSite() {
+                var root = document.documentElement;
+                if (root.classList.contains('splash-seen')) return;
+                document.querySelectorAll('[data-startup-inert]').forEach(function (element) {
+                  element.inert = false;
+                  element.removeAttribute('data-startup-inert');
+                });
+                root.classList.add('splash-seen');
+                root.dataset.startupPhase = 'ready';
+                window.dispatchEvent(new Event('site-startup-phase'));
+              }
+              // Native links in the server HTML work even while React is downloading.
+              if (location.pathname === '/') {
+                window.setTimeout(function () {
+                  if (!document.querySelector('[data-opening-mode]')) revealSite();
+                }, 1500);
+                window.setTimeout(revealSite, 4750);
+              } else window.setTimeout(revealSite, 22000);
             `,
           }}
         />
