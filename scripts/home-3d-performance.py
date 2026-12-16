@@ -68,8 +68,12 @@ def main():
                 cdp.send("Performance.enable")
                 cdp.send("Emulation.setCPUThrottlingRate", {"rate": args.cpu})
                 page.goto(url, wait_until="domcontentloaded", timeout=60000)
-                page.wait_for_function("document.querySelector('[data-world-canvas]')?.dataset.riverState==='ready'", timeout=60000)
                 page.wait_for_function("document.documentElement.dataset.startupPhase==='ready'", timeout=30000)
+                if page.locator("[data-enter-scene]").count():
+                    page.locator("[data-enter-scene]").click()
+                    page.wait_for_selector("[data-world-canvas][data-home-artwork=ready]", state="attached", timeout=60000)
+                    page.locator("#app-scroll-root").dispatch_event("home-river-request")
+                page.wait_for_function("document.querySelector('[data-world-canvas]')?.dataset.riverState==='ready'", timeout=60000)
                 assert page.locator("[data-world-canvas]").count() == 1
                 manifest = context.request.get(url.rstrip("/") + "/home-river/manifest.json")
                 assert manifest.ok
