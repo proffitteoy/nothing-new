@@ -219,7 +219,7 @@ test("the two wings have thickness and the perched bird's joints replay on the s
   assert.deepEqual(sample(0), rest)
 })
 
-test("the windows share a horizon and the birds follow the same reversible scene clock", async () => {
+test("the shore windows share a wooded terrace and wildlife follows a reversible clock", async () => {
   const scene = new THREE.Scene()
   const model = new THREE.Group()
   for (const name of ["wall_back", "wall_left"]) {
@@ -237,9 +237,14 @@ test("the windows share a horizon and the birds follow the same reversible scene
     >
     const desk = scene.getObjectByName("desk-window-view") as typeof side
     assert.equal(side.material.fragmentShader, desk.material.fragmentShader)
-    assert.equal(side.material.uniforms.panorama, desk.material.uniforms.panorama)
+    assert.equal(side.material.uniforms.panorama, undefined)
+    assert.equal(desk.material.uniforms.panorama, undefined)
     assert.equal(side.material.uniforms.seconds, desk.material.uniforms.seconds)
-    assert.equal(side.material.uniforms.shoreLatitude, desk.material.uniforms.shoreLatitude)
+    assert.equal(side.material.uniforms.lakeLevel.value, LAKE_LEVEL)
+    const terrace = scene.getObjectByName("cabin-terrace")!
+    assert.ok(terrace.getObjectByName("cabin-woodland-floor"))
+    assert.ok(terrace.getObjectByName("pine-stand"))
+    assert.ok(terrace.getObjectByName("aspen-stand"))
     const perch = scene.getObjectByName("window-xuanling")!
     const head = perch.getObjectByName("xuanling-head")!
     const flock = scene.getObjectByName("lake-gulls") as THREE.InstancedMesh
@@ -250,14 +255,16 @@ test("the windows share a horizon and the birds follow the same reversible scene
       [800, 720],
     ]) {
       world.resize(width, height)
-      const bank = world.riverEntry.clone().sub(HOME_POSITION)
-      // Extend the physical bank to the diagonal between the windows.
-      const corner = new THREE.Vector3(-bank.z, bank.y, bank.z).normalize()
-      assert.ok(Math.abs(Math.asin(corner.y) - side.material.uniforms.shoreLatitude.value) < 1e-6)
       const camera = new THREE.PerspectiveCamera(47, width / height)
       directWorldCamera(camera, 0, world.route)
       camera.updateMatrixWorld()
       assert.equal(world.update(0, 0, pointer, false, camera).hopping, false)
+      assert.equal(terrace.visible, false)
+      directWorldCamera(camera, -0.68, world.route)
+      world.update(-0.68, 0, pointer, false, camera)
+      assert.equal(terrace.visible, true)
+      directWorldCamera(camera, 0, world.route)
+      camera.updateMatrixWorld()
       const pose = head.quaternion.clone()
       const flight = flock.instanceMatrix.array.slice(0, 16)
       assert.ok(flock.count > 0)
@@ -362,8 +369,16 @@ test("the horizon stays behind the banks across viewport changes and has no bent
     const mountain = scene.getObjectByName("distant-mountains") as THREE.Mesh
     const lake = scene.getObjectByName("lake-water") as Reflector
     const islands = scene.getObjectByName("lake-islands")!
+    const bathymetry = (lake.material as THREE.ShaderMaterial).uniforms.shoalDepth
+      .value as THREE.DataTexture
+    const { width, height } = bathymetry.image
+    const seabed = bathymetry.image.data as Uint8Array
+    for (let row = 0; row < height; row++) assert.ok(seabed[row * width + width / 2] < 180)
     const point = new THREE.Vector3()
     for (const mesh of islands.children as THREE.Mesh[]) {
+      const col = Math.floor((mesh.position.x + 512) / 2)
+      const row = Math.floor(mesh.position.z / 2)
+      assert.equal(seabed[row * width + col], 255, "the island crown meets the shoal")
       mesh.updateMatrix()
       const vertices = mesh.geometry.getAttribute("position")
       let nearest = Infinity

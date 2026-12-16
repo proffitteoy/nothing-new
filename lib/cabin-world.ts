@@ -6,6 +6,7 @@ import {
   HOME_FOV,
   REAR_WINDOW_Z,
   LAKE_SCALE,
+  LAKE_LEVEL,
   mountainEntry,
   lakeRoute,
 } from "./world-camera"
@@ -13,7 +14,8 @@ import { HOME_ROOM, homeWindowProjection } from "./home-scene"
 import { HOME_WINDOW_FRAGMENT } from "./home-window-shader"
 import { SPECTRAL_PLAYBACK_RATE } from "./spectral-field"
 import { flights, perchMotion, redSquirrel, xuanling } from "./cabin-wildlife"
-import { lakeIslands } from "./lake-islands"
+import { lakeIslands, lakeWaves } from "./lake-islands"
+import { cabinTerrace, coveProjection } from "./valley"
 
 // These unlabelled props are merged into the room mesh. Clear only the reading
 // chair and standing lamp in front of the rear opening; keep the floor and desk.
@@ -420,8 +422,6 @@ export async function buildCabinWorld(
     outside.position.copy(HOME_POSITION).multiplyScalar(1 - LAKE_SCALE)
   }
   world.add(outside)
-  const islands = options.river ? await lakeIslands() : null
-  if (islands) world.add(islands)
   const interior = new THREE.Group()
   interior.name = "rear-floor-window"
   world.add(interior)
@@ -431,6 +431,9 @@ export async function buildCabinWorld(
     uSkyRegion: { value: null as THREE.Texture | null },
     uRoomLight: { value: null as THREE.Texture | null },
     uPanorama: { value: null as THREE.Texture | null },
+    uCove: { value: null as THREE.Texture | null },
+    uBoughs: { value: null as THREE.Texture | null },
+    uOutcrops: { value: null as THREE.Texture | null },
     uPanoramaProjection: {
       value: new THREE.Matrix3().set(
         0.3985677015,
@@ -459,6 +462,7 @@ export async function buildCabinWorld(
     uWindowCrop: { value: 0 },
     uEffects: { value: new THREE.Vector4(1, 0, 1, 1) },
   }
+  let islands: THREE.Group | undefined
   // The homepage is built from world geometry from the first frame. The photo
   // supplies materials, never a screen-space layer swapped out on departure.
   const reference = new THREE.PerspectiveCamera(HOME_FOV, 1, 0.05, 700)
@@ -539,7 +543,7 @@ export async function buildCabinWorld(
   const deskWall = model.getObjectByName("wall_back")
   if (deskWall) world.add(deskBird)
   const animateSill = perchMotion(sillBird)
-  const animateDesk = perchMotion(deskBird)
+  const animateDesk = perchMotion(deskBird, 1)
   const perchScreen = new THREE.Vector3()
   function inView(bird: THREE.Group, camera?: THREE.PerspectiveCamera) {
     if (!camera) return false
@@ -635,19 +639,10 @@ export async function buildCabinWorld(
         uniform float seconds;
         varying vec4 reflectionUv;
         varying vec3 waterPoint;
-        // Small deep-water gravity waves: omega^2=g*k, metres and seconds.
-        vec2 slope(vec2 d,float wavelength,float amplitude) {
-          float k=6.2831853/wavelength;
-          vec2 pos=waterPoint.xz;
-          vec2 drift=vec2(sin(.38*pos.x+.19*pos.y+seconds*.4),cos(.43*pos.y-.27*pos.x-seconds*.25));
-          float phase=k*dot(d,pos+.43*drift)-sqrt(9.81*k)*seconds;
-          float band=1.-smoothstep(.65,3.,fwidth(phase));
-          return d*(amplitude*k*band*cos(phase+2.5*dot(d,drift)));
-        }
+        ${lakeWaves}
         void main() {
           if(waterPoint.z<2.6) discard;
-          vec2 gradient=slope(vec2(.64,.768),5.3,.009)+slope(vec2(.8,.6),1.8,.004)
-            +slope(vec2(-.6,.8),.72,.0016)+slope(vec2(.28,-.96),.31,.0006);
+          vec2 gradient=waveSlope();
           vec3 normal=normalize(vec3(-gradient.x,1.,-gradient.y));
           vec3 view=normalize(cameraPosition-waterPoint);
           float incidence=clamp(dot(normal,view),0.,1.);
@@ -657,8 +652,7 @@ export async function buildCabinWorld(
           float distanceToEye=length(cameraPosition-waterPoint);
           uv+=gradient*.085/(1.+distanceToEye*.01);
           vec3 reflected=texture2D(tDiffuse,clamp(uv,vec2(.001),vec2(.999))).rgb;
-          vec3 transmitted=mix(vec3(.021,.109,.159),vec3(.042,.213,.219),
-            .5+.5*sin(waterPoint.x*.061+waterPoint.z*.029+1.6*sin(.042*waterPoint.z)));
+          vec3 transmitted=lakeLight(gradient);
           vec3 water=mix(transmitted,reflected,fresnel);
           gl_FragColor=linearToOutputTexel(vec4(water,1.));
         }`,
@@ -667,6 +661,13 @@ export async function buildCabinWorld(
   lake.rotation.x = -Math.PI / 2
   const waterMaterial = lake.material as THREE.ShaderMaterial
   waterMaterial.toneMapped = false
+  const depth = options.river
+    ? new THREE.DataTexture(new Uint8Array(512 * 640), 512, 640, THREE.RedFormat)
+    : new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat)
+  depth.magFilter = depth.minFilter = THREE.LinearFilter
+  depth.needsUpdate = true
+  waterMaterial.uniforms.shoalDepth = { value: depth }
+  waterMaterial.uniforms.islandScale = { value: 1 }
   const mountains = new THREE.Mesh(new THREE.BufferGeometry(), exteriorMaterial)
   if (options.river) mountains.renderOrder = -1
   if (options.river) mountains.frustumCulled = false
@@ -678,9 +679,12 @@ export async function buildCabinWorld(
   lake.name = "lake-water"
   outside.rotation.y = 0
   outside.add(mountains, lake)
-  // Both windows look into the same angular panorama. Centre longitude on the
-  // diagonal between the two walls, so the bank continues around the corner.
-  const shoreLatitude = { value: 0 }
+  // These apertures look across the near shore, away from the snowy range.
+  const terrace =
+    sideWall || deskWall
+      ? cabinTerrace(homeUniforms.uWorldTime, homeUniforms.uBoughs, homeUniforms.uCove)
+      : null
+  if (terrace) world.add(terrace)
   const panes: { pane: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; wall: THREE.Mesh }[] =
     []
   for (const side of [false, true]) {
@@ -688,9 +692,9 @@ export async function buildCabinWorld(
     if (!(wall instanceof THREE.Mesh)) continue
     const material = new THREE.ShaderMaterial({
       uniforms: {
-        panorama: homeUniforms.uPanorama,
         seconds: homeUniforms.uWorldTime,
-        shoreLatitude,
+        lakeLevel: { value: LAKE_LEVEL },
+        cove: homeUniforms.uCove,
         fade: { value: 1 },
       },
       vertexShader: `
@@ -700,25 +704,23 @@ export async function buildCabinWorld(
           // Project the aperture beyond the birds but inside the desk camera's
           // 35 m far plane. Rays through the physical mullions stay unchanged.
           sight=normalize(point.xyz-cameraPosition);
-          gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+30.*sight,1.);
+          gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+34.*sight,1.);
         }`,
       fragmentShader: `
-        uniform sampler2D panorama;
-        uniform float seconds, fade, shoreLatitude;
+        uniform float seconds, fade, lakeLevel;
+        uniform sampler2D cove;
+        ${coveProjection}
         varying vec3 sight;
         void main(){
           vec3 ray=normalize(sight);
-          float longitude=atan(ray.x-ray.z,-ray.x-ray.z);
-          float latitude=asin(clamp(ray.y,-1.,1.));
-          // The photographed bank is 37% up from the bottom of the panorama.
-          vec2 st=vec2(.5-.295*longitude,.37+.885*(latitude-shoreLatitude));
-          // Ease the extreme orbit angles into the finite photo margins.
-          st=clamp(st,.1,.9)+.099*tanh((st-clamp(st,.1,.9))*10.);
-          float water=1.-smoothstep(.29,.34,st.y);
-          st.y+=water*.0025*sin(st.y*190.+seconds*2.+sin(st.x*106.+seconds));
-          vec3 hill=texture2D(panorama,st).rgb;
-          float veil=.14+.08*smoothstep(.18,.85,st.y)-.09*smoothstep(.72,.91,st.x);
-          gl_FragColor=vec4(mix(hill,vec3(1.,.979,.916),veil),fade);
+          vec2 st=coveUV(ray);
+          if(st.x<.4 && st.y<.445 && ray.y<0.){
+            vec2 water=cameraPosition.xz+ray.xz*(lakeLevel-cameraPosition.y)/ray.y;
+            float mask=(1.-smoothstep(.24,.4,st.x))*(1.-smoothstep(.35,.445,st.y));
+            st.y+=mask*.0014*sin(.47*water.x+.11*water.y+seconds*1.85);
+          }
+          vec3 hill=texture2D(cove,st).rgb;
+          gl_FragColor=vec4(hill,fade);
         }`,
       transparent: true,
       toneMapped: false,
@@ -774,13 +776,8 @@ export async function buildCabinWorld(
     if (options.river) {
       const entry = mountainEntry(w, h)
       islands?.scale.setScalar(entry.z / 1430)
+      waterMaterial.uniforms.islandScale.value = entry.z / 1430
       homeUniforms.uRiverEntry.value.copy(entry)
-      // At the first corner we see the end of the lake at a 45° bearing.
-      // Match its elevation even when a wide crop moves the far bank closer.
-      shoreLatitude.value = Math.atan2(
-        entry.y - HOME_POSITION.y,
-        (entry.z - HOME_POSITION.z) * Math.SQRT2,
-      )
       route = lakeRoute(entry)
       river?.place(entry)
     }
@@ -920,28 +917,55 @@ export async function buildCabinWorld(
     }
     ink?.refresh()
   }
-  const loaded = new Set<THREE.Texture>([inkTexture])
+  const loaded = new Set<THREE.Texture>([inkTexture, depth])
   let failed = false
-  const names = ["uRoom", "uClouds", "uSkyRegion", "uRoomLight", "uPanorama"] as const
+  const names = [
+    "uRoom",
+    "uClouds",
+    "uSkyRegion",
+    "uRoomLight",
+    "uPanorama",
+    "uCove",
+    "uBoughs",
+    "uOutcrops",
+  ] as const
   const files = [
     "observation-room-open.webp",
     "ambient-clouds.webp",
     "ambient-sky-region.png",
     "ambient-room-light.png",
     "lake-periphery-v1.webp",
+    "wooded-cove.webp",
+    "boughs.webp",
+    "outcrops.webp",
   ]
   try {
     await Promise.all([
+      // Start the downloads alongside the island mesh jobs, before compilation.
+      options.river &&
+        lakeIslands(
+          homeUniforms.uWorldTime,
+          homeUniforms.uBoughs,
+          homeUniforms.uOutcrops,
+          depth,
+        ).then((group) => {
+          islands = group
+          if (!failed) world.add(group)
+        }),
       ...files.map(async (file, i) => {
+        if (names[i] === "uCove" && !terrace) return
+        if (names[i] === "uBoughs" && !options.river && !terrace) return
+        if (names[i] === "uOutcrops" && !options.river) return
         const texture = await new THREE.TextureLoader().loadAsync("/home-window/" + file)
         if (failed) {
           texture.dispose()
           return
         }
         texture.colorSpace = THREE.NoColorSpace
-        texture.minFilter = THREE.LinearFilter
+        const mipmaps = names[i] === "uBoughs" || names[i] === "uOutcrops"
+        texture.minFilter = mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter
         texture.magFilter = THREE.LinearFilter
-        texture.generateMipmaps = false
+        texture.generateMipmaps = mipmaps
         loaded.add(texture)
         homeUniforms[names[i]].value = texture
       }),
@@ -953,6 +977,7 @@ export async function buildCabinWorld(
     world.traverse((object) => {
       if (object instanceof THREE.Mesh) {
         if (object instanceof Reflector) object.getRenderTarget().dispose()
+        if (object instanceof THREE.InstancedMesh) object.dispose()
         object.geometry.dispose()
         for (const material of Array.isArray(object.material) ? object.material : [object.material])
           material.dispose()
@@ -996,6 +1021,11 @@ export async function buildCabinWorld(
     deskBird.visible = !!deskWall?.visible && model.visible
     const sillHop = sillBird.visible && animateSill(seconds + 0.63)
     const deskHop = deskBird.visible && animateDesk(seconds + 2.3)
+    if (terrace)
+      terrace.visible =
+        model.visible &&
+        (sideWall?.visible || deskWall?.visible) === true &&
+        (!camera || (camera.position.z < 8 && camera.getWorldDirection(perchScreen).z < 0.89))
     let squirrelHop = false
     if (squirrel && sideWall) {
       squirrel.animal.visible = sideWall.visible && model.visible
@@ -1044,7 +1074,13 @@ export async function buildCabinWorld(
       const { buildRiverWorld } = await import("./river-world")
       if (cancelled()) return
       try {
-        river = await buildRiverWorld(outside, lake, cancelled)
+        river = await buildRiverWorld(
+          outside,
+          lake,
+          homeUniforms.uBoughs,
+          homeUniforms.uOutcrops,
+          cancelled,
+        )
         if (cancelled()) return river.dispose()
         river.place(homeUniforms.uRiverEntry.value)
         await river.prepare(renderer, camera)
@@ -1071,6 +1107,10 @@ export async function buildCabinWorld(
     dispose: () => {
       failed = true
       flock?.dispose()
+      for (const stand of [islands, terrace])
+        stand?.traverse((mesh) => {
+          if (mesh instanceof THREE.InstancedMesh) mesh.dispose()
+        })
       ink?.dispose()
       river?.dispose()
     },

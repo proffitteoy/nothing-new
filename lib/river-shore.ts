@@ -1,4 +1,41 @@
 import * as THREE from "three"
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js"
+import { depositAt } from "./valley"
+
+// Intersect a rounded block with oblique joint planes. Weathering softens
+// exposed edges, while the bedding survives on the sheltered lower faces.
+export function weatheredRock(seed: number, wear: number) {
+  const shell = new THREE.IcosahedronGeometry(1, 2)
+  shell.deleteAttribute("uv")
+  shell.deleteAttribute("normal")
+  const rock = mergeVertices(shell)
+  shell.dispose()
+  const vertices = rock.getAttribute("position")
+  const dir = new THREE.Vector3()
+  const planes = Array.from({ length: 7 }, (_, i) => {
+    const a = 2.4 * i + seed
+    return new THREE.Vector3(Math.sin(a), 0.53 * Math.sin(7 * a), Math.cos(a))
+      .normalize()
+      .multiplyScalar(0.92 + 0.38 * Math.cos(11 * a) ** 2)
+  })
+  for (let i = 0; i < vertices.count; i++) {
+    const { x, y, z } = dir.fromBufferAttribute(vertices, i)
+    let cut = Math.max(Math.abs(x), Math.abs(z), Math.abs(y + 0.19 * x - 0.12 * z) * 1.28)
+    for (const plane of planes) cut = Math.max(cut, plane.dot(dir))
+    const layer = Math.sin(12 * y + 3 * x - 2 * z + seed)
+    const chip = Math.sin(5 * x + 2 * z + seed) * Math.cos(6 * z - y)
+    const r =
+      THREE.MathUtils.lerp(1 / cut, 1, wear) + (1 - 0.6 * wear) * (0.093 * chip + 0.045 * layer)
+    vertices.setXYZ(
+      i,
+      x * r + 0.13 * y,
+      (y * r + 0.17 * z) * (0.94 + 0.13 * chip),
+      z * r - 0.08 * x,
+    )
+  }
+  rock.computeVertexNormals()
+  return rock
+}
 
 // The packed channel has 24 spans across each section. Use its actual edges
 // rather than a second approximation of the kilometre-long camera spline.
@@ -84,6 +121,14 @@ export function spreadBank(point: THREE.Vector3, treeGround?: typeof floodplainH
     (13 * Math.cos(z * 0.053 + x * 0.046) +
       6 * Math.sin(x * 0.115) * Math.sin(z * 0.12) +
       0.03 * Math.abs(offset))
+  // Drainage cuts across the higher ribs, tapering out at the valley floor.
+  const relief = smooth(point.y - riverLevel(z), 5, 33) * smooth(z, 1060, 1250)
+  const gully = Math.sin(
+    0.12 * x + 0.057 * z + 1.26 * Math.sin(0.064 * z) + 0.37 * Math.cos(0.154 * x),
+  )
+  point.y +=
+    relief *
+    (5.3 * Math.abs(gully) - 4.4 + 1.72 * Math.cos(0.41 * x + 0.19 * z) * Math.sin(0.34 * z))
   // Exposed bedrock ribs frame the narrow source, well behind the fan.
   const spur = smooth(z, 1170, 1250) * (1 - smooth(z, 1310, 1430))
   const d = Math.abs(offset)
@@ -192,6 +237,7 @@ export async function buildShore(
     indices: number[] = []
   const stones: THREE.Matrix4[] = [],
     tints: THREE.Color[] = []
+  const deposits: number[] = []
   const headlands: THREE.Vector3[] = []
   const outcrops: THREE.Vector3[] = []
   const marsh: THREE.Vector3[] = []
@@ -226,17 +272,38 @@ export async function buildShore(
     return seed / 4294967296
   }
   function stone(x: number, y: number, z: number, size: number, d: number) {
-    transform.position.set(x, y - 0.14 * size, z)
+    const site = depositAt(x, z, y - riverLevel(z))
+    // Bedded hornfels splits into plates. Jointed granite tends to produce
+    // equant blocks and marble wears to paler, rounder cobbles.
+    // A fraction of till and reworked gravel comes from upstream. Keep
+    // neighbouring fragments of a block in the same source assemblage.
+    const till = step(797, 825, z) * (1 - step(855, 893, z))
+    const source = 0.5 + 0.5 * Math.sin(x * 7.3 + z * 1.9 + size * 38)
+    const rock =
+      source < 0.085 + 0.17 * site.wet + 0.18 * till
+        ? depositAt(x, z + 38 + 138 * source * 2.2, y - riverLevel(z)).rock
+        : site.rock
+    const plate = rock === "hornfels"
+    const marble = rock === "marble"
+    const wear = Math.min(
+      0.98,
+      site.wear * (plate ? 0.7 : 1) + (marble ? 0.14 : 0) + random() * 0.085,
+    )
+    deposits.push(wear, plate ? -1 : marble ? 1 : 0)
+    const scale = size * (1 - 0.24 * site.lowland * site.wet)
+    transform.position.set(x, y - (plate ? 0.115 : 0.19) * scale, z)
     if (size > 0.12) cast(x + size * 0.28, z + size * 0.12, size * 1.82, 0.86)
     transform.rotation.set((random() - 0.5) * 0.54, random() * Math.PI, (random() - 0.5) * 0.43)
-    transform.scale.set(size * (0.8 + 0.42 * random()), size * (0.32 + random() * 0.46), size)
+    transform.scale.set(
+      scale * (0.73 + 0.79 * random()) * (plate ? 1.28 : 1),
+      scale * (0.4 + random() * 0.61) * (plate ? 0.55 : 1),
+      scale * 0.82,
+    )
     transform.updateMatrix()
     stones.push(transform.matrix.clone())
     tints.push(
-      new THREE.Color().setHSL(
-        0.05 + random() * 0.07,
-        0.035 + random() * 0.11,
-        (0.075 + random() * 0.125) * (0.6 + 0.4 * step(-0.3, 0.6, d)),
+      new THREE.Color(plate ? 0x575f68 : marble ? 0xb4a996 : 0x8f8980).multiplyScalar(
+        (0.59 + 0.56 * random()) * (0.7 + 0.3 * step(-0.3, 0.6, d)),
       ),
     )
   }
@@ -318,16 +385,19 @@ export async function buildShore(
         z < 833 &&
         Math.sin(0.153 * z + side) + 0.64 * Math.cos(0.35 * z - side) > -0.45
       ) {
-        for (let i = 6; i <= 10; i++) {
+        for (let k = 0; k < 20; k++) {
+          // Flooded sedges give way to loose tussocks on the upper bank.
+          const i = 6 + (k % 7)
           const j = offset + i
-          const u = 0.5 + 0.45 * Math.sin(z * 12.7 + i * 77)
-          const v = (1 - u) * (0.5 + 0.5 * Math.cos(i * 3.1 + z * 5.6))
+          const u = 0.5 + 0.48 * Math.sin(z * 12.7 + k * 77)
+          const v = (1 - u) * (0.5 + 0.5 * Math.cos(k * 3.1 + z * 5.6))
           const at = (k: number) =>
             positions[3 * j + k] * (1 - u - v) +
             positions[3 * (j - 1) + k] * u +
             positions[3 * (j - crossSection.length) + k] * v
+          if (at(1) < level - 0.04 || at(1) > level + 1.15) continue
           banks.push(new THREE.Vector3(at(0), at(1), at(2)))
-          cast(at(0), at(2), 0.59, 0.46)
+          cast(at(0), at(2), 0.53, 0.37)
         }
       }
       // Stagger groups of firs around the lip of the inlet. Use actual mesh
@@ -404,8 +474,19 @@ export async function buildShore(
       const h = floodplainHeight(x, z)
       const y = riverLevel(z) + h
       positions.push(x, y, z)
-      if (z < 897 && h > 0.22 && moraine(x, z) > 0.15 && random() < 0.055)
-        stone(x, y, z, 0.075 + 0.77 * random() ** 2, h)
+      if (z < 897 && h > 0.22 && moraine(x, z) > 0.15 && random() < 0.043) {
+        const size = 0.08 + 1.08 * random() ** 2
+        stone(x, y, z, size, h)
+        // Smaller fragments accumulate around the foot of exposed blocks.
+        if (size > 0.58)
+          for (let i = 0; i < 4; i++) {
+            const a = i * 2.4 + z * 0.75
+            const px = x + Math.cos(a) * size * (0.81 + 0.69 * random())
+            const pz = z + Math.sin(a) * size * (0.86 + 0.41 * random())
+            const level = floodplainHeight(px, pz)
+            stone(px, riverLevel(pz) + level, pz, size * (0.14 + 0.33 * random()), level)
+          }
+      }
       // Cobbles settle in pockets on the lower, bare tips of the bars.
       if (
         z < 1100 &&
@@ -468,16 +549,16 @@ export async function buildShore(
   const shore = new THREE.Mesh(geometry, bed.material)
   shore.name = "gravel-fans"
   shore.userData.riverMaterial = "terrain"
-  // Rounded, fractured cobbles share one mesh. Displace by position so that
-  // duplicated vertices along the sphere's UV seam stay welded.
-  const cobble = new THREE.IcosahedronGeometry(1, 2)
-  const vertices = cobble.getAttribute("position")
-  for (let i = 0; i < vertices.count; i++) {
-    const { x, y, z } = point.fromBufferAttribute(vertices, i)
-    const r =
-      0.96 + 0.073 * Math.sin(4 * x + 2 * z) * Math.cos(6 * y + z) + 0.052 * Math.sin(8 * z + 5 * x)
-    vertices.setXYZ(i, x * r + 0.125 * y, Math.min(0.74, y * r) + 0.075 * x, z * r + 0.06 * y)
-  }
+  // Equal topology lets each instance interpolate between the exposed
+  // fracture and a water-worn cobble in the same draw.
+  const cobble = weatheredRock(2.4, 0.11)
+  const worn = weatheredRock(5.7, 0.79)
+  cobble.setAttribute("wornPosition", worn.getAttribute("position"))
+  cobble.setAttribute("wornNormal", worn.getAttribute("normal"))
+  worn.dispose()
+  const deposit = new THREE.InstancedBufferAttribute(new Float32Array(stones.length * 2), 2)
+  deposit.setUsage(THREE.DynamicDrawUsage)
+  cobble.setAttribute("deposit", deposit)
   const pebbles = new THREE.InstancedMesh(
     cobble,
     new THREE.MeshStandardMaterial({ roughness: 0.78 }),
@@ -500,11 +581,13 @@ export async function buildShore(
       point.setFromMatrixPosition(stones[i])
       if (point.z < eye.z - 4 || point.distanceToSquared(eye) > 110 * 110) continue
       pebbles.setMatrixAt(count, stones[i])
+      deposit.setXY(count, deposits[2 * i], deposits[2 * i + 1])
       pebbles.setColorAt(count++, tints[i])
     }
     pebbles.count = count
     pebbles.instanceMatrix.needsUpdate = true
     pebbles.instanceColor!.needsUpdate = true
+    deposit.needsUpdate = true
   }
   return { shore, pebbles, showStones, headlands, outcrops, contact, cast, barHeight, marsh, banks }
 }

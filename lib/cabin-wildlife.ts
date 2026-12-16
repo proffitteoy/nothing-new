@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { riverLevel } from "./river-shore"
-import { lakeMaterial } from "./lake-islands"
+import { lakeMaterial } from "./valley"
 import { sampleSpectralFamily, spectralParameterAt, SPECTRAL_PLAYBACK_RATE } from "./spectral-field"
 
 const gravity = 9.81

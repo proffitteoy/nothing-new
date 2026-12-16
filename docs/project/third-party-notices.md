@@ -26,6 +26,7 @@ title: 第三方代码与授权说明
 
 ## 首页连续河谷与独立 WebGPU 作者场景（2026-11-28）
 
+- 2026-12-16 新增的 `public/home-window/wooded-cove.webp`、`boughs.webp`、`outcrops.webp` 由内置 imagegen 按文字描述生成并转码。第一张用于书房侧窗和后窗的虚构湖湾与林坡，后两张分别提供枝叶簇和岩面、地衣的局部纹理。松鼠形体、树干与枝条、岛岸和砾石由 Three.js 建模。湖盆以东内华达山脉的山地湖泊为地貌参考，岩带和植被分布为程序生成，未采用实测地质图。正窗摄影远山、既有 CC0 模型与材质仍按下列来源分别署名。
 - 代码来源：[Noniv/abyssal-garden](https://github.com/Noniv/abyssal-garden)，固定提交 `a596354eff400d458bc2aeb9bdf5e0a9734b2bcf`，MIT，Copyright (c) 2026 Maksymilian Dendura。`scripts/home-lake-webgpu-scene.mjs` 适配 `source/src/math.js` 的 surface nets 与三线性密度采样；岩体密度、布局与空气雾色参考 `world.js`、`shaders.js`，场景改为地上基岩河谷。完整许可见 [Abyssal-Garden-MIT.txt](../licenses/Abyssal-Garden-MIT.txt)。没有移植其音频。
 - 模型与材质来源：[Poly Haven](https://polyhaven.com/license)，[CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/)：`fir_sapling_medium`、`rock_moss_set_01`、`boulder_01`、`rocky_terrain_02`、`forrest_ground_01`，各来源为 `https://polyhaven.com/a/<id>`。源模型与高模树缓存保留在忽略目录；选定的压缩导出、树冠图集和地表纹理位于 `public/home-river/`，由现有首页渲染器使用。
 - 修改：meshoptimizer 减面、WebP 转码、从单独遮罩恢复枝叶 alpha；完整树模型离线烘焙固定视角远树图集；实例与密度地形导出为压缩 GLB，实际数目通过解码检查。准备脚本保存源文件校验及处理结果的 SHA-256 清单和来源链接。源模型是艺术资产，不代表真实地形测绘。
