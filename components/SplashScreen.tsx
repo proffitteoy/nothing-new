@@ -239,11 +239,10 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
       }
       const checkHome = () => {
         if (signal.aborted || exiting) return
-        if (
-          document.querySelector<HTMLElement>("[data-home-artwork-kind]")?.dataset.homeArtwork ===
-          "ready"
-        )
-          exit()
+        const artwork = document.querySelector<HTMLElement>("[data-home-artwork-kind]")?.dataset
+          .homeArtwork
+        // Reveal the retry button as soon as the poster fails.
+        if (artwork === "ready" || artwork === "error") exit()
         else readinessTimer = window.setTimeout(checkHome, 50)
       }
       const start = () => {

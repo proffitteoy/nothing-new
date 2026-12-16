@@ -343,18 +343,24 @@ test("home waits for usable artwork independently of stalled background preloads
   h.cleanup()
 })
 
-test("missing and failed artwork both fail open by 4.75s", async () => {
-  for (const artwork of ["loading", "error"]) {
-    const h = await startup({ artwork })
-    await h.advance(3199)
-    assert.equal(h.dataset.startupPhase, "loading")
-    await h.advance(3200)
-    assert.equal(h.dataset.startupPhase, "exiting")
-    await h.advance(4750)
-    assert.equal(h.dataset.startupPhase, "ready")
-    assert.equal(h.timers.size, 0)
-    h.cleanup()
-  }
+test("failed artwork exposes retry as soon as the normal opening ends", async () => {
+  const h = await startup({ artwork: "error" })
+  await h.advance(2400)
+  assert.equal(h.dataset.startupPhase, "ready")
+  assert.equal(h.timers.size, 0)
+  h.cleanup()
+})
+
+test("pending artwork fails open by 4.75s", async () => {
+  const h = await startup({ artwork: "loading" })
+  await h.advance(3199)
+  assert.equal(h.dataset.startupPhase, "loading")
+  await h.advance(3200)
+  assert.equal(h.dataset.startupPhase, "exiting")
+  await h.advance(4750)
+  assert.equal(h.dataset.startupPhase, "ready")
+  assert.equal(h.timers.size, 0)
+  h.cleanup()
 })
 
 test("a missing SVG cannot prevent the independent 4.75s fail-open", async () => {
