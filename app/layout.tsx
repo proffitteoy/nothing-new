@@ -87,7 +87,10 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           }}
         />
         <noscript>
-          <style>{`[data-startup-overlay] { display: none !important; } [data-site-ui] { opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }`}</style>
+          <style>{`
+            [data-startup-overlay], [data-home-edge="contact"] { display: none !important; }
+            [data-site-ui], [data-home-rail] { opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
+          `}</style>
         </noscript>
       </head>
 

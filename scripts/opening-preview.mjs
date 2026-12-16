@@ -390,8 +390,12 @@ try {
     await page.waitForURL("**/blog/**")
   })
   await visit("no-javascript", { javascript: false }, async (page) => {
-    assert.ok(await page.getByRole("link", { name: "进入笔记" }).isVisible())
+    const notes = page.getByRole("link", { name: "笔记", exact: true })
+    assert.ok(await notes.isVisible())
+    assert.match(await notes.getAttribute("href"), /^\/blog(?:\/|$)/)
     assert.equal(await page.locator("[data-startup-loading]").isVisible(), false)
+    await notes.click()
+    await page.waitForURL("**/blog/**")
   })
 } finally {
   await browser.close()
