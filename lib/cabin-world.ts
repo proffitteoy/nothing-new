@@ -13,6 +13,7 @@ import { HOME_ROOM, homeWindowProjection } from "./home-scene"
 import { HOME_WINDOW_FRAGMENT } from "./home-window-shader"
 import { SPECTRAL_PLAYBACK_RATE } from "./spectral-field"
 import { flights, redSquirrel, xuanling } from "./cabin-wildlife"
+import { lakeIslands } from "./lake-islands"
 
 // These unlabelled props are merged into the room mesh. Clear only the reading
 // chair and standing lamp in front of the rear opening; keep the floor and desk.
@@ -419,15 +420,14 @@ export async function buildCabinWorld(
     outside.position.copy(HOME_POSITION).multiplyScalar(1 - LAKE_SCALE)
   }
   world.add(outside)
+  const islands = options.river ? await lakeIslands() : null
+  if (islands) world.add(islands)
   const interior = new THREE.Group()
   interior.name = "rear-floor-window"
   world.add(interior)
   const homeUniforms = {
-    uLake: { value: null as THREE.Texture | null },
     uRoom: { value: null as THREE.Texture | null },
-    uSky: { value: null as THREE.Texture | null },
     uClouds: { value: null as THREE.Texture | null },
-    uBranch: { value: null as THREE.Texture | null },
     uSkyRegion: { value: null as THREE.Texture | null },
     uRoomLight: { value: null as THREE.Texture | null },
     uPanorama: { value: null as THREE.Texture | null },
@@ -507,6 +507,14 @@ export async function buildCabinWorld(
         float corner=max(0.,2.16-abs(wallPoint.x));
         plaster*=1.-.19*exp(-corner*12.)-.12*exp(-wallPoint.y*6.);
         interior=mix(vec4(plaster,1.),interior,photoCoverage);
+        // Cool limewash on the plaster, bleached ash on the sill. Retain
+        // the original occlusion, grain and cast shadows around the bevels.
+        float grain=dot(interior.rgb,vec3(.29,.6,.11));
+        float wood=rise(.041,.064,r.x)*(1.-rise(.936,.959,r.x))
+          *rise(.018,.048,r.y)*(1.-rise(.82,.842,r.y));
+        vec3 wash=vec3(.82,.917,.955)*grain+vec3(.147,.155,.154)*grain;
+        vec3 ash=mix(vec3(grain),interior.rgb,.56)*vec3(.99,1.033,1.095);
+        interior.rgb=mix(wash,ash,wood);
         vec4 ink=texture(uWindowInk,vec2(r.x,1.-r.y));
         interior.rgb=mix(interior.rgb,interior.rgb*ink.rgb,ink.a);`,
       )
@@ -565,8 +573,15 @@ export async function buildCabinWorld(
         vec4 cloud=cloudAt(p,uWorldTime*uEffects.x);
         exterior=mix(exterior,cloud.rgb,cloud.a*coverage);
       }
-      // Haze separates the distant snow line from the sunlit forest.
-      exterior=mix(exterior,vec3(.71,.82,.88),uLandscapeBlend*(.24+.47*rise(.2,.62,p.y)));
+      // Scatter the same blue skylight into distant, shaded rock and forest.
+      float luma=dot(exterior,vec3(.23,.69,.08));
+      exterior=mix(vec3(luma),exterior,.76)*vec3(.94,1.01,1.);
+      exterior+=vec3(.035,.086,.098)*(1.-luma);
+      vec2 sun=p-vec2(.59,.34);
+      sun.x*=1.9;
+      exterior+=vec3(.13,.071,.013)*exp(-2.8*dot(sun,sun));
+      float mist=rise(.26,.64,p.y);
+      exterior=mix(exterior,vec3(.74,.856,.885),.06+.12*mist+uLandscapeBlend*(.1+.32*mist));
       // The extreme west of the lake panorama contains a foreground tree.
       // Beyond the lake let the sky and atmospheric haze obscure this edge.
       float west=uLandscapeBlend*(1.-rise(.283,.311,panoramaUv.x));
@@ -576,7 +591,7 @@ export async function buildCabinWorld(
       vec3 hillside=mix(exterior,vec3(.51,.65,.73),.54);
       vec3 flank=mix(air,hillside,rise(ridge-.002,ridge+.004,panoramaUv.y));
       exterior=mix(exterior,flank,west);
-      if(uLinearOutput>.5 && uLandscapeBlend>0.) exterior=pow(max(exterior,vec3(0.)),vec3(2.2));
+      if(uLinearOutput>.5) exterior=pow(max(exterior,vec3(0.)),vec3(2.2));
       colour=vec4(exterior,1.);
     }`
   const exteriorMaterial = new THREE.RawShaderMaterial({
@@ -619,9 +634,11 @@ export async function buildCabinWorld(
         // Small deep-water gravity waves: omega^2=g*k, metres and seconds.
         vec2 slope(vec2 d,float wavelength,float amplitude) {
           float k=6.2831853/wavelength;
-          float phase=k*dot(d,waterPoint.xz)-sqrt(9.81*k)*seconds;
+          vec2 pos=waterPoint.xz;
+          vec2 drift=vec2(sin(.38*pos.x+.19*pos.y+seconds*.4),cos(.43*pos.y-.27*pos.x-seconds*.25));
+          float phase=k*dot(d,pos+.43*drift)-sqrt(9.81*k)*seconds;
           float band=1.-smoothstep(.65,3.,fwidth(phase));
-          return d*(amplitude*k*band*cos(phase+1.2*sin(.53*waterPoint.x+.28*waterPoint.z+seconds*.38)));
+          return d*(amplitude*k*band*cos(phase+2.5*dot(d,drift)));
         }
         void main() {
           if(waterPoint.z<2.6) discard;
@@ -634,14 +651,12 @@ export async function buildCabinWorld(
           float fresnel=.02037+.97963*pow(1.-incidence,5.);
           vec2 uv=reflectionUv.xy/reflectionUv.w;
           float distanceToEye=length(cameraPosition-waterPoint);
-          uv+=gradient*.018/(1.+distanceToEye*.035);
+          uv+=gradient*.085/(1.+distanceToEye*.01);
           vec3 reflected=texture2D(tDiffuse,clamp(uv,vec2(.001),vec2(.999))).rgb;
-          // The photo materials output sRGB into the reflection target too.
-          // Mix energy in linear light, then encode once for the main output.
-          reflected=pow(max(reflected,vec3(0.)),vec3(2.2));
-          vec3 transmitted=vec3(.018,.095,.135);
+          vec3 transmitted=mix(vec3(.021,.109,.159),vec3(.042,.213,.219),
+            .5+.5*sin(waterPoint.x*.061+waterPoint.z*.029+1.6*sin(.042*waterPoint.z)));
           vec3 water=mix(transmitted,reflected,fresnel);
-          gl_FragColor=vec4(pow(max(water,vec3(0.)),vec3(1./2.2)),1.);
+          gl_FragColor=linearToOutputTexel(vec4(water,1.));
         }`,
     },
   })
@@ -754,6 +769,7 @@ export async function buildCabinWorld(
     projection.multiplyMatrices(reference.projectionMatrix, reference.matrixWorldInverse)
     if (options.river) {
       const entry = mountainEntry(w, h)
+      islands?.scale.setScalar(entry.z / 1430)
       homeUniforms.uRiverEntry.value.copy(entry)
       // At the first corner we see the end of the lake at a 45° bearing.
       // Match its elevation even when a wide crop moves the far bank closer.
@@ -902,22 +918,10 @@ export async function buildCabinWorld(
   }
   const loaded = new Set<THREE.Texture>([inkTexture])
   let failed = false
-  const names = [
-    "uLake",
-    "uRoom",
-    "uSky",
-    "uClouds",
-    "uBranch",
-    "uSkyRegion",
-    "uRoomLight",
-    "uPanorama",
-  ] as const
+  const names = ["uRoom", "uClouds", "uSkyRegion", "uRoomLight", "uPanorama"] as const
   const files = [
-    "convict-lake-day-study.webp",
     "observation-room-open.webp",
-    "ambient-sky.webp",
     "ambient-clouds.webp",
-    "ambient-branch.webp",
     "ambient-sky-region.png",
     "ambient-room-light.png",
     "lake-periphery-v1.webp",

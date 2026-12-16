@@ -194,6 +194,21 @@ test("the horizon stays behind the banks across viewport changes and has no bent
     const world = await buildCabinWorld(scene, new THREE.Group(), undefined, { river: true })
     const mountain = scene.getObjectByName("distant-mountains") as THREE.Mesh
     const lake = scene.getObjectByName("lake-water") as Reflector
+    const islands = scene.getObjectByName("lake-islands")!
+    const point = new THREE.Vector3()
+    for (const mesh of islands.children as THREE.Mesh[]) {
+      mesh.updateMatrix()
+      const vertices = mesh.geometry.getAttribute("position")
+      let nearest = Infinity
+      for (let i = 0; i < vertices.count; i++) {
+        point.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrix)
+        if (point.y >= 0) nearest = Math.min(nearest, point.x * Math.sign(mesh.position.x))
+      }
+      assert.ok(
+        nearest > 8 && Number.isFinite(nearest),
+        "leave the flight path clear of exposed rocks",
+      )
+    }
     const camera = new THREE.PerspectiveCamera()
     for (const [w, h] of [
       [1430, 900],
