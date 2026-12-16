@@ -84,7 +84,7 @@ export default function HomeScenePoster() {
       data-home-artwork={
         sceneStatus === "ready" || posterStatus === "ready"
           ? "ready"
-          : sceneStatus === "error" && posterStatus === "error"
+          : (sceneStatus === "idle" || sceneStatus === "error") && posterStatus === "error"
             ? "error"
             : "loading"
       }

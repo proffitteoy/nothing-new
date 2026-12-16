@@ -659,6 +659,9 @@ export async function buildCabinWorld(
     },
   })
   lake.rotation.x = -Math.PI / 2
+  // Keep the same depth ordering along island edges before and after the
+  // river extends the lake mesh and changes its bounding sphere.
+  if (options.river) lake.renderOrder = 2
   const waterMaterial = lake.material as THREE.ShaderMaterial
   waterMaterial.toneMapped = false
   const depth = options.river
