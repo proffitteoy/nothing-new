@@ -5,9 +5,45 @@ import { lakeMaterial, depositAt, valleySite, woodland, outcropShader } from "./
 
 // Both sides of the inlet use the same depth, gravity-wave phases and
 // ruffled surface so activating the river cannot restart the open lake.
+export const MAX_SPLASHES = 6
 export const lakeWaves = `
         uniform sampler2D shoalDepth;
         uniform float islandScale;
+        uniform vec3 uWeather;
+        uniform vec4 splashes[${MAX_SPLASHES}];
+        // Newest first. Each impact stays in world space, even during a dive.
+        float splashWaves(inout vec2 gradient){
+          float glint=0.;
+          // World-anchored rain rings fade before they become subpixel.
+          if(uWeather.y>0. && distance(cameraPosition,waterPoint)<45.){
+            vec2 tile=waterPoint.xz*1.7;
+            vec2 cell=floor(tile);
+            vec2 seed=fract(sin(vec2(dot(cell,vec2(17.,71.)),dot(cell,vec2(61.,31.))))*4137.23);
+            vec2 offset=fract(tile)-.5-.45*(seed-.5);
+            float r=length(offset);
+            float age=fract(seconds*(1.6+1.4*seed.x)+seed.y);
+            float ring=exp(-85.*abs(r-.29*age))*(1.-age)*uWeather.y;
+            ring*=1.-smoothstep(18.,45.,distance(cameraPosition,waterPoint));
+            gradient+=.097*ring*offset/max(r,.01);
+            glint=.47*ring;
+          }
+          for(int i=0;i<${MAX_SPLASHES};i++){
+            vec4 drop=splashes[i];
+            float age=seconds-drop.z;
+            if(drop.w<=0. || age>2.1) break;
+            vec2 delta=(waterPoint.xz-drop.xy)/drop.w;
+            float r=length(delta), front=r-1.52*age;
+            if(front>.14 || front<-.94) continue;
+            float packet=smoothstep(-.94,0.,front)*(1.-smoothstep(0.,.14,front));
+            packet*=smoothstep(0.,.075,age)*(1.-smoothstep(.12,2.1,age));
+            vec2 radial=delta/max(r,.01);
+            float phase=front*21.+.24*sin(7.*radial.x+4.*radial.y+age*3.);
+            gradient+=.16*packet*sin(phase)*radial;
+            float shine=.44+.43*abs(dot(radial,vec2(-.79,.61)));
+            glint=max(glint,shine*packet*pow(max(0.,cos(phase)),3.));
+          }
+          return glint;
+        }
         // Small deep-water gravity waves: omega^2=g*k, metres and seconds.
         vec2 slope(vec2 d,float wavelength,float amplitude) {
           float k=6.2831853/wavelength;
@@ -38,7 +74,7 @@ export const lakeWaves = `
           vec3 deep=mix(vec3(.012,.053,.105),vec3(.028,.145,.186),haze);
           vec3 edge=mix(vec3(.039,.248,.243),vec3(.184,.32,.251),bottom);
           float light=dot(waves,vec2(-.62,.78));
-          return mix(deep,edge,bottom)*clamp(.98+3.1*light,.6,1.47)+.14*smoothstep(.067,.12,light);
+          return (mix(deep,edge,bottom)*clamp(.98+3.1*light,.6,1.47)+.14*smoothstep(.067,.12,light))*(1.-.35*uWeather.x);
         }`
 
 // Small rocky skerries in front of the photographed range. Build them with
@@ -317,6 +353,7 @@ export async function lakeIslands(
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
     geometry.setIndex(faces)
+    geometry.computeBoundingBox()
     const mesh = new THREE.Mesh(geometry, material)
     mesh.position.set(cx, 0, cz)
     mesh.rotation.y = rotation

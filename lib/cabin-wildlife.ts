@@ -649,7 +649,7 @@ export function perchMotion(bird: THREE.Group, index = 0) {
   }
   const up = new THREE.Vector3(),
     inverse = new THREE.Quaternion()
-  return (t: number) => {
+  return (t: number, gaze?: THREE.Vector2, greeting = Infinity) => {
     const { i, elapsed, u, v, offset } = encounter(t, 6.8, 17 + index)
     const mark = (n: number) => {
       if (!index && n >= 0 && n <= 2) return n === 1 ? 96 : 0
@@ -661,11 +661,19 @@ export function perchMotion(bird: THREE.Group, index = 0) {
     const duration = first ? 0.18 : 0.124 + 0.064 * u
     const dt = elapsed - start
     const f = THREE.MathUtils.clamp(dt / duration, 0, 1)
-    const air = 4 * f * (1 - f)
-    const height = ((gravity * duration ** 2) / 8) * air
+    // A tap adds a vertical bounce without changing the scheduled landing mark.
+    const jump = THREE.MathUtils.clamp((greeting - 0.11) / 0.22, 0, 1)
+    const bounce = 4 * jump * (1 - jump)
+    const flight = 4 * f * (1 - f)
+    const air = Math.max(flight, bounce)
+    const height = (gravity / 8) * Math.max(duration ** 2 * flight, 0.22 ** 2 * bounce)
     // Impulse at takeoff, free flight y = g τ (T - τ) / 2, then absorption.
     const d = Math.max(-dt, dt - duration)
-    const crouch = d > 0 && d < 0.2 ? Math.sin((Math.PI * d) / 0.2) ** 2 : 0
+    const tuckTime = Math.abs(greeting - 0.22) - 0.11
+    const crouch = Math.max(
+      d > 0 && d < 0.2 ? Math.sin((Math.PI * d) / 0.2) ** 2 : 0,
+      tuckTime > 0 && tuckTime < 0.11 ? Math.sin((Math.PI * tuckTime) / 0.11) ** 2 : 0,
+    )
     // The sill slopes, and the narrow layout scales the model. Gravity
     // stays vertical in world metres in either case.
     up.set(0, 1, 0).applyQuaternion(inverse.copy(bird.quaternion).invert())
@@ -683,6 +691,20 @@ export function perchMotion(bird: THREE.Group, index = 0) {
     head.rotation.z = 0.037 - 0.37 * dip(t) + 0.024 * breath
     head.rotation.x = 0.16 * look.x
     head.position.y = 123 - 3 * dip(t)
+    if (gaze) {
+      // The bill points along local +X. Turn toward the visitor and tilt
+      // toward the pointer, blending back into foraging as it moves away.
+      const x = gaze.x - hop.position.x - head.position.x
+      const y = gaze.y - hop.position.y - head.position.y
+      const attention = 1 - THREE.MathUtils.smoothstep(Math.hypot(x, y), 115, 460)
+      head.rotation.y = THREE.MathUtils.lerp(
+        head.rotation.y,
+        0.79 - 0.37 * Math.tanh(x / 145),
+        attention,
+      )
+      head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, 0.35 * Math.tanh(y / 95), attention)
+      head.rotation.x += 0.22 * attention * Math.tanh(x / 80)
+    }
     const blink = Math.sin(0.84 * t + 0.43 * look.y - 0.88)
     eyes.scale.y = 1 - 0.97 * Math.exp(-((blink * 19) ** 2))
     tail.rotation.z =
@@ -694,6 +716,15 @@ export function perchMotion(bird: THREE.Group, index = 0) {
       0.15 * THREE.MathUtils.smoothstep(look.x, 0.32, 0.67)
     right.rotation.x = -left.rotation.x
     left.rotation.z = right.rotation.z = -0.03 * breath + 0.06 * dip(t - 0.1) - 0.12 * air
+    if (greeting < 1) {
+      const flutter = greeting < 0.48 ? Math.sin((Math.PI * greeting) / 0.24) ** 2 : 0
+      left.rotation.x -= 0.72 * flutter
+      right.rotation.x = -left.rotation.x
+      left.rotation.z -= 0.48 * flutter
+      right.rotation.z = left.rotation.z
+      head.rotation.z += 0.22 * bounce - 0.39 * Math.exp(-(((greeting - 0.54) / 0.1) ** 2))
+      tail.rotation.z -= 0.18 * flutter
+    }
     head.updateMatrix()
     return crouch > 0 || air > 0
   }

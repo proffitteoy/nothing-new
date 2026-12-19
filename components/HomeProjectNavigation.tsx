@@ -25,9 +25,14 @@ import {
 } from "../lib/home-scene"
 import { preloadRoomAssets } from "../app/projects/room-preload"
 import type { RoomSceneProps } from "../app/projects/RoomScene"
+import type { RoomTarget } from "../app/projects/projects"
 
 const UnifiedScene = dynamic(
   () => import("../app/projects/RoomScene").then((module) => module.UnifiedScene),
+  { ssr: false },
+)
+const RoomDetail = dynamic(
+  () => import("../app/projects/ProjectsBoard").then((module) => module.RoomDetail),
   { ssr: false },
 )
 
@@ -65,9 +70,19 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
   const modeRef = useRef<Mode>("narrative")
   const [mode, updateMode] = useState<Mode>("narrative")
   const [roomProps, setRoomProps] = useState<RoomSceneProps | null>(null)
+  const [preview, setPreview] = useState<RoomTarget | null>(null)
+  const closePreview = useCallback(() => setPreview(null), [])
+  const chooseDuringTurn = useCallback(
+    (id: RoomTarget) => {
+      if (id === "notes" || id === "anime") router.push(id === "notes" ? "/blog" : "/anime")
+      else setPreview(id)
+    },
+    [router],
+  )
   const [sceneStatus, setSceneStatus] = useState<SceneStatus>("idle")
   // Leaving the shared routes unmounts the canvas. A fresh visit starts on the poster.
   if (!active && sceneStatus !== "idle") setSceneStatus("idle")
+  if (!active && preview) setPreview(null)
   const statusRef = useRef(sceneStatus)
   const requestScene = useCallback(() => {
     if (statusRef.current !== "idle") return
@@ -503,15 +518,20 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
                 reduceMotion={false}
                 rotationEnabled={roomProps?.rotationEnabled ?? false}
                 wheelNavigation
-                paused={roomProps?.paused ?? false}
+                paused={!!preview || !!roomProps?.paused}
                 showLabels={roomProps?.showLabels ?? false}
                 resetKey={roomProps?.resetKey ?? 0}
                 onReady={ready}
                 onError={failed}
-                onChoose={roomProps?.onChoose ?? noop}
+                onChoose={roomProps?.onChoose ?? chooseDuringTurn}
               />
             )}
             {children}
+            {preview && (
+              <div data-project-navigation-blocked="true">
+                <RoomDetail target={preview} closePanel={closePreview} />
+              </div>
+            )}
             {sceneStatus === "error" && pathname === "/" && (
               <div
                 data-home-project-controls

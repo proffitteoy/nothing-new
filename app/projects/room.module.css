@@ -6,7 +6,8 @@
   pointer-events: none;
   background: var(--site-surface);
 }
-.page {
+.page,
+.panel {
   --ink: var(--site-ink);
   --muted: var(--site-muted);
   --surface: var(--site-surface);
@@ -16,11 +17,13 @@
   --pink: var(--page-heading);
   --ui-font: "Inter", "Source Han Sans SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   --title-font: "Newsreader", var(--font-serif);
+  color: var(--ink);
+  font-family: var(--ui-font);
+}
+.page {
   position: relative;
   z-index: 10;
   padding: 84px 0 0;
-  color: var(--ink);
-  font-family: var(--ui-font);
 }
 .stage {
   position: relative;
@@ -958,4 +961,140 @@
 .sceneTools button[aria-pressed="true"] {
   background: var(--core-selected);
   color: var(--core-accent);
+}
+.inspect,
+.inspect::backdrop {
+  background: transparent;
+}
+.inspect {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.inspect:active {
+  cursor: grabbing;
+}
+:global([data-home-project-track]):has(.inspect[open]) .sceneTools {
+  visibility: hidden;
+}
+.inspect > div {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: max(24px, env(safe-area-inset-bottom));
+  max-width: calc(100% - 16px);
+  padding: 4px;
+  background: var(--site-surface);
+  color: var(--site-ink);
+  box-shadow: 0 8px 36px #0e162534;
+  font: 14px/1.4 var(--ui-font);
+  white-space: nowrap;
+  cursor: default;
+}
+.inspect strong {
+  padding: 0 12px;
+}
+.inspect select {
+  margin: 0 10px;
+  min-width: 0;
+  width: min(34vw, 380px);
+  height: 40px;
+  font: inherit;
+  text-overflow: ellipsis;
+  color: inherit;
+  background: var(--site-surface);
+  cursor: pointer;
+}
+.inspect span {
+  padding-right: 16px;
+  font-size: 12px;
+  color: var(--site-muted);
+}
+.inspect :is(button, a) {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  cursor: pointer;
+}
+.inspect :is(button, a):hover {
+  background: var(--site-wash);
+}
+.inspect button:last-child {
+  background: var(--site-ink);
+  color: var(--site-surface);
+  padding-inline: 17px;
+}
+.deskTools {
+  display: none;
+  position: absolute;
+  left: 24px;
+  bottom: 24px;
+  gap: 2px;
+  padding: 2px;
+  background: var(--surface);
+  border-block: 1px solid var(--line);
+  color: var(--ink);
+  font: 13px/1.2 var(--ui-font);
+}
+:global([data-home-project-stage="room"]) .deskTools {
+  display: flex;
+}
+.deskTools :is(button, span) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 12px;
+}
+.deskTools button {
+  cursor: pointer;
+}
+.deskTools button:hover,
+.deskTools button:focus-visible {
+  color: var(--accent);
+  background: var(--site-wash);
+}
+.deskTools [aria-pressed="true"] svg {
+  color: #a04a19;
+  fill: #f9c46d;
+}
+.deskTools span {
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 690px) {
+  .deskTools span,
+  .inspect span {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  .deskTools {
+    left: 8px;
+  }
+  .deskTools button svg {
+    display: none;
+  }
+  .deskTools button {
+    padding: 0 6px;
+    gap: 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .deskTools .coffee {
+    display: none;
+  }
 }

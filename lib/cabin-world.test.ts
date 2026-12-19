@@ -5,11 +5,67 @@ import * as THREE from "three"
 import { Reflector } from "three/addons/objects/Reflector.js"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { buildCabinWorld, clearRearWindow, floorOcclusion } from "./cabin-world"
+import {
+  cabinDay,
+  cabinWeather,
+  weatherForDay,
+  weatherNames,
+  weatherTransitions,
+} from "./cabin-weather"
 import { directWorldCamera, HOME_POSITION, LAKE_LEVEL } from "./world-camera"
 import { homeWindowProjection, LAKE_LOADING_LIMIT } from "./home-scene"
 import { flights, perchMotion, redSquirrel, xuanling } from "./cabin-wildlife"
+import { MAX_SPLASHES } from "./lake-islands"
 import { sampleSpectralFamily, spectralParameterAt } from "./spectral-field"
 import { decodeProjectRoom } from "../scripts/project-room-test-utils"
+
+test("the daily forecast favours sunshine and changes at Beijing midnight", () => {
+  assert.deepEqual(weatherNames, ["晴", "小雨", "中雨", "大雨", "雪"])
+  for (const row of weatherTransitions) {
+    assert.equal(row.length, weatherNames.length)
+    assert.ok(row.every((value) => value >= 0))
+    assert.equal(
+      row.reduce((a, b) => a + b, 0),
+      100,
+    )
+  }
+  let distribution = [1, 0, 0, 0, 0]
+  for (let n = 0; n < 100; n++)
+    distribution = distribution.map((_, to) =>
+      distribution.reduce((sum, p, from) => sum + (p * weatherTransitions[from][to]) / 100, 0),
+    )
+  assert.ok(distribution[0] > 0.7)
+  assert.ok(distribution.every((p) => p > 0))
+  const midnight = Date.parse("2026-12-10T00:00:00+08:00")
+  assert.equal(cabinDay(midnight - 1) + 1, cabinDay(midnight))
+  assert.equal(cabinDay(midnight + 86_399_999), cabinDay(midnight))
+  const clock = { value: 1 }
+  const climate = cabinWeather(clock)
+  let density = 0
+  for (const [i, date] of [
+    "2026-12-19",
+    "2026-12-10",
+    "2026-11-16",
+    "2026-12-02",
+    "2026-10-13",
+  ].entries()) {
+    const now = Date.parse(date)
+    assert.equal(weatherForDay(cabinDay(now)), i)
+    climate.update(now)
+    clock.value += 7
+    assert.equal(climate.update(now + 3000), weatherNames[i])
+    assert.equal(climate.precipitation.visible, i !== 0)
+    if (i > 0 && i <= 3) {
+      assert.ok(climate.weather.value.y > density)
+      density = climate.weather.value.y
+    }
+  }
+  clock.value = 0
+  climate.update(Date.parse("2026-10-13"))
+  assert.equal(climate.precipitation.visible, false)
+  climate.precipitation.material.dispose()
+  climate.precipitation.geometry.dispose()
+})
 
 test("the six spectral modes transport velocity and acceleration with the flight path", () => {
   const dt = 0.0001
@@ -136,6 +192,30 @@ test("a perched bird lands on both marks, even on a tilted sill at narrow widths
       assert.deepEqual(sample(t), peak)
     }
   }
+})
+
+test("the window bird looks up and down, flutters on cue and resumes its original perch", () => {
+  const bird = xuanling()
+  const pose = perchMotion(bird)
+  const head = bird.getObjectByName("xuanling-head")!
+  const wing = bird.getObjectByName("wing-left")!
+  const hop = bird.getObjectByName("xuanling-hop")!
+  pose(1)
+  const rest = head.quaternion.clone()
+  const start = hop.position.clone()
+  const folded = wing.rotation.x
+  pose(1, new THREE.Vector2(30, 205))
+  assert.ok(head.rotation.z > 0)
+  pose(1, new THREE.Vector2(30, 30))
+  assert.ok(head.rotation.z < 0)
+  pose(1, undefined, 0.12)
+  assert.ok(wing.rotation.x < folded - 0.65)
+  pose(1, undefined, 0.22)
+  assert.ok(Math.abs(hop.position.y * bird.scale.y - (9.81 * 0.22 ** 2) / 8) < 1e-9)
+  pose(1, new THREE.Vector2(700, 0), 1.1)
+  assert.deepEqual(hop.position, start)
+  assert.ok(head.quaternion.equals(rest))
+  assert.equal(wing.rotation.x, folded)
 })
 
 test("squirrel varies its rests and bounds without sliding or cutting through the window", () => {
@@ -354,6 +434,59 @@ test("the window birds share plumage and keep their perches as the view changes"
     assert.equal(desk.visible, false)
     world.dispose()
     const lake = scene.getObjectByName("lake-water") as Reflector
+    lake.getRenderTarget().dispose()
+  } finally {
+    THREE.TextureLoader.prototype.loadAsync = load
+  }
+})
+
+test("window picking follows the moving bird and excludes the frame, sky and islands", async () => {
+  const scene = new THREE.Scene()
+  const load = THREE.TextureLoader.prototype.loadAsync
+  THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture()
+  try {
+    const world = await buildCabinWorld(scene, new THREE.Group(), undefined, { river: true })
+    const lake = scene.getObjectByName("lake-water") as Reflector
+    const splashes = (lake.material as THREE.ShaderMaterial).uniforms.splashes
+      .value as THREE.Vector4[]
+    const head = scene.getObjectByName("window-xuanling")!.getObjectByName("xuanling-head")!
+    const island = scene.getObjectByName("lake-islands")!.children[0]
+    for (const [width, height] of [
+      [1440, 900],
+      [2560, 1080],
+      [800, 720],
+    ]) {
+      world.resize(width, height)
+      const camera = new THREE.PerspectiveCamera(47, width / height)
+      directWorldCamera(camera, 0, world.route)
+      camera.updateMatrixWorld()
+      const sample = (seconds: number) => {
+        world.update(0, seconds, new THREE.Vector2(), false, camera)
+        scene.updateMatrixWorld()
+      }
+      const pick = (object: THREE.Object3D) => {
+        const point = object.getWorldPosition(new THREE.Vector3()).project(camera)
+        return world.pick(camera, new THREE.Vector2(point.x, point.y))
+      }
+      sample(1)
+      assert.equal(pick(head), "bird")
+      assert.equal(world.pick(camera, new THREE.Vector2(0, 0.4)), null)
+      assert.equal(world.pick(camera, new THREE.Vector2(0, -0.8)), null)
+      assert.equal(pick(island), null)
+      const hit = world.pick(camera)
+      assert.ok(hit && hit !== "bird" && hit.object === lake)
+      for (let i = 0; i < 12; i++) world.interact(hit)
+      assert.equal(splashes.length, MAX_SPLASHES)
+      assert.deepEqual(splashes[0].toArray().slice(0, 3), [hit.point.x, hit.point.z, 1])
+      world.interact("bird")
+      sample(1.22)
+      assert.equal(pick(head), "bird")
+      sample(4)
+      assert.equal(pick(head), "bird")
+      sample(0)
+      assert.ok(splashes.every((drop) => drop.w === 0))
+    }
+    world.dispose()
     lake.getRenderTarget().dispose()
   } finally {
     THREE.TextureLoader.prototype.loadAsync = load
