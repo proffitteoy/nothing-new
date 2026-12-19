@@ -588,6 +588,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         if (!reportedReady) {
           reportedReady = true
           latest.current.onReady()
+          startRiver()
         }
         updateLabels()
         // Standard DOM diagnostics; no global debug API or persistent counters.
@@ -938,7 +939,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const state = canvas!.dataset.riverState
       if (!world || disposed || !ready || (state !== "idle" && state !== "error")) return
       canvas!.dataset.riverState = "loading"
-      // The first journey beyond the window owns the outdoor download.
+      // Start after the first cabin frame. Outdoor loading never blocks interaction.
       riverTimer = setTimeout(() => {
         void world?.loadRiver(renderer, camera).then(
           () => {

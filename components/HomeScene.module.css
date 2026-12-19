@@ -425,9 +425,6 @@
   pointer-events: auto;
   text-shadow: 0 1px 3px #fff;
 }
-.sceneActions button:disabled {
-  cursor: progress;
-}
 .forecast {
   color: var(--journal-heading);
   text-shadow: 0 1px 3px #fff;
@@ -535,7 +532,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sceneActions button:not([data-enter-scene]) {
+  .sceneActions button {
     display: none;
   }
   .scene *,

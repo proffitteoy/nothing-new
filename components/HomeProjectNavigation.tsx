@@ -217,7 +217,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       progress.current = pathname === "/projects" ? -1 : 0
       setMode("narrative")
     }
-    if (pathname === "/projects" || progress.current !== 0) requestScene()
+    requestScene()
     previous.current = pathname
     restoring.current = false
     automatic.current = null

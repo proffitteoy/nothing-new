@@ -250,8 +250,7 @@ with sync_playwright() as p:
             assert page.locator('[data-edge-trigger=music]').count() == 0
             assert page.locator('[data-home-preview] img').count() == 0
             assert page.locator('audio').count() == 1
-            assert page.locator('[data-home-canvas]').count() == 0
-            expect(page.locator('[data-enter-scene]')).to_be_enabled()
+            expect(page.locator('[data-home-canvas]')).to_have_attribute('data-home-artwork', 'ready', timeout=45000)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             for rail in [left, right]:
                 bounds = [trigger.bounding_box() for trigger in rail.all()]

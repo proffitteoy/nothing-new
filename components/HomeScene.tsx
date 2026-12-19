@@ -12,7 +12,6 @@ import {
 } from "react"
 import {
   BookOpen,
-  Box,
   Clapperboard,
   Feather,
   Folder,
@@ -326,42 +325,27 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
                 />
               </Link>
             )}
-            {navigation.enabled && navigation.sceneStatus !== "error" && (
+            {navigation.enabled && navigation.sceneStatus === "ready" && (
               <div className={styles.sceneActions}>
-                {navigation.sceneStatus === "ready" ? (
-                  <>
-                    <span className={styles.forecast} title="每天北京时间零点更新">
-                      今日 · <output data-home-weather />
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => interact("water")}
-                      title="也可以直接点击或拖过水面"
-                    >
-                      <Waves size={18} aria-hidden />
-                      拨动湖水
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => interact("bird")}
-                      title="试试把鼠标移近小鸟，再点点它"
-                    >
-                      <Feather size={17} aria-hidden />
-                      逗逗小鸟
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    data-enter-scene
-                    onClick={navigation.requestScene}
-                    disabled={navigation.sceneStatus === "loading"}
-                    aria-live="polite"
-                  >
-                    <Box size={17} aria-hidden />
-                    {navigation.sceneStatus === "loading" ? "正在加载 3D…" : "开启 3D"}
-                  </button>
-                )}
+                <span className={styles.forecast} title="每天北京时间零点更新">
+                  今日 · <output data-home-weather />
+                </span>
+                <button
+                  type="button"
+                  onClick={() => interact("water")}
+                  title="也可以直接点击或拖过水面"
+                >
+                  <Waves size={18} aria-hidden />
+                  拨动湖水
+                </button>
+                <button
+                  type="button"
+                  onClick={() => interact("bird")}
+                  title="试试把鼠标移近小鸟，再点点它"
+                >
+                  <Feather size={17} aria-hidden />
+                  逗逗小鸟
+                </button>
               </div>
             )}
             <p className={styles.signature} data-home-ink="signature" aria-hidden="true">
