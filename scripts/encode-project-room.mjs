@@ -3,6 +3,199 @@ import sharp from "sharp"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { readFile, writeFile, unlink } from "node:fs/promises"
 
+// The cabinet transform and music anchor come from Blender. Build the headset
+// in millimetres in that local frame, so changing it never rebakes the room.
+async function headphones() {
+  const THREE = await import("three")
+  const { mergeGeometries } = await import("three/addons/utils/BufferGeometryUtils.js")
+  const pieces = []
+  const navy = 0x23394e,
+    leather = 0x384e61,
+    brass = 0xe3ad6a,
+    ivory = 0xffe9c4,
+    mesh = 0x101d2a
+  // Each profile point carries a paint colour, shared by its full ring of vertices.
+  function lathe(profile, segments, arc = 2 * Math.PI) {
+    const shape = new THREE.LatheGeometry(
+      profile.map(([radius, height]) => new THREE.Vector2(radius, height)),
+      segments,
+      -arc / 2,
+      arc,
+    )
+    const ring = profile.flatMap(([, , color]) => new THREE.Color(color).toArray())
+    shape.setAttribute(
+      "color",
+      new THREE.Float32BufferAttribute(
+        Array(segments + 1)
+          .fill(ring)
+          .flat(),
+        3,
+      ),
+    )
+    if (arc < 2 * Math.PI) {
+      // Cap both ends of the swept band, saddle and forks.
+      const indices = Array.from(shape.index.array)
+      const end = segments * profile.length
+      for (let i = 1; i < profile.length - 2; i++)
+        indices.push(0, i, i + 1, end, end + i + 1, end + i)
+      shape.setIndex(indices)
+    }
+    pieces.push(shape)
+    return shape
+  }
+  lathe(
+    [
+      [0, 0, navy],
+      [61, 0, navy],
+      [67, 3, navy],
+      [67, 7, navy],
+      [66, 8, brass],
+      [65, 10, brass],
+      [62, 12, navy],
+      [0, 12, navy],
+    ],
+    24,
+  )
+  lathe(
+    [
+      [12, 11, navy],
+      [12, 21, navy],
+      [8, 24, brass],
+      [6, 25, brass],
+      [6, 327, brass],
+      [9, 329, navy],
+      [9, 334, navy],
+    ],
+    14,
+  ).translate(0, 0, -31)
+
+  // The saddle follows the underside of the padded band on the same 90 mm arc.
+  const hinge = 251
+  lathe(
+    [
+      [78, -20, navy],
+      [87, -20, navy],
+      [90, -17, leather],
+      [90, 37, leather],
+      [87, 41, navy],
+      [78, 41, navy],
+      [78, -20, navy],
+    ],
+    6,
+    0.58,
+  )
+    .rotateX(-Math.PI / 2)
+    .translate(0, hinge, 0)
+  lathe(
+    [
+      [90, -12, leather],
+      [94, -18, leather],
+      [99, -19, navy],
+      [101, -19, brass],
+      [105, -17, navy],
+      [106, -13, navy],
+      [106, 13, navy],
+      [105, 17, navy],
+      [100, 19, brass],
+      [96, 19, navy],
+      [90, 12, leather],
+      [90, -12, leather],
+    ],
+    28,
+    Math.PI,
+  )
+    .rotateX(-Math.PI / 2)
+    .translate(0, hinge, 0)
+
+  for (const side of [-1, 1]) {
+    const y = 184
+    // Recessed drivers, rolled cushions, metal bezels and domed ear cups.
+    lathe(
+      [
+        [0, -11, mesh],
+        [18, -11, mesh],
+        [20, -24, mesh],
+        [24, -31, navy],
+        [30, -33, leather],
+        [36, -32, leather],
+        [41, -28, leather],
+        [43, -21, leather],
+        [43, -13, navy],
+        [40, -10, mesh],
+        [42, -9, navy],
+        [44, -7, brass],
+        [44, -4, brass],
+        [43, -3, ivory],
+        [43, 5, ivory],
+        [41, 13, ivory],
+        [36, 18, ivory],
+        [30, 20, ivory],
+        [28, 20, brass],
+        [26, 19, brass],
+        [25, 18, navy],
+        [19, 19, navy],
+        [13, 19.5, leather],
+        [12, 20, brass],
+        [11, 20, brass],
+        [10, 19.5, navy],
+        [0, 20, navy],
+      ],
+      24,
+    )
+      .scale(1.24, 1, 1)
+      .rotateZ(-side * 1.71)
+      .translate(side * 89, y, 0)
+
+    // A swivel at either end of the fork allows the cup to tilt inward.
+    const x = side * 96
+    lathe(
+      [
+        [45, -3, brass],
+        [50, -3, brass],
+        [51, 0, brass],
+        [50, 3, brass],
+        [45, 3, brass],
+        [45, -3, brass],
+      ],
+      16,
+      Math.PI,
+    )
+      .rotateX(-Math.PI / 2)
+      .rotateY(Math.PI / 2)
+      .scale(1, 1.25, 1)
+      .translate(x, y, 0)
+    for (const end of [-1, 1])
+      lathe(
+        [
+          [7, 40, navy],
+          [7, 49, navy],
+          [6, 52, brass],
+          [0, 52, brass],
+        ],
+        10,
+      )
+        .rotateX((end * Math.PI) / 2)
+        .translate(x, y, 0)
+    lathe(
+      [
+        [7, 239, navy],
+        [8, 240, brass],
+        [8, 244, brass],
+        [9, 245, navy],
+        [9, 253, navy],
+        [0, 253, navy],
+      ],
+      12,
+    )
+      .scale(1, 1, 2.1)
+      .translate(x, 0, 0)
+  }
+  // Present one cup in three-quarter view from the desk camera.
+  const model = mergeGeometries(pieces).rotateY(0.65).scale(0.001, 0.001, 0.001)
+  model.computeBoundingBox()
+  return model
+}
+
 // Bake Three's neutral studio once. The packed CubeUV map includes all
 // roughness levels. Like opening-preview, use an external Playwright install.
 if (process.argv.includes("--lighting")) {
@@ -510,7 +703,41 @@ if (process.argv.includes("--surfaces")) {
   const jsonLength = bytes.readUInt32LE(12)
   const asset = JSON.parse(bytes.subarray(20, 20 + jsonLength).toString("utf8"))
   const source = bytes.subarray(28 + jsonLength)
-  const fallbackLength = asset.buffers[1]?.byteLength ?? source.length
+  // Replace only the headset primitive. Reuse its unused atlas UV slot for
+  // vertex colour, both on a fresh export and when repacking the shipped GLB.
+  const node = asset.nodes.find((node) => node.name === "headphones")
+  const [headset] = asset.meshes[node.mesh].primitives
+  const model = await headphones()
+  const { attributes } = headset
+  attributes.COLOR_0 ??= attributes.TEXCOORD_0
+  delete attributes.TEXCOORD_0
+  const material = {
+    name: "Studio headphones",
+    pbrMetallicRoughness: { metallicFactor: 0.22, roughnessFactor: 0.51 },
+  }
+  if (asset.materials[headset.material].name === material.name)
+    asset.materials[headset.material] = material
+  else headset.material = asset.materials.push(material) - 1
+  const positions = asset.accessors[attributes.POSITION]
+  positions.min = model.boundingBox.min.toArray()
+  positions.max = model.boundingBox.max.toArray()
+  const replacements = new Map()
+  for (const [id, data] of [
+    [attributes.POSITION, model.attributes.position],
+    [attributes.NORMAL, model.attributes.normal],
+    [attributes.COLOR_0, model.attributes.color],
+    [headset.indices, model.index],
+  ]) {
+    const accessor = asset.accessors[id]
+    const view = asset.bufferViews[accessor.bufferView]
+    accessor.count = data.count
+    accessor.type = data.itemSize === 1 ? "SCALAR" : "VEC3"
+    accessor.componentType = data.array instanceof Uint16Array ? 5123 : 5126
+    view.byteLength = data.array.byteLength
+    delete view.extensions
+    replacements.set(accessor.bufferView, Buffer.from(data.array.buffer))
+  }
+  let fallbackLength = 0
   const chunks = []
   let length = 0
   const append = (data) => {
@@ -582,6 +809,9 @@ if (process.argv.includes("--surfaces")) {
   }
   for (const [index, view] of asset.bufferViews.entries()) {
     if (imageViews.has(index)) continue
+    const sourceOffset = view.byteOffset ?? 0
+    view.byteOffset = fallbackLength
+    fallbackLength += Math.ceil(view.byteLength / 4) * 4
     const existing = view.extensions?.EXT_meshopt_compression
     if (existing) {
       const data = source.subarray(existing.byteOffset, existing.byteOffset + existing.byteLength)
@@ -603,7 +833,8 @@ if (process.argv.includes("--surfaces")) {
     const stride = view.byteStride ?? width * components
     const count = view.byteLength / stride
     const mode = view.target === 34963 ? "INDICES" : "ATTRIBUTES"
-    const raw = source.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength)
+    const raw =
+      replacements.get(index) ?? source.subarray(sourceOffset, sourceOffset + view.byteLength)
     const encoded = MeshoptEncoder.encodeGltfBuffer(raw, count, stride, mode)
     const decoded = new Uint8Array(raw.length)
     MeshoptDecoder.decodeGltfBuffer(decoded, count, stride, encoded, mode)

@@ -848,7 +848,8 @@ for y in [.115,.282]:
 anchor("notes",(.49,.15,.79))
 transform_objects(groups[current]+[bpy.data.objects["anchor_notes"]],(.48,.20,.748),-6)
 
-# Headphones on a desk-side stand, rather than oversized on the keyboard area.
+# Blender preview and placement proxy. The --model pass in encode-project-room.mjs
+# builds the final headset in this base's local frame and preserves its anchor.
 current="headphones"
 lathe("Headphone weighted base",(.71,.49,.741),[(0,0),(.058,0),(.068,.003),(.068,.009),(.060,.015),(.015,.017),(0,.017)],ink)
 line("Headphone stand",[(.71,.49,.765),(.71,.49,1.075)],gold,.009)
