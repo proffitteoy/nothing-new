@@ -1,6 +1,6 @@
 "use client"
 
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { memo, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import {
   BookOpen,
@@ -27,17 +27,11 @@ import styles from "./room.module.css"
 import { useHomeProjectState } from "../../components/HomeProjectNavigation"
 import { buildCabinWorld, clearRearWindow, floorOcclusion } from "../../lib/cabin-world"
 import { directWorldCamera, DESK_TARGET, OUTDOOR_FAR } from "../../lib/world-camera"
-import { SPECTRAL_PLAYBACK_RATE } from "../../lib/spectral-field"
 
 const frameTitle = "终将成为你"
 
-export type RoomSceneProps = {
-  reduceMotion: boolean
-  rotationEnabled: boolean
-  wheelNavigation: boolean
+type RoomSceneProps = {
   paused: boolean
-  showLabels: boolean
-  resetKey: number
   onReady: () => void
   onError: () => void
   onChoose: (target: RoomTarget) => void
@@ -72,7 +66,7 @@ function disposeModel(root: THREE.Object3D, extraTextures: Iterable<THREE.Textur
 }
 const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
-async function prepareRoom(unified: boolean, cancelled: () => boolean): Promise<PreparedRoom> {
+async function prepareRoom(cancelled: () => boolean): Promise<PreparedRoom> {
   const data = await preloadRoomAssets()
   if (cancelled()) throw Error("Room loading cancelled")
   const { scene: model } = await new GLTFLoader()
@@ -80,7 +74,7 @@ async function prepareRoom(unified: boolean, cancelled: () => boolean): Promise<
     .parseAsync(data, "/projects-room/")
   try {
     if (cancelled()) throw Error("Room loading cancelled")
-    if (unified) clearRearWindow(model)
+    clearRearWindow(model)
     const meshes: THREE.Mesh[] = []
     model.traverse((node) => {
       if (node instanceof THREE.Mesh) meshes.push(node)
@@ -120,7 +114,7 @@ async function roomLighting() {
   }
 }
 // This component owns all GPU resources. React owns the accessible text layer.
-// Music progress rerenders ProjectsBoard; only scene prop changes cross this boundary.
+// Both URLs use the same canvas, including during the turn towards the desk.
 export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
   const navigation = useHomeProjectState()
   const navigationRef = useRef(navigation)
@@ -152,16 +146,15 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     const host = hostRef.current
     const canvas = canvasRef.current
     if (!host || !canvas) return
-    const unified = navigationRef.current.enabled
     const reduceMedia = matchMedia("(prefers-reduced-motion: reduce)")
-    const isReduced = () => latest.current.reduceMotion || reduceMedia.matches
+    const isReduced = () => reduceMedia.matches
     let renderer: THREE.WebGLRenderer
     try {
       renderer = new THREE.WebGLRenderer({
         canvas,
         antialias: true,
         alpha: true,
-        powerPreference: unified ? "high-performance" : "low-power",
+        powerPreference: "high-performance",
       })
     } catch {
       latest.current.onError()
@@ -199,7 +192,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     daylight.shadow.needsUpdate = true
     // Camera motion and water animation do not change room shadow casters.
     // Preserve the full VSM map, updating it when a caster actually changes.
-    daylight.shadow.autoUpdate = !unified
+    daylight.shadow.autoUpdate = false
     scene.add(daylight, daylight.target)
     // Cone starts just below the actual bulb in the orange reading lamp.
     const lampIntensity = 2.35
@@ -216,7 +209,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     let liftProgress = 0
     let returning = false
     let warmedAt = -Infinity
-    const camera = new THREE.PerspectiveCamera(47, 1, 0.05, unified ? 700 : 35)
+    const camera = new THREE.PerspectiveCamera(47, 1, 0.05, 700)
     const controls = new OrbitControls(camera, canvas)
     controls.enablePan = false
     controls.minPolarAngle = 0.45
@@ -245,7 +238,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     signalNodes.visible = false
     scene.add(signalNodes)
     let signalStarted = 0
-    let worldTime: { value: number } | null = null
     let world: Awaited<ReturnType<typeof buildCabinWorld>> | null = null
     const homePointer = new THREE.Vector2(),
       homeLook = new THREE.Vector2()
@@ -263,14 +255,12 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     let riverTimer: ReturnType<typeof setTimeout> | undefined
     let frame = 0
     let lastFrame = 0
-    let lastDraw = 0
     let quality = Math.min(window.devicePixelRatio || 1, 1.25)
     let sampleStart = 0,
       sampleFrames = 0,
       lastProgress = 0
     let animateUntil = 0
     let highlighted: RoomTarget | null = null
-    let resetKey = latest.current.resetKey
     let mobile = false
     const media = window.matchMedia("(max-width: 767px), (pointer: coarse)")
     const ray = new THREE.Raycaster()
@@ -307,7 +297,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const portrait = host!.clientWidth / Math.max(host!.clientHeight, 1) < 1
       controls.minDistance = portrait ? 3.1 : 2.4
       controls.maxDistance = portrait ? 7 : 5.8
-      if (unified && navigationRef.current.mode !== "free") {
+      if (navigationRef.current.mode !== "free") {
         directWorldCamera(camera, navigationRef.current.progress.current, world?.route)
         return
       }
@@ -369,7 +359,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       for (const [id, anchor] of anchors) {
         const button = buttons.get(id)
         if (!button) continue
-        if (carried || (unified && navigationRef.current.progress.current > -0.78)) {
+        if (carried || navigationRef.current.progress.current > -0.78) {
           button.hidden = true
           const leader = host!.querySelector<SVGLineElement>(`[data-room-leader="${id}"]`)
           if (leader) leader.style.display = "none"
@@ -394,11 +384,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         if (!visible) continue
         const originalX = ((projected.x + 1) * width) / 2
         const originalY = ((1 - projected.y) * height) / 2
-        const label = button.querySelector<HTMLElement>("span:last-child")
-        const halfWidth = latest.current.showLabels
-          ? Math.max(24, (label?.offsetWidth ?? 0) / 2)
-          : 24
-        const topSpace = latest.current.showLabels ? 34 + (label?.offsetHeight ?? 0) : 24
+        const halfWidth = 24,
+          topSpace = 24
         const offsets = [0, -50, 50, -100, 100, -150, 150, -200, 200]
         let position: { x: number; y: number } | null = null
         for (const dy of offsets) {
@@ -446,7 +433,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
 
     function targetPixelRatio() {
-      return unified && navigationRef.current.progress.current > 0
+      return navigationRef.current.progress.current > 0
         ? quality
         : Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.75)
     }
@@ -454,22 +441,16 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function render(now: number) {
       frame = 0
       if (disposed || !ready || document.visibilityState !== "visible") return
-      if (unified && !isReduced() && now - lastDraw < 1000 / 60 - 0.5) {
-        schedule()
-        return
-      }
-      // Moving frames target 30Hz on narrow touch layouts; static scenes have no RAF loop.
-      if (!unified && mobile && now - lastFrame < 30) {
+      if (!isReduced() && now - lastFrame < 1000 / 60 - 0.5) {
         schedule()
         return
       }
       const elapsed = lastFrame ? Math.max(0, (now - lastFrame) / 1000) : 0
       const dt = Math.min(elapsed, 0.05)
       lastFrame = now
-      lastDraw = now
       const pixelRatio = targetPixelRatio()
       if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio)
-      const narrative = unified && navigationRef.current.mode !== "free"
+      const narrative = navigationRef.current.mode !== "free"
       const moved = narrative || carried ? false : controls.update()
       const before = camera.position.clone()
       if (narrative) {
@@ -482,7 +463,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           if (t === 1) returnStarted = 0
         }
       }
-      if (unified && (!narrative || returnStarted) && camera.far !== OUTDOOR_FAR) {
+      if ((!narrative || returnStarted) && camera.far !== OUTDOOR_FAR) {
         camera.far = OUTDOOR_FAR
         camera.updateProjectionMatrix()
       }
@@ -490,7 +471,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       // changes while the lake and the birds are already moving.
       if (isReduced()) visibleTime = 0
       else if (document.documentElement.dataset.startupPhase === "ready") visibleTime += elapsed
-      if (worldTime && !isReduced()) worldTime.value = visibleTime * SPECTRAL_PLAYBACK_RATE
       if (isReduced()) warmedAt = -Infinity
       steam?.(visibleTime - warmedAt, camera)
       homeLook.lerp(homePointer, -Math.expm1(-10 * dt))
@@ -521,7 +501,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         },
       )
       // A 180 ms hop would fit in only three or four idle frames.
-      let changing = Boolean(unified && !isReduced() && pose?.hopping)
+      let changing = Boolean(!isReduced() && pose?.hopping)
       if (pose) {
         daylight.intensity = sunIntensity * (1 - 0.66 * pose.shade)
         if (canvas!.dataset.weather !== pose.weather) canvas!.dataset.weather = pose.weather
@@ -599,7 +579,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         model.updateMatrixWorld(true)
         // The room is behind the eye here. Its studio environment and second sun
         // must not light every leaf in the valley, or differ from the baked atlas.
-        const outdoors = unified && camera.position.z > 12
+        const outdoors = camera.position.z > 12
         scene.environment = outdoors ? null : lighting
         daylight.visible = !outdoors
         taskLight.visible = !outdoors
@@ -615,39 +595,37 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         canvas!.dataset.drawCalls = String(renderer.info.render.calls)
         canvas!.dataset.renderScale = renderer.getPixelRatio().toFixed(2)
         canvas!.dataset.renderFrames = String(Number(canvas!.dataset.renderFrames ?? 0) + 1)
-        if (unified) {
-          canvas!.dataset.cameraPosition = camera.position
+        canvas!.dataset.cameraPosition = camera.position
+          .toArray()
+          .map((n) => n.toFixed(5))
+          .join(",")
+        canvas!.dataset.cameraQuaternion = camera.quaternion
+          .toArray()
+          .map((n) => n.toFixed(6))
+          .join(",")
+        canvas!.dataset.homeArtwork = "ready"
+        canvas!.dataset.riverReveal = (world?.riverReveal ?? 0).toFixed(6)
+        canvas!.dataset.riverEntry =
+          world?.riverEntry
             .toArray()
-            .map((n) => n.toFixed(5))
-            .join(",")
-          canvas!.dataset.cameraQuaternion = camera.quaternion
-            .toArray()
-            .map((n) => n.toFixed(6))
-            .join(",")
-          canvas!.dataset.homeArtwork = "ready"
-          canvas!.dataset.riverReveal = (world?.riverReveal ?? 0).toFixed(6)
-          canvas!.dataset.riverEntry =
-            world?.riverEntry
-              .toArray()
-              .map((value) => value.toFixed(5))
-              .join(",") ?? ""
-          const moving = Math.abs(lastProgress - navigationRef.current.progress.current) > 0.00001
-          if (moving && navigationRef.current.progress.current > 0 && !isReduced()) {
-            if (!sampleStart) sampleStart = now
-            sampleFrames++
-            if (now - sampleStart > 3000) {
-              if ((sampleFrames * 1000) / (now - sampleStart) < 40) {
-                if (quality > 0.75) {
-                  quality = Math.max(0.75, quality - 0.25)
-                  renderer.setPixelRatio(targetPixelRatio())
-                } else world?.lowerDetail()
-              }
-              sampleStart = now
-              sampleFrames = 0
+            .map((value) => value.toFixed(5))
+            .join(",") ?? ""
+        const moving = Math.abs(lastProgress - navigationRef.current.progress.current) > 0.00001
+        if (moving && navigationRef.current.progress.current > 0 && !isReduced()) {
+          if (!sampleStart) sampleStart = now
+          sampleFrames++
+          if (now - sampleStart > 3000) {
+            if ((sampleFrames * 1000) / (now - sampleStart) < 40) {
+              if (quality > 0.75) {
+                quality = Math.max(0.75, quality - 0.25)
+                renderer.setPixelRatio(targetPixelRatio())
+              } else world?.lowerDetail()
             }
-          } else sampleStart = sampleFrames = 0
-          lastProgress = navigationRef.current.progress.current
-        }
+            sampleStart = now
+            sampleFrames = 0
+          }
+        } else sampleStart = sampleFrames = 0
+        lastProgress = navigationRef.current.progress.current
       }
       clearTimeout(idleTimer)
       if (
@@ -659,7 +637,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         homeLook.distanceToSquared(homePointer) > 0.000001
       )
         schedule()
-      else if (unified && ready && !isReduced())
+      else if (ready && !isReduced())
         // Budget from the start of this frame. Waiting another 50ms after a
         // slow draw compounded the delay, instead of maintaining the 20Hz idle cadence.
         idleTimer = setTimeout(schedule, Math.max(0, 1000 / 20 - (performance.now() - now)))
@@ -669,27 +647,22 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       if (disposed) return
       mobile = media.matches
       const free = navigationRef.current.mode === "free"
-      const interactive =
-        !latest.current.paused && (unified ? free : !mobile || latest.current.rotationEnabled)
-      if (unified && free && !previousFree) {
+      const interactive = !latest.current.paused && free
+      if (free && !previousFree) {
         controls.target.copy(DESK_TARGET)
         if (camera.aspect < 0.65) controls.target.set(0.25, 1.5, DESK_TARGET.z)
         controls.update()
       }
-      if (unified && !free && previousFree) {
+      if (!free && previousFree) {
         returnPosition.copy(camera.position)
         returnQuaternion.copy(camera.quaternion)
         returnStarted = performance.now()
       }
       previousFree = free
       controls.enabled = interactive && !carried
-      controls.enableZoom = !latest.current.wheelNavigation || latest.current.rotationEnabled
+      controls.enableZoom = free
       controls.enableDamping = !isReduced()
-      canvas!.style.touchAction = mobile && !latest.current.rotationEnabled ? "pan-y" : "none"
-      if (resetKey !== latest.current.resetKey && !returnStarted) {
-        resetKey = latest.current.resetKey
-        resetCamera()
-      }
+      canvas!.style.touchAction = mobile && !free ? "pan-y" : "none"
       schedule()
     }
 
@@ -736,7 +709,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
     function roomHit() {
       if (!ready || !model || carried) return null
-      if (unified && navigationRef.current.progress.current >= 0) return null
+      if (navigationRef.current.progress.current >= 0) return null
       ray.setFromCamera(pointer, camera)
       const hit = closestHit()
       if (!hit) return null
@@ -755,7 +728,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             ? "研究笔记"
             : (hit.object.userData.title as string | undefined)
       if (title) return { action: "take" as const, mesh: hit.object, title }
-      if (id || !unified) return id
+      if (id) return id
       const item = deskHit(hit.object, ray.ray.at(hit.distance, worldPosition), true)
       return item?.action === "coffee" && isReduced() ? null : item
     }
@@ -993,7 +966,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       cancelAnimationFrame(frame)
       frame = 0
       finishInspection()
-      world?.dispose()
       latest.current.onError()
     }
     function change() {
@@ -1020,7 +992,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     observer.observe(host)
     resize()
 
-    void Promise.all([prepareRoom(unified, () => disposed), roomLighting()])
+    void Promise.all([prepareRoom(() => disposed), roomLighting()])
       .then(async ([room, bakedLight]) => {
         if (disposed) {
           bakedLight?.dispose()
@@ -1041,18 +1013,15 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         scene.environment = lighting
         for (const [mesh, tree] of room.trees) hitTrees.set(mesh, tree)
         scene.add(model)
-        if (unified) {
-          await yieldToBrowser()
-          if (disposed) return
-          world = await buildCabinWorld(scene, model, schedule, {
-            river: true,
-            isCancelled: () => disposed,
-          })
-          canvas.dataset.riverState = "idle"
-          world.resize(host.clientWidth, host.clientHeight)
-          world.update(navigationRef.current.progress.current, visibleTime, homeLook, false, camera)
-          worldTime = world.time
-        }
+        await yieldToBrowser()
+        if (disposed) return
+        world = await buildCabinWorld(scene, model, schedule, {
+          river: true,
+          isCancelled: () => disposed,
+        })
+        canvas.dataset.riverState = "idle"
+        world.resize(host.clientWidth, host.clientHeight)
+        world.update(navigationRef.current.progress.current, visibleTime, homeLook, false, camera)
         if (disposed) {
           world?.dispose()
           disposeModel(scene)
@@ -1080,11 +1049,10 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
               if (object.name.startsWith("wall_")) {
                 mat.color.set(0xf4e9d6)
                 // The baked atlas has no contact shade between separate walls.
-                if (unified)
-                  mat.onBeforeCompile = (shader) => {
-                    shader.fragmentShader = shader.fragmentShader.replace(
-                      "#include <opaque_fragment>",
-                      `vec3 wallPoint=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
+                mat.onBeforeCompile = (shader) => {
+                  shader.fragmentShader = shader.fragmentShader.replace(
+                    "#include <opaque_fragment>",
+                    `vec3 wallPoint=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
                     // Omit the two sky boards and the end of the 7 m back wall
                     // that would otherwise project across the open side window.
                     if(wallPoint.z < -1.74 || wallPoint.x < -2.32) discard;
@@ -1093,8 +1061,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
                     outgoingLight*=1.-.45*exp(-12.*length(vec2(dx,dz)))
                       -.22*exp(-6.*max(0.,wallPoint.y));
                     #include <opaque_fragment>`,
-                    )
-                  }
+                  )
+                }
               }
               if (mat.name === "Interior PBR surfaces" && object.parent?.name === "room") {
                 mat.color.set(0xead5ba)
@@ -1123,17 +1091,15 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             }
           }
         })
-        if (unified) {
-          const register = (object: THREE.Object3D) => {
-            if (!(object instanceof THREE.Mesh)) return
-            meshes.push(object)
-            object.geometry.computeBoundingBox()
-            occluders.set(object, object.geometry.boundingBox!.clone())
-            hitTrees.set(object, new MeshBVH(object.geometry, { indirect: true }))
-          }
-          for (const name of ["anime-collection", "rear-floor-window"])
-            scene.getObjectByName(name)?.traverse(register)
+        const register = (object: THREE.Object3D) => {
+          if (!(object instanceof THREE.Mesh)) return
+          meshes.push(object)
+          object.geometry.computeBoundingBox()
+          occluders.set(object, object.geometry.boundingBox!.clone())
+          hitTrees.set(object, new MeshBVH(object.geometry, { indirect: true }))
         }
+        for (const name of ["anime-collection", "rear-floor-window"])
+          scene.getObjectByName(name)?.traverse(register)
         for (const material of sourceMaterials) material.dispose()
         for (const id of roomTargets) {
           const object = model.getObjectByName(id)
@@ -1243,19 +1209,13 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
   }, [])
 
   return (
-    <div
-      ref={hostRef}
-      className={`${styles.scene} ${navigation.enabled ? styles.unified : ""}`}
-      data-unified-scene={navigation.enabled || undefined}
-      data-labels={props.showLabels}
-      inert={props.paused}
-    >
+    <div ref={hostRef} className={styles.scene} data-unified-scene inert={props.paused}>
       <canvas
         ref={canvasRef}
         className={styles.canvas}
-        data-world-canvas={navigation.enabled || undefined}
-        data-home-canvas={navigation.enabled || undefined}
-        data-home-artwork={navigation.enabled ? "loading" : undefined}
+        data-world-canvas
+        data-home-canvas
+        data-home-artwork="loading"
         aria-hidden="true"
       />
       <dialog
@@ -1332,7 +1292,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           </button>
         </div>
       </dialog>
-      {navigation.enabled && navigation.sceneStatus === "ready" && !held && (
+      {navigation.sceneStatus === "ready" && !held && (
         <div
           className={styles.deskTools}
           role="group"
@@ -1445,23 +1405,4 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       </div>
     </div>
   )
-})
-
-// A project page registers controls and callbacks; the shared renderer stays mounted.
-function SharedRoomControls({ props }: { props: RoomSceneProps }) {
-  const { setRoomProps, sceneStatus } = useHomeProjectState()
-  const { onReady, onError } = props
-  useLayoutEffect(() => {
-    setRoomProps(props)
-    return () => setRoomProps(null)
-  }, [props, setRoomProps])
-  useEffect(() => {
-    if (sceneStatus === "ready") onReady()
-    if (sceneStatus === "error") onError()
-  }, [sceneStatus, onReady, onError])
-  return null
-}
-export default memo(function RoomScene(props: RoomSceneProps) {
-  const navigation = useHomeProjectState()
-  return navigation.enabled ? <SharedRoomControls props={props} /> : <UnifiedScene {...props} />
 })
