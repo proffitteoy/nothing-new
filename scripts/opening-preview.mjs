@@ -77,16 +77,13 @@ async function visit(
     request.fulfill({ json: { reports: [], latest: null, issues: [] } }),
   )
   if (imageDelay || imageFailure)
-    await context.route(
-      /(?:convict-lake-day-study|observation-room-open).*\.webp/,
-      async (request) => {
-        if (imageFailure) await request.abort("failed")
-        else {
-          await new Promise((resolve) => setTimeout(resolve, imageDelay))
-          await request.continue()
-        }
-      },
-    )
+    await context.route(/summer-(?:lake|window)\.webp/, async (request) => {
+      if (imageFailure) await request.abort("failed")
+      else {
+        await new Promise((resolve) => setTimeout(resolve, imageDelay))
+        await request.continue()
+      }
+    })
   await context.addInitScript(
     ({ saveData, twoG, noWebGL }) => {
       if (saveData || twoG)
@@ -304,6 +301,11 @@ try {
   await visit("slow-network", { slow: true })
   await visit("static-fallback", { noWebGL: true }, async (page) => {
     await page.waitForFunction(() => document.documentElement.classList.contains("splash-seen"))
+    const photo = page.locator("[data-home-photo]")
+    assert.equal(await photo.getAttribute("href"), "/about")
+    await photo.locator("img").evaluate((image) => image.decode())
+    await photo.click({ trial: true })
+    assert.equal(await page.locator("[data-world-canvas]").count(), 0)
     assert.equal(
       await page.locator("[data-home-artwork-kind]").getAttribute("data-home-artwork-kind"),
       "static-fallback",
@@ -329,7 +331,7 @@ try {
         await page.locator("[data-home-artwork-kind]").getAttribute("data-home-artwork"),
         "error",
       )
-      await context.unroute(/(?:convict-lake-day-study|observation-room-open).*\.webp/)
+      await context.unroute(/summer-(?:lake|window)\.webp/)
       await page.getByRole("button", { name: "重新加载图片" }).click()
       await page.waitForFunction(
         () => document.querySelector("[data-home-artwork-kind]")?.dataset.homeArtwork === "ready",

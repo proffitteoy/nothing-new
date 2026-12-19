@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { Reflector } from "three/addons/objects/Reflector.js"
 import {
   HOME_POSITION,
@@ -10,11 +11,18 @@ import {
   mountainEntry,
   lakeRoute,
 } from "./world-camera"
-import { HOME_ROOM, homeWindowProjection } from "./home-scene"
+import { HOME_LAKE, HOME_ROOM, STUDIO_PRINT, homeWindowProjection } from "./home-scene"
 import { HOME_WINDOW_FRAGMENT } from "./home-window-shader"
 import { cabinWeather } from "./cabin-weather"
 import { SPECTRAL_PLAYBACK_RATE } from "./spectral-field"
-import { flights, perchMotion, redSquirrel, xuanling } from "./cabin-wildlife"
+import {
+  dangoFamily,
+  flights,
+  konataFigurine,
+  perchMotion,
+  redSquirrel,
+  xuanling,
+} from "./cabin-wildlife"
 import { lakeIslands, lakeWaves, MAX_SPLASHES } from "./lake-islands"
 import { cabinTerrace, coveProjection } from "./valley"
 
@@ -289,6 +297,7 @@ function createWindowInk(reference: THREE.PerspectiveCamera, invalidate: () => v
   function update(
     nextStage: HTMLElement | null,
     surface: THREE.Mesh,
+    photo: THREE.Mesh,
     camera: THREE.PerspectiveCamera,
     unoccluded?: (point: THREE.Vector3) => boolean,
   ) {
@@ -327,7 +336,7 @@ function createWindowInk(reference: THREE.PerspectiveCamera, invalidate: () => v
       width = stage.clientWidth
       height = stage.clientHeight
       const view = homeWindowProjection(width, height)
-      const elements = Array.from(stage.querySelectorAll<HTMLElement>("[data-home-ink]"))
+      const elements = stage.querySelectorAll<HTMLElement>("[data-home-ink], [data-home-photo]")
       for (const element of anchors.keys()) element.style.removeProperty("transform")
       anchors.clear()
       context.setTransform(1, 0, 0, 1, 0, 0)
@@ -338,16 +347,19 @@ function createWindowInk(reference: THREE.PerspectiveCamera, invalidate: () => v
       for (const element of elements) {
         const box = element.getBoundingClientRect()
         if (!box.width || !box.height) continue
-        draw(element)
+        const isPhoto = element.hasAttribute("data-home-photo")
+        if (isPhoto) element.toggleAttribute("data-printed", photo.visible)
+        else draw(element)
         screen.set(
           (2 * (box.x + box.width / 2)) / width - 1,
           1 - (2 * (box.y + box.height / 2)) / height,
         )
         ray.setFromCamera(screen, reference)
-        const hit = ray.intersectObject(surface)[0]
+        const target = isPhoto ? photo : surface
+        const hit = ray.intersectObject(target)[0]
         if (!hit?.face) continue
         plane.setFromNormalAndCoplanarPoint(
-          hit.face.normal.clone().transformDirection(surface.matrixWorld),
+          hit.face.normal.clone().transformDirection(target.matrixWorld),
           hit.point,
         )
         const corners = [
@@ -405,6 +417,55 @@ function createWindowInk(reference: THREE.PerspectiveCamera, invalidate: () => v
   }
 }
 
+// Each sheet is a pair of prints. Inset the UVs to keep the neighbouring
+// illustration out of the border when the camera is close to the desk.
+function animePrint(title: string, kind: "wall-scroll" | "shikishi", half: 0 | 1) {
+  const scroll = kind === "wall-scroll"
+  const width = scroll ? 0.39 : 0.19
+  const height = scroll ? width * 2 : width
+  const sheet = new THREE.PlaneGeometry(width, height, scroll ? 24 : 1, 1)
+  const { uv, position } = sheet.attributes
+  const colors = []
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i)
+    if (scroll) {
+      // Soft vertical folds catch light from the window on the left.
+      const angle = 6 * Math.PI * u
+      position.setZ(i, 0.003 * Math.sin(angle))
+      const light = 0.93 + 0.07 * Math.cos(angle)
+      colors.push(light, light, light)
+    }
+    uv.setX(i, 0.5 * half + 0.002 + 0.496 * u)
+  }
+  if (scroll) sheet.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
+  const art = new THREE.Mesh(
+    sheet,
+    new THREE.MeshBasicMaterial({ toneMapped: false, vertexColors: scroll }),
+  )
+  art.name = kind
+  art.userData.title = title
+  art.castShadow = true
+  if (scroll) {
+    // Two weighted rods and a taut hanging cord share a single draw call.
+    const rods: THREE.BufferGeometry[] = [-1, 1].map((side) =>
+      new THREE.CylinderGeometry(0.008, 0.008, width + 0.04, 10)
+        .rotateZ(Math.PI / 2)
+        .translate(0, (side * height) / 2, 0),
+    )
+    for (const side of [-1, 1]) {
+      const line = new THREE.LineCurve3(
+        new THREE.Vector3(0, height / 2 + 0.105, 0),
+        new THREE.Vector3((side * width) / 2, height / 2, 0),
+      )
+      rods.push(new THREE.TubeGeometry(line, 1, 0.002, 5))
+    }
+    art.add(
+      new THREE.Mesh(mergeGeometries(rods), new THREE.MeshStandardMaterial({ color: 0x342d35 })),
+    )
+  }
+  return art
+}
+
 export async function buildCabinWorld(
   scene: THREE.Scene,
   model: THREE.Group,
@@ -438,19 +499,7 @@ export async function buildCabinWorld(
     uCove: { value: null as THREE.Texture | null },
     uBoughs: { value: null as THREE.Texture | null },
     uOutcrops: { value: null as THREE.Texture | null },
-    uPanoramaProjection: {
-      value: new THREE.Matrix3().set(
-        0.3985677015,
-        -0.0182282825,
-        0.2939334549,
-        -0.0086034341,
-        0.6090405779,
-        0.2288247034,
-        -0.0193967742,
-        -0.0440799696,
-        1,
-      ),
-    },
+    uPanoramaCrop: { value: new THREE.Vector4(...HOME_LAKE.crop) },
     uSize: { value: new THREE.Vector2() },
     uRoomRect: { value: new THREE.Vector4() },
     uLakeRect: { value: new THREE.Vector4() },
@@ -511,19 +560,14 @@ export async function buildCabinWorld(
         `
         float photoCoverage=rise(.008,.055,r.x)*(1.-rise(.945,.992,r.x))
           *rise(.002,.04,r.y)*(1.-rise(.82,.94,r.y));
-        vec3 plaster=mix(vec3(.57,.535,.49),vec3(.85,.822,.77),rise(-.91,1.08,1.-r.y));
+        vec3 plaster=mix(vec3(.57,.69,.77),vec3(.74,.83,.91),rise(-.91,1.08,1.-r.y));
         plaster*=1.-.1*rise(.62,1.68,r.x);
         float corner=max(0.,2.16-abs(wallPoint.x));
         plaster*=1.-.19*exp(-corner*12.)-.12*exp(-wallPoint.y*6.);
         interior=mix(vec4(plaster,1.),interior,photoCoverage);
-        // Cool limewash on the plaster, bleached ash on the sill. Retain
-        // the original occlusion, grain and cast shadows around the bevels.
-        float grain=dot(interior.rgb,vec3(.29,.6,.11));
-        float wood=rise(.041,.064,r.x)*(1.-rise(.936,.959,r.x))
-          *rise(.018,.048,r.y)*(1.-rise(.82,.842,r.y));
-        vec3 wash=vec3(.82,.917,.955)*grain+vec3(.147,.155,.154)*grain;
-        vec3 ash=mix(vec3(grain),interior.rgb,.56)*vec3(.99,1.033,1.095);
-        interior.rgb=mix(wash,ash,wood);
+        // Contact shadow where the print rests on the sill.
+        vec2 foot=(r-vec2(.18,.756))*vec2(17.,154.);
+        interior.rgb*=1.-.28*exp(-dot(foot,foot));
         interior.rgb*=mix(vec3(1.),vec3(.73,.8,.88),uWeather.x);
         vec4 ink=texture(uWindowInk,vec2(r.x,1.-r.y));
         interior.rgb=mix(interior.rgb,interior.rgb*ink.rgb,ink.a);`,
@@ -538,6 +582,13 @@ export async function buildCabinWorld(
   const roomSurface = new THREE.Mesh(new THREE.BufferGeometry(), roomMaterial)
   roomSurface.name = "home-window-architecture"
   interior.add(roomSurface)
+  const photo = new THREE.Mesh(
+    new THREE.PlaneGeometry(),
+    new THREE.MeshBasicMaterial({ alphaTest: 0.5, toneMapped: false }),
+  )
+  photo.name = "window-studio-print"
+  photo.rotation.set(0, Math.PI, 0.07)
+  interior.add(photo)
   const sillBird = xuanling()
   sillBird.name = "window-xuanling"
   sillBird.rotation.y = 0.22
@@ -547,7 +598,26 @@ export async function buildCabinWorld(
   deskBird.position.set(-0.58, 1.293, -1.64)
   deskBird.rotation.y = Math.PI + 0.28
   const deskWall = model.getObjectByName("wall_back")
-  if (deskWall) world.add(deskBird)
+  const rightWall = model.getObjectByName("wall_right")
+  const collection = new THREE.Group()
+  collection.name = "anime-collection"
+  const frieren = animePrint("葬送的芙莉莲", "wall-scroll", 0)
+  const eightySix = animePrint("86 · 蕾娜与辛", "wall-scroll", 1)
+  const backHook = new THREE.Group().add(frieren)
+  const rightHook = new THREE.Group().add(eightySix)
+  const liz = animePrint("莉兹与青鸟 · 霙与希美", "shikishi", 0)
+  const bloom = animePrint("终将成为你 · 侑与灯子", "shikishi", 1)
+  frieren.position.set(0.055, 1.79, -1.572)
+  eightySix.position.set(2.142, 1.73, -0.88)
+  eightySix.rotation.y = -Math.PI / 2
+  liz.rotation.set(-0.19, -0.29, 0)
+  liz.position.set(0.734, 0.834, -0.59)
+  bloom.rotation.set(-0.19, 0.28, 0)
+  bloom.position.set(-0.98, 0.834, -0.645)
+  if (deskWall) {
+    collection.add(backHook, rightHook, liz, bloom, konataFigurine(), dangoFamily())
+    world.add(deskBird, collection)
+  }
   const animateSill = perchMotion(sillBird)
   const animateDesk = perchMotion(deskBird, 1)
   const gaze = new THREE.Vector2()
@@ -571,14 +641,13 @@ export async function buildCabinWorld(
     projectedFragment.slice(0, projectedFragment.indexOf("void main(){")) +
     `
     uniform sampler2D uPanorama;
-    uniform mat3 uPanoramaProjection;
+    uniform vec4 uPanoramaCrop;
     uniform float uLinearOutput;
     uniform float uLandscapeBlend;
     void main(){
       vec2 pixel=vec2(homeUv.x,1.-homeUv.y)*uSize;
       vec2 p=(pixel-uLakeRect.xy)/uLakeRect.zw;
-      vec3 registered=uPanoramaProjection*vec3(p,1.);
-      vec2 panoramaUv=registered.xy/registered.z;
+      vec2 panoramaUv=uPanoramaCrop.xy+p*uPanoramaCrop.zw;
       // One fixed panorama from the first frame, rather than a rectangular
       // original image that changes into its extension as scrolling starts.
       vec3 exterior=texture(uPanorama,vec2(panoramaUv.x,1.-panoramaUv.y)).rgb;
@@ -589,15 +658,10 @@ export async function buildCabinWorld(
         vec4 cloud=cloudAt(p,uWorldTime*uEffects.x);
         exterior=mix(exterior,cloud.rgb,cloud.a*coverage*(1.+uWeather.x));
       }
-      // Scatter the same blue skylight into distant, shaded rock and forest.
-      float luma=dot(exterior,vec3(.23,.69,.08));
-      exterior=mix(vec3(luma),exterior,.76)*vec3(.94,1.01,1.);
-      exterior+=vec3(.035,.086,.098)*(1.-luma);
-      vec2 sun=p-vec2(.59,.34);
-      sun.x*=1.9;
-      exterior+=vec3(.13,.071,.013)*exp(-2.8*dot(sun,sun));
+      // The painting already contains the sunlight. Add haze only on the
+      // approach to the valley, where the mountains recede behind the trees.
       float mist=rise(.26,.64,p.y);
-      exterior=mix(exterior,vec3(.74,.856,.885),.06+.12*mist+uLandscapeBlend*(.1+.32*mist));
+      exterior=mix(exterior,vec3(.74,.856,.885),uLandscapeBlend*(.16+.4*mist));
       // The extreme west of the lake panorama contains a foreground tree.
       // Beyond the lake let the sky and atmospheric haze obscure this edge.
       float west=uLandscapeBlend*(1.-rise(.283,.311,panoramaUv.x));
@@ -784,6 +848,10 @@ export async function buildCabinWorld(
   const resize = (w: number, h: number) => {
     width = w
     height = h
+    // Keep the cords below the fixed header and the side print in frame.
+    const drop = THREE.MathUtils.clamp((800 - h) * 0.00065, 0, 0.21)
+    backHook.position.y = rightHook.position.y = -drop
+    rightHook.position.z = -0.44 * THREE.MathUtils.smoothstep(1.3 - w / h, 0, 0.5)
     homeProjection = homeWindowProjection(w, h)
     const r = homeProjection.room,
       l = homeProjection.lake
@@ -828,18 +896,26 @@ export async function buildCabinWorld(
       new THREE.Vector3(-2.22, 0, REAR_WINDOW_Z),
       new THREE.Vector3(2.22, 0, REAR_WINDOW_Z),
     ]
+    const [frameX, frameY, frameWidth] = HOME_ROOM.frame
     const rim = (inset: number, depth: number, sill: number) => [
-      photoPoint(95 + inset, 43 + inset, REAR_WINDOW_Z + depth),
-      photoPoint(1492 - inset, 43 + inset, REAR_WINDOW_Z + depth),
-      photoPoint(1492 - inset, 818 - inset, REAR_WINDOW_Z + sill),
-      photoPoint(95 + inset, 818 - inset, REAR_WINDOW_Z + sill),
+      photoPoint(frameX + inset, frameY + inset, REAR_WINDOW_Z + depth),
+      photoPoint(frameX + frameWidth - inset, frameY + inset, REAR_WINDOW_Z + depth),
+      photoPoint(frameX + frameWidth - inset, 814 - inset, REAR_WINDOW_Z + sill),
+      photoPoint(frameX + inset, 814 - inset, REAR_WINDOW_Z + sill),
     ]
+    const [left, top, span, rise] = HOME_ROOM.opening
     const opening = [
-      photoPoint(197, 126, REAR_WINDOW_Z + 0.18),
-      photoPoint(1390, 126, REAR_WINDOW_Z + 0.18),
-      photoPoint(1390, 737, REAR_WINDOW_Z + 0.18),
-      photoPoint(197, 737, REAR_WINDOW_Z + 0.18),
+      photoPoint(left, top, REAR_WINDOW_Z + 0.18),
+      photoPoint(left + span, top, REAR_WINDOW_Z + 0.18),
+      photoPoint(left + span, top + rise, REAR_WINDOW_Z + 0.18),
+      photoPoint(left, top + rise, REAR_WINDOW_Z + 0.18),
     ]
+    const photoDepth = REAR_WINDOW_Z + 0.08
+    const centre = photoPoint(left + span * 0.075, top + rise * 1.024 - span * 0.06, photoDepth)
+    const printWidth = 2 * (photoPoint(left, top, photoDepth).x - centre.x)
+    photo.position.copy(centre)
+    photo.scale.set(printWidth, printWidth * 0.8, 1)
+    photo.updateMatrixWorld()
     const architecture: number[] = [],
       architectureIndices: number[] = []
     const section = [
@@ -957,17 +1033,31 @@ export async function buildCabinWorld(
     "uOutcrops",
   ] as const
   const files = [
-    "observation-room-open.webp",
+    HOME_ROOM.image,
     "ambient-clouds.webp",
     "ambient-sky-region.png",
     "ambient-room-light.png",
-    "lake-periphery-v1.webp",
+    HOME_LAKE.image,
     "wooded-cove.webp",
     "boughs.webp",
     "outcrops.webp",
   ]
+  async function loadPrint(url: string, ...prints: (typeof photo)[]) {
+    const map = await new THREE.TextureLoader().loadAsync(url).catch(() => null)
+    if (failed || !map) {
+      map?.dispose()
+      for (const print of prints) print.visible = false
+      return
+    }
+    map.colorSpace = THREE.SRGBColorSpace
+    loaded.add(map)
+    for (const print of prints) print.material.map = map
+  }
   try {
     await Promise.all([
+      loadPrint(STUDIO_PRINT, photo),
+      deskWall && loadPrint("/projects-room/wall-scrolls.webp", frieren, eightySix),
+      deskWall && loadPrint("/projects-room/shikishi.webp", liz, bloom),
       // Start the downloads alongside the island mesh jobs, before compilation.
       options.river &&
         lakeIslands(
@@ -1104,6 +1194,9 @@ export async function buildCabinWorld(
     interior.visible = !camera || camera.position.z <= REAR_WINDOW_Z
     sillBird.visible = interior.visible
     deskBird.visible = !!deskWall?.visible && model.visible
+    collection.visible = model.visible
+    backHook.visible = !!deskWall?.visible
+    rightHook.visible = !!rightWall?.visible
     const watching = camera && seconds > 0 && Math.abs(progress) < 0.18 && pointer.lengthSq() > 0
     if (watching) {
       // Convert the damped pointer to millimetres on the bird's perch.
@@ -1140,7 +1233,7 @@ export async function buildCabinWorld(
       publish && typeof document !== "undefined"
         ? document.querySelector<HTMLElement>("[data-home-scene]")
         : null
-    if (publish && camera) ink?.update(stage, roomSurface, camera, unoccluded)
+    if (publish && camera) ink?.update(stage, roomSurface, photo, camera, unoccluded)
     if (stage) {
       const forecast = stage.querySelector("[data-home-weather]")
       if (forecast && forecast.textContent !== weather) forecast.textContent = weather

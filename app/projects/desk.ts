@@ -77,6 +77,16 @@ export function takeFromDesk(source: THREE.Mesh, book?: ReturnType<typeof findBo
   const original = source.material as THREE.Material
   const material = original.clone()
   material.onBeforeCompile = original.onBeforeCompile
+  if (source.name === "shikishi" || source.name === "wall-scroll") {
+    material.side = THREE.DoubleSide
+    material.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        if(!gl_FrontFacing) diffuseColor.rgb=vec3(.91,.86,.72);`,
+      )
+    }
+  }
   if (material instanceof THREE.MeshStandardMaterial) {
     material.color.set(0xffffff)
     material.aoMapIntensity = 0.28

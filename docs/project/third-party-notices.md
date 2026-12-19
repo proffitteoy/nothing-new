@@ -6,6 +6,12 @@ title: 第三方代码与授权说明
 
 本仓库整体采用 GPL-3.0-only。下列第三方代码继续保留其原始版权声明与许可证文本。
 
+## 夏日观景窗与书房周边（2026-12-19）
+
+- `public/home-window/summer-lake.webp` 由[宽幅湖景](../../public/home-window/NOTICE-periphery.txt)改绘，保留雪山与湖岸的视角，重绘积云、树林与水面。原摄为 TheDailyNathan 的 [Convict Lake at night](https://commons.wikimedia.org/wiki/File:Convict_Lake_at_night_fixed.jpg)，Hike395 校正镜头畸变。`summer-window.webp` 由[原透明窗框](../../public/home-window/NOTICE-observation-room-open.txt)改绘，增加浅木纹与树影。两张图由内置 imagegen 生成，使用 sharp 转码，继续按 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) 提供，详见[景观来源](../../public/home-river/NOTICE.txt)。
+- 窗台的 `studio-print.webp` 由内置 imagegen 根据本站 `public/profile-studio.png` 改绘。静态窗景的小鸟复用下文的 `journal-xuanlingque.webp`。
+- 书房两幅挂布 `public/projects-room/wall-scrolls.webp` 和两张色纸 `shikishi.webp` 为内置 imagegen 绘制的同人插图，取材于[《葬送的芙莉莲》](https://bgm.tv/subject/400602)、[《86 -不存在的战区- 第2部分》](https://bgm.tv/subject/331887)、[《莉兹与青鸟》](https://bgm.tv/subject/216371)和[《终将成为你》](https://bgm.tv/subject/243981)。[《幸运星》](https://bgm.tv/subject/276)的泉此方手办和[《CLANNAD》](https://bgm.tv/subject/51)的团子摆件用 Three.js 建模。以上周边均为非官方创作，作品和角色权利归原权利人所有。仓库的代码及景观许可不授予这些权利。
+
 ## 研究小屋的相框和书架（2026-12-19）
 
 - 相框复用[本站番剧库中《终将成为你》的封面](https://nothing-new.cn/anime/blob/covers/243981-a9995ad20c29.jpg)，对应 [Bangumi 条目 243981](https://bgm.tv/subject/243981)。[本地副本](../../public/projects-room/243981-a9995ad20c29.jpg) 沿用 540 × 765 的原始 JPEG，保留完整画幅和片名。原作及动画图像权利归原权利人所有，参见[动画官网](https://yagakimi.com/)。此图片不适用仓库代码许可证。

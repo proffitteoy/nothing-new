@@ -35,13 +35,23 @@ export function isMobileHomeClient() {
 
 // Measured from the room asset alpha, not independent CSS offsets.
 export const HOME_ROOM = {
-  width: 1585,
+  image: "summer-window.webp",
+  width: 1586,
   height: 992,
-  frame: [95, 43, 1397, 753],
-  opening: [197, 126, 1193, 611],
-  sillCenterY: 775,
+  frame: [92, 38, 1402, 758],
+  opening: [193, 119, 1200, 617],
+  sillCenterY: 771,
 } as const
-export const HOME_LAKE = { width: 1672, height: 877 } as const
+export const HOME_LAKE = {
+  image: "summer-lake.webp",
+  // The opening drawing uses the original 1672 × 877 coordinate system.
+  width: 1672,
+  height: 877,
+  // Normalized top-left and extent of that view within the wider painting.
+  // The shoreline at y=.625 lands on the same row in both renderers.
+  crop: [0.29, 0.15, 0.42, 0.76],
+} as const
+export const STUDIO_PRINT = "/home-window/studio-print.webp"
 
 // Source-image coordinates: grow a valley-centred opening along the ridge,
 // advancing into the mountain/lake before opening the sky above it.

@@ -404,6 +404,12 @@ test("the window birds share plumage and keep their perches as the view changes"
       directWorldCamera(camera, 0, world.route)
       camera.updateMatrixWorld()
       const { opening } = homeWindowProjection(width, height)
+      const print = scene.getObjectByName("window-studio-print")!
+      const centre = print.position.clone().project(camera)
+      const left = opening.x + opening.width * 0.075
+      const bottom = opening.y + opening.height * 1.024
+      assert.ok(Math.abs(((1 + centre.x) * width) / 2 - left) < 1)
+      assert.ok(Math.abs(((1 - centre.y) * height) / 2 + opening.width * 0.06 - bottom) < 1)
       const foot = sill.position.clone().project(camera)
       const offset = ((1 - foot.y) * height) / 2 - opening.y - opening.height
       assert.ok(offset >= 0 && offset < 12, "feet sit on the lip, above music controls")
@@ -673,6 +679,37 @@ test("home and projects share one physical room and one set of workstation objec
     "do not cut or rebuild the project model",
   )
   assert.ok(scene.getObjectByName("rear-floor-window"))
+  const collection = scene.getObjectByName("anime-collection")!
+  const titles: string[] = []
+  collection.traverse((item) => {
+    if (item.userData.title) titles.push(item.userData.title)
+  })
+  assert.deepEqual(
+    titles.sort(),
+    [
+      "葬送的芙莉莲",
+      "86 · 蕾娜与辛",
+      "莉兹与青鸟 · 霙与希美",
+      "终将成为你 · 侑与灯子",
+      "幸运星 · 泉此方",
+      "CLANNAD · 团子大家族",
+    ].sort(),
+  )
+  for (const kind of ["wall-scroll", "shikishi"]) {
+    const pair = collection.getObjectsByProperty("name", kind) as THREE.Mesh<
+      THREE.PlaneGeometry,
+      THREE.MeshBasicMaterial
+    >[]
+    assert.equal(pair.length, 2)
+    assert.ok(pair[0].material.map)
+    assert.equal(pair[0].material.map, pair[1].material.map)
+    for (const [half, print] of pair.entries()) {
+      const uv = print.geometry.getAttribute("uv")
+      for (let i = 0; i < uv.count; i++) {
+        assert.equal(Math.floor(uv.getX(i) * 2), half, "each print uses its own half of the sheet")
+      }
+    }
+  }
   assert.equal(scene.getObjectByName("home-desk-interior"), undefined)
   for (const original of originalObjects) {
     const matching: THREE.Object3D[] = []

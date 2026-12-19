@@ -25,6 +25,7 @@ import {
   Waves,
 } from "lucide-react"
 import { navigationLinks, resolveNavigationHref } from "../siteConfig"
+import { STUDIO_PRINT } from "../lib/home-scene"
 import CloudPlayer from "./CloudPlayer"
 import LyricBar from "./LyricBar"
 import ProfileActions from "./ProfileActions"
@@ -68,6 +69,7 @@ const rails = [
 
 export default function HomeScene({ blogHref }: { blogHref: string }) {
   const [open, setOpen] = useState<string | null>(null)
+  const [showPhoto, setShowPhoto] = useState(true)
   const [draggingMusic, setDraggingMusic] = useState(false)
   const navigation = useHomeProjectState()
   const interact = (target: "water" | "bird") =>
@@ -304,6 +306,25 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
             </nav>
           ))}
           <div className={styles.windowSill} data-home-sill>
+            {showPhoto && (
+              <Link
+                href="/about"
+                prefetch={false}
+                className={styles.photo}
+                data-home-photo
+                title="关于阿"
+                aria-label="从窗台照片进入关于页"
+              >
+                <Image
+                  src={STUDIO_PRINT}
+                  alt=""
+                  width={460}
+                  height={368}
+                  unoptimized
+                  onError={() => setShowPhoto(false)}
+                />
+              </Link>
+            )}
             {navigation.enabled && navigation.sceneStatus !== "error" && (
               <div className={styles.sceneActions}>
                 {navigation.sceneStatus === "ready" ? (

@@ -2,9 +2,8 @@
 
 import Image from "next/image"
 import { useEffect, useRef, useState } from "react"
-import { homeWindowProjection, HOME_ROOM } from "../lib/home-scene"
+import { homeWindowProjection, HOME_LAKE, HOME_ROOM } from "../lib/home-scene"
 import { useHomeProjectState } from "./HomeProjectNavigation"
-import landscape from "../public/home-window/convict-lake-day-study.webp"
 import styles from "./HomeScene.module.css"
 
 // Static loading/error fallback only. The shared Three scene owns all live pixels.
@@ -58,10 +57,13 @@ export default function HomeScenePoster() {
         "--right-rail",
         `${width - (view.room.x + ((frameX + frameWidth + openingX + openingWidth) / 2) * frameScale)}px`,
       )
-      stage.style.setProperty("--lake-x", `${view.lake.x - view.opening.x}px`)
-      stage.style.setProperty("--lake-y", `${view.lake.y - view.opening.y}px`)
-      stage.style.setProperty("--lake-width", `${view.lake.width}px`)
-      stage.style.setProperty("--lake-height", `${view.lake.height}px`)
+      const [x, y, w, h] = HOME_LAKE.crop
+      const panoramaWidth = view.lake.width / w
+      const panoramaHeight = view.lake.height / h
+      stage.style.setProperty("--lake-x", `${view.lake.x - view.opening.x - x * panoramaWidth}px`)
+      stage.style.setProperty("--lake-y", `${view.lake.y - view.opening.y - y * panoramaHeight}px`)
+      stage.style.setProperty("--lake-width", `${panoramaWidth}px`)
+      stage.style.setProperty("--lake-height", `${panoramaHeight}px`)
       stage.style.setProperty(
         "--music-y",
         `${view.room.y + (view.room.height * HOME_ROOM.sillCenterY) / HOME_ROOM.height}px`,
@@ -93,7 +95,9 @@ export default function HomeScenePoster() {
       <div className={styles.windowViewport} data-home-viewport>
         <Image
           className={styles.landscapeImage}
-          src={retry ? { ...landscape, src: `${landscape.src}?retry=${retry}` } : landscape}
+          src={`/home-window/${HOME_LAKE.image}${retry ? `?retry=${retry}` : ""}`}
+          width={2172}
+          height={724}
           alt="蓝天下的雪山与湖水"
           preload
           fetchPriority="high"
@@ -104,7 +108,7 @@ export default function HomeScenePoster() {
       <Image
         className={styles.roomImage}
         data-home-room
-        src={`/home-window/observation-room-open.webp${retry ? `?retry=${retry}` : ""}`}
+        src={`/home-window/${HOME_ROOM.image}${retry ? `?retry=${retry}` : ""}`}
         width={HOME_ROOM.width}
         height={HOME_ROOM.height}
         crossOrigin="anonymous"
