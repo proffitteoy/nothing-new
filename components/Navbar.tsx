@@ -174,7 +174,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
               <Link
                 key={link.href}
                 href={resolveNavigationHref(link.href, blogHref)}
-                prefetch={device === "desktop"}
+                prefetch={false}
                 aria-current={isCurrent(link) ? "page" : undefined}
                 className={styles.desktopLink}
               >
@@ -318,7 +318,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
                         >
                           <Link
                             href={resolveNavigationHref(link.href, blogHref)}
-                            prefetch={device === "desktop"}
+                            prefetch={false}
                             onClick={() => setIsMobileMenuOpen(false)}
                             aria-current={isCurrent(link) ? "page" : undefined}
                             className={styles.wheelLink}

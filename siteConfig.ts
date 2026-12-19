@@ -52,21 +52,6 @@ export const siteConfig = {
     wechat: "-84025375",
   },
 
-  // 👇 【新增】：全局背景弹幕配置
-  danmakuList: [
-    "在干嘛呢？",
-    "有笨蛋嘛？",
-    "前方高能反应！",
-    "分子模拟跑起来了吗？",
-    "分子动力学模拟什么时候才能出图啊",
-    "图神经网络炼丹中……",
-    "漏洞修复进度 99%",
-    "今天背单词了吗？",
-    "样式工具正在拯救前端",
-    "写算法中",
-    "睡大觉中",
-    "到底在干嘛？",
-  ],
   friendLinkIssueUrl: "https://github.com/proffitteoy/nothing-new/issues/new",
   friendLinkApplyFormat:
     "名称：阿的宝藏之地\n简介：为学日益，为道日损\n链接：https://nothing-new.cn\n头像：https://nothing-new.cn/avatar",

@@ -33,7 +33,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           dangerouslySetInnerHTML={{
             __html: `
               html.splash-seen [data-startup-overlay] { display: none; }
-              html[data-startup-entry="page"] [data-startup-loading] { display: none; }
               html:not(.splash-seen):not([data-startup-phase="exiting"]) [data-site-ui] { opacity: 0; visibility: hidden; pointer-events: none; }
               html[data-startup-phase="exiting"] [data-site-ui] { pointer-events: none; }
               html:not(.splash-seen) :is([data-home-rail], [data-home-sill], [data-home-project-controls]) { visibility: hidden; }
@@ -47,7 +46,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               ${paletteBootstrap}
               // Decide before hydration so subpage refreshes never show the home opening.
               document.documentElement.dataset.startupEntry = location.pathname === '/' ? 'home' : 'page';
-              document.documentElement.dataset.startupPhase = location.pathname === '/' ? 'loading' : 'preparing';
               function revealSite() {
                 var root = document.documentElement;
                 if (root.classList.contains('splash-seen')) return;
@@ -61,11 +59,12 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               }
               // Native links in the server HTML work even while React is downloading.
               if (location.pathname === '/') {
+                document.documentElement.dataset.startupPhase = 'loading';
                 window.setTimeout(function () {
                   if (!document.querySelector('[data-opening-mode]')) revealSite();
                 }, 1500);
                 window.setTimeout(revealSite, 4750);
-              } else window.setTimeout(revealSite, 22000);
+              } else revealSite();
             `,
           }}
         />
@@ -95,7 +94,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       </head>
 
       <body className="w-screen overflow-x-hidden min-h-full flex flex-col relative transition-colors duration-1000 bg-[var(--site-bg)] font-serif">
-        <SplashScreen blogHref={blogHref} />
+        <SplashScreen />
 
         <MusicProvider>
           <div

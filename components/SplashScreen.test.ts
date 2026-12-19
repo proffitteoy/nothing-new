@@ -3,8 +3,12 @@ import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 import { test } from "node:test"
 import ts from "typescript"
-import { navigationLinks, resolveNavigationHref } from "../siteConfig"
-import { HOME_LAKE, HOME_ROOM, homeOpeningRevealPath, homeWindowProjection } from "../lib/home-scene"
+import {
+  HOME_LAKE,
+  HOME_ROOM,
+  homeOpeningRevealPath,
+  homeWindowProjection,
+} from "../lib/home-scene"
 
 const layout = readFileSync(new URL("../app/layout.tsx", import.meta.url), "utf8")
 const splash = readFileSync(new URL("./SplashScreen.tsx", import.meta.url), "utf8")
@@ -80,7 +84,7 @@ async function startup(
     timers.set(++id, { at: now + delay, callback })
     return id
   }
-  const exports: { default?: (props: { blogHref: string }) => Node } = {}
+  const exports: { default?: () => Node } = {}
   runInNewContext(compiled, {
     exports,
     AbortController,
@@ -118,11 +122,6 @@ async function startup(
       addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
       removeEventListener: (name: string) => listeners.delete(name),
       dispatchEvent: (event: Event) => listeners.get(event.type)?.(),
-      Image: class {
-        decode() {
-          return new Promise(() => {})
-        }
-      },
     },
     document: {
       getElementById: (id: string) => (id === "app-scroll-root" ? viewport : null),
@@ -137,10 +136,6 @@ async function startup(
         selector === "#app-mount-root" || attributes.has("data-startup-inert") ? [ui] : [],
       querySelector: (selector: string) =>
         selector === "[data-home-artwork-kind]" ? home : { dataset: { homeArtwork: "loading" } },
-      images: [],
-      fonts: { ready: Promise.resolve() },
-      createElement: () => ({ remove() {} }),
-      head: { appendChild() {} },
     },
     require: (name: string) => {
       if (name === "react/jsx-runtime") return { jsx: element, jsxs: element, Fragment: "fragment" }
@@ -168,19 +163,14 @@ async function startup(
           useRouter: () => ({ prefetch: (href: string) => prefetched.push(href) }),
           usePathname: () => route,
         }
-      if (name === "next/image") return { getImageProps: () => ({ props: {} }) }
-      if (name.endsWith("siteConfig")) return { navigationLinks, resolveNavigationHref }
       if (name.endsWith("home-scene"))
         return {
           isMobileHomeClient: () => !!options.mobile,
           homeOpeningRevealPath,
           homeWindowProjection,
+          HOME_LAKE,
           HOME_ROOM,
         }
-      if (name.endsWith("paper-reports-client"))
-        return { loadPaperReports: () => new Promise(() => {}) }
-      if (name.endsWith("anime/client")) return { loadAnimeSnapshot: () => new Promise(() => {}) }
-      if (name.endsWith(".webp")) return { __esModule: true, default: { src: "/lake.webp" } }
       if (name.endsWith(".css")) return { __esModule: true, default: {} }
       if (name.endsWith("opening-contours.json")) return { __esModule: true, default: contours }
       throw new Error(`Unexpected dependency ${name}`)
@@ -189,7 +179,7 @@ async function startup(
   const render = () => {
     refIndex = stateIndex = 0
     effects = []
-    return exports.default!({ blogHref: "/blog/preferred" })
+    return exports.default!()
   }
   const tree = render()
   const cleanups = effects.map((effect) => effect()).filter(Boolean) as (() => void)[]
@@ -201,7 +191,10 @@ async function startup(
   return {
     dataset,
     classes,
-    home,
+    settleArtwork(status = "ready") {
+      home.dataset.homeArtwork = status
+      listeners.get("home-artwork-change")?.()
+    },
     marks,
     prefetched,
     ui,
@@ -272,25 +265,18 @@ test("the pre-hydration guard redirects both scenes for touch iPads and keeps de
   }
 })
 
-test("home waits for navigation intent and subpages preserve preferred note prefetch", async () => {
+test("no startup route prefetch on desktop or mobile", async () => {
   const h = await startup({ artwork: "loading" })
   await h.advance(2000)
   assert.deepEqual(h.prefetched, [])
-  h.home.dataset.homeArtwork = "ready"
+  h.settleArtwork()
   await h.advance(3000)
   assert.deepEqual(h.prefetched, [])
   h.cleanup()
   const subpage = await startup({ path: "/about" })
   await subpage.advance(1200)
-  assert.deepEqual(subpage.prefetched, [
-    "/projects",
-    "/anime",
-    "/chatter",
-    "/blog/preferred",
-    "/papers",
-    "/friends",
-    "/about",
-  ])
+  assert.deepEqual(subpage.prefetched, [])
+  assert.equal(subpage.timers.size, 0)
   subpage.cleanup()
   for (const path of ["/", "/projects", "/blog/preferred", "/about", "/papers"]) {
     const mobile = await startup({ mobile: true, path })
@@ -335,9 +321,8 @@ test("home waits for usable artwork independently of stalled background preloads
   const h = await startup({ artwork: "loading" })
   await h.advance(2000)
   assert.equal(h.dataset.startupPhase, "loading")
-  h.home.dataset.homeArtwork = "ready"
-  await h.advance(2050)
-  assert.equal(h.dataset.startupPhase, "exiting")
+  h.settleArtwork()
+  assert.equal(h.dataset.startupPhase, "exiting", "poster readiness wakes the opening immediately")
   await h.advance(3600)
   assert.equal(h.dataset.startupPhase, "ready")
   h.cleanup()
@@ -479,7 +464,7 @@ test("the pre-hydration watchdog releases input even if the crossfade is interru
       Event,
       window: {
         setTimeout: (fn: () => void, delay: number) => {
-          assert.equal(delay, pathname === "/" ? [1500, 4750][timers.length] : 22000)
+          assert.equal(delay, [1500, 4750][timers.length])
           timers.push(fn)
         },
         dispatchEvent: (event: Event) => events.push(event.type),
@@ -492,9 +477,12 @@ test("the pre-hydration watchdog releases input even if the crossfade is interru
       openingMounted = false
       timers[0]()
       assert.ok(classes.has("splash-seen"))
-    } else dataset.startupPhase = "exiting"
-    timers.at(-1)!()
-    timers.at(-1)!()
+      timers.at(-1)!()
+      timers.at(-1)!()
+    } else {
+      assert.equal(timers.length, 0, "subpage HTML must be usable before hydration")
+      assert.equal(dataset.startupPhase, "ready")
+    }
     assert.ok(classes.has("splash-seen"))
     assert.equal(ui.inert, false)
     assert.deepEqual(events, ["site-startup-phase"])
@@ -613,9 +601,17 @@ test("poster readiness requires both decoded images, or an actually drawn 3D sce
   assert.equal(render().props.hidden, true)
 })
 
-test("papers reveal while unrelated resource preloads remain pending", async () => {
-  const h = await startup({ path: "/papers" })
-  await h.advance(0)
-  assert.equal(h.dataset.startupPhase, "ready")
+test("late artwork events cannot restart an interrupted opening", async () => {
+  const h = await startup({ artwork: "loading" })
+  await h.advance(900)
+  assert.equal(h.listeners.has("home-artwork-change"), true)
+  h.skip()
+  h.settleArtwork("error")
+  await h.advance(5000)
+  assert.equal(h.listeners.size, 0)
+  assert.deepEqual(
+    h.marks.filter(({ name }) => name === "site:exiting"),
+    [],
+  )
   h.cleanup()
 })
