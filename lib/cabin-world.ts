@@ -12,9 +12,8 @@ import {
   lakeRoute,
 } from "./world-camera"
 import { HOME_LAKE, HOME_ROOM, STUDIO_PRINT, homeWindowProjection } from "./home-scene"
-import { HOME_WINDOW_FRAGMENT } from "./home-window-shader"
+import { windowVertex, windowFragment, panoramaFragment } from "./home-window-shader"
 import { cabinWeather } from "./cabin-weather"
-import { SPECTRAL_PLAYBACK_RATE } from "./spectral-field"
 import {
   dangoFamily,
   flights,
@@ -498,23 +497,14 @@ export async function buildCabinWorld(
     uPanorama: { value: null as THREE.Texture | null },
     uCove: { value: null as THREE.Texture | null },
     uBoughs: { value: null as THREE.Texture | null },
-    uOutcrops: { value: null as THREE.Texture | null },
     uPanoramaCrop: { value: new THREE.Vector4(...HOME_LAKE.crop) },
     uSize: { value: new THREE.Vector2() },
     uRoomRect: { value: new THREE.Vector4() },
     uLakeRect: { value: new THREE.Vector4() },
-    uLook: { value: new THREE.Vector2() },
-    uStrength: { value: 2.8 },
-    uTime: { value: 0 },
     uWorldTime: clock,
-    uWeather: climate.weather,
     uAmbientBlend: { value: 0 },
     uLandscapeBlend: { value: 0 },
     uRiverEntry: { value: new THREE.Vector3() },
-    uInteriorOpacity: { value: 1 },
-    uReveal: { value: 0 },
-    uWindowCrop: { value: 0 },
-    uEffects: { value: new THREE.Vector4(1, 0, 1, 1) },
   }
   let islands: THREE.Group | undefined
   // The homepage is built from world geometry from the first frame. The photo
@@ -528,54 +518,26 @@ export async function buildCabinWorld(
   const inkTexture = ink?.texture ?? new THREE.DataTexture(new Uint8Array(4), 1, 1)
   inkTexture.needsUpdate = true
   const projection = new THREE.Matrix4()
-  // Preserve projective interpolation, including when a triangle spans depth.
-  const projectedVertex = `precision highp float;
-    uniform mat4 modelMatrix, viewMatrix, projectionMatrix, homeProjection;
-    in vec3 position; out vec4 homePhoto; out vec3 wallPoint;
-    void main(){
-      vec4 world=modelMatrix*vec4(position,1.);
-      homePhoto=homeProjection*world;
-      wallPoint=world.xyz;
-      gl_Position=projectionMatrix*viewMatrix*world;
-    }`
-  const projectedFragment = HOME_WINDOW_FRAGMENT.replace(
-    "in vec2 homeUv;",
-    "in vec4 homePhoto; uniform vec3 uWeather;\n#define homeUv (homePhoto.xy/homePhoto.w*.5+.5)\n",
-  )
+  const projectionUniforms = {
+    homeProjection: { value: projection },
+    uSize: homeUniforms.uSize,
+    uLakeRect: homeUniforms.uLakeRect,
+    uWeather: climate.weather,
+    uWorldTime: clock,
+    uAmbientBlend: homeUniforms.uAmbientBlend,
+    uClouds: homeUniforms.uClouds,
+  }
   const roomMaterial = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
     uniforms: {
-      ...homeUniforms,
-      homeProjection: { value: projection },
+      ...projectionUniforms,
+      uRoom: homeUniforms.uRoom,
+      uRoomLight: homeUniforms.uRoomLight,
+      uRoomRect: homeUniforms.uRoomRect,
       uWindowInk: { value: inkTexture },
     },
-    vertexShader: projectedVertex,
-    fragmentShader: projectedFragment
-      .replace(
-        "uniform sampler2D uRoom;",
-        "in vec3 wallPoint; uniform sampler2D uRoom; uniform sampler2D uWindowInk;",
-      )
-      .replace(
-        "  interior.a*=uInteriorOpacity;",
-        `
-        float photoCoverage=rise(.008,.055,r.x)*(1.-rise(.945,.992,r.x))
-          *rise(.002,.04,r.y)*(1.-rise(.82,.94,r.y));
-        vec3 plaster=mix(vec3(.57,.69,.77),vec3(.74,.83,.91),rise(-.91,1.08,1.-r.y));
-        plaster*=1.-.1*rise(.62,1.68,r.x);
-        float corner=max(0.,2.16-abs(wallPoint.x));
-        plaster*=1.-.19*exp(-corner*12.)-.12*exp(-wallPoint.y*6.);
-        interior=mix(vec4(plaster,1.),interior,photoCoverage);
-        // Contact shadow where the print rests on the sill.
-        vec2 foot=(r-vec2(.18,.756))*vec2(17.,154.);
-        interior.rgb*=1.-.28*exp(-dot(foot,foot));
-        interior.rgb*=mix(vec3(1.),vec3(.73,.8,.88),uWeather.x);
-        vec4 ink=texture(uWindowInk,vec2(r.x,1.-r.y));
-        interior.rgb=mix(interior.rgb,interior.rgb*ink.rgb,ink.a);`,
-      )
-      .replace(
-        "if(interior.a>.99999){ colour=vec4(interior.rgb,wallAlpha); return; }",
-        "if(interior.a<.5) discard; colour=vec4(interior.rgb,1.); return;",
-      ),
+    vertexShader: windowVertex,
+    fragmentShader: windowFragment,
     toneMapped: false,
     side: THREE.FrontSide,
   })
@@ -632,56 +594,18 @@ export async function buildCabinWorld(
   const squirrel = sideWall && redSquirrel()
   if (squirrel) world.add(squirrel.animal)
   const exteriorUniforms = {
-    ...homeUniforms,
-    homeProjection: { value: projection },
-    uInteriorOpacity: { value: 0 },
+    ...projectionUniforms,
+    uSkyRegion: homeUniforms.uSkyRegion,
+    uPanorama: homeUniforms.uPanorama,
+    uPanoramaCrop: homeUniforms.uPanoramaCrop,
+    uLandscapeBlend: homeUniforms.uLandscapeBlend,
     uLinearOutput: { value: 0 },
   }
-  const exteriorFragment =
-    projectedFragment.slice(0, projectedFragment.indexOf("void main(){")) +
-    `
-    uniform sampler2D uPanorama;
-    uniform vec4 uPanoramaCrop;
-    uniform float uLinearOutput;
-    uniform float uLandscapeBlend;
-    void main(){
-      vec2 pixel=vec2(homeUv.x,1.-homeUv.y)*uSize;
-      vec2 p=(pixel-uLakeRect.xy)/uLakeRect.zw;
-      vec2 panoramaUv=uPanoramaCrop.xy+p*uPanoramaCrop.zw;
-      // One fixed panorama from the first frame, rather than a rectangular
-      // original image that changes into its extension as scrolling starts.
-      vec3 exterior=texture(uPanorama,vec2(panoramaUv.x,1.-panoramaUv.y)).rgb;
-      float coverage=skyCoverage(p)*uAmbientBlend
-        *rise(0.,.12,p.x)*(1.-rise(.88,1.,p.x))
-        *rise(0.,.08,p.y)*(1.-rise(.85,1.,p.y));
-      if(coverage>0.) {
-        vec4 cloud=cloudAt(p,uWorldTime*uEffects.x);
-        exterior=mix(exterior,cloud.rgb,cloud.a*coverage*(1.+uWeather.x));
-      }
-      // The painting already contains the sunlight. Add haze only on the
-      // approach to the valley, where the mountains recede behind the trees.
-      float mist=rise(.26,.64,p.y);
-      exterior=mix(exterior,vec3(.74,.856,.885),uLandscapeBlend*(.16+.4*mist));
-      // The extreme west of the lake panorama contains a foreground tree.
-      // Beyond the lake let the sky and atmospheric haze obscure this edge.
-      float west=uLandscapeBlend*(1.-rise(.283,.311,panoramaUv.x));
-      float ridge=.438+.68*(panoramaUv.x-.28)+.002*cos(410.*panoramaUv.x)
-        +.0008*sin(1450.*panoramaUv.x);
-      vec3 air=mix(vec3(.36,.63,.94),vec3(.77,.87,.95),rise(.15,.47,panoramaUv.y));
-      vec3 hillside=mix(exterior,vec3(.51,.65,.73),.54);
-      vec3 flank=mix(air,hillside,rise(ridge-.002,ridge+.004,panoramaUv.y));
-      exterior=mix(exterior,flank,west);
-      float brightness=dot(exterior,vec3(.25,.64,.11));
-      vec3 haze=mix(vec3(.28,.39,.48),vec3(.66,.73,.78),brightness);
-      exterior=mix(exterior,mix(haze,exterior*.62,.3),uWeather.x);
-      if(uLinearOutput>.5) exterior=pow(max(exterior,vec3(0.)),vec3(2.2));
-      colour=vec4(exterior,1.);
-    }`
   const exteriorMaterial = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
     uniforms: exteriorUniforms,
-    vertexShader: projectedVertex,
-    fragmentShader: exteriorFragment,
+    vertexShader: windowVertex,
+    fragmentShader: panoramaFragment,
     side: options.river ? THREE.BackSide : THREE.DoubleSide,
     toneMapped: false,
   })
@@ -1022,26 +946,15 @@ export async function buildCabinWorld(
   }
   const loaded = new Set<THREE.Texture>([inkTexture, depth])
   let failed = false
-  const names = [
-    "uRoom",
-    "uClouds",
-    "uSkyRegion",
-    "uRoomLight",
-    "uPanorama",
-    "uCove",
-    "uBoughs",
-    "uOutcrops",
+  const textures = [
+    [homeUniforms.uRoom, HOME_ROOM.image],
+    [homeUniforms.uClouds, "ambient-clouds.webp"],
+    [homeUniforms.uSkyRegion, "ambient-sky-region.png"],
+    [homeUniforms.uRoomLight, "ambient-room-light.png"],
+    [homeUniforms.uPanorama, HOME_LAKE.image],
+    [homeUniforms.uCove, terrace && "wooded-cove.webp"],
+    [homeUniforms.uBoughs, (options.river || terrace) && "boughs.webp"],
   ] as const
-  const files = [
-    HOME_ROOM.image,
-    "ambient-clouds.webp",
-    "ambient-sky-region.png",
-    "ambient-room-light.png",
-    HOME_LAKE.image,
-    "wooded-cove.webp",
-    "boughs.webp",
-    "outcrops.webp",
-  ]
   async function loadPrint(url: string, ...prints: (typeof photo)[]) {
     const map = await new THREE.TextureLoader().loadAsync(url).catch(() => null)
     if (failed || !map) {
@@ -1060,31 +973,26 @@ export async function buildCabinWorld(
       deskWall && loadPrint("/projects-room/shikishi.webp", liz, bloom),
       // Start the downloads alongside the island mesh jobs, before compilation.
       options.river &&
-        lakeIslands(
-          homeUniforms.uWorldTime,
-          homeUniforms.uBoughs,
-          homeUniforms.uOutcrops,
-          depth,
-        ).then((group) => {
-          islands = group
-          if (!failed) world.add(group)
-        }),
-      ...files.map(async (file, i) => {
-        if (names[i] === "uCove" && !terrace) return
-        if (names[i] === "uBoughs" && !options.river && !terrace) return
-        if (names[i] === "uOutcrops" && !options.river) return
+        lakeIslands(homeUniforms.uWorldTime, homeUniforms.uBoughs, climate.weather, depth).then(
+          (group) => {
+            islands = group
+            if (!failed) world.add(group)
+          },
+        ),
+      ...textures.map(async ([uniform, file]) => {
+        if (!file) return
         const texture = await new THREE.TextureLoader().loadAsync("/home-window/" + file)
         if (failed) {
           texture.dispose()
           return
         }
         texture.colorSpace = THREE.NoColorSpace
-        const mipmaps = names[i] === "uBoughs" || names[i] === "uOutcrops"
+        const mipmaps = uniform === homeUniforms.uBoughs
         texture.minFilter = mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter
         texture.magFilter = THREE.LinearFilter
         texture.generateMipmaps = mipmaps
         loaded.add(texture)
-        homeUniforms[names[i]].value = texture
+        uniform.value = texture
       }),
     ])
   } catch (error) {
@@ -1170,7 +1078,6 @@ export async function buildCabinWorld(
       greetedAt = -Infinity
       for (const drop of splashes) drop.w = 0
     }
-    homeUniforms.uTime.value = seconds * SPECTRAL_PLAYBACK_RATE
     homeUniforms.uWorldTime.value = seconds
     const weather = climate.update(Date.now())
     homeUniforms.uAmbientBlend.value = Math.min(1, seconds / 1.2)
@@ -1237,15 +1144,6 @@ export async function buildCabinWorld(
     if (stage) {
       const forecast = stage.querySelector("[data-home-weather]")
       if (forecast && forecast.textContent !== weather) forecast.textContent = weather
-      stage.dataset.homeRendering = "dynamic"
-      stage.dataset.homeAmbientBlend = homeUniforms.uAmbientBlend.value.toFixed(3)
-      stage.dataset.homeFieldTime = homeUniforms.uTime.value.toFixed(4)
-      stage.dataset.homeWorldTime = seconds.toFixed(3)
-      stage.dataset.homeReflectionStatus = "planar-scene"
-      stage.dataset.homeLook = pointer
-        .toArray()
-        .map((n) => n.toFixed(3))
-        .join(",")
     }
     const hopping =
       squirrelHop || (sillHop && inView(sillBird, camera)) || (deskHop && inView(deskBird, camera))
@@ -1253,7 +1151,6 @@ export async function buildCabinWorld(
   }
   return {
     textures: loaded,
-    time: homeUniforms.uTime,
     get route() {
       return route
     },
@@ -1270,13 +1167,7 @@ export async function buildCabinWorld(
       const { buildRiverWorld } = await import("./river-world")
       if (cancelled()) return
       try {
-        river = await buildRiverWorld(
-          outside,
-          lake,
-          homeUniforms.uBoughs,
-          homeUniforms.uOutcrops,
-          cancelled,
-        )
+        river = await buildRiverWorld(outside, lake, homeUniforms.uBoughs, cancelled)
         if (cancelled()) return river.dispose()
         river.place(homeUniforms.uRiverEntry.value)
         await river.prepare(renderer, camera)

@@ -74,28 +74,3 @@ export function sampleSpectralFamily(
 
   return { x, y, dx, dy, ddx, ddy }
 }
-
-// The lake material uses the full spectrum. The project illustration samples two modes.
-const FIELD_KX = [1, 2, 3, 1, 4, 2] as const
-const FIELD_KY = [2, -1, 1, -3, 2, 5] as const
-const FIELD_AMPLITUDES = [1, 0.72, 0.5, 0.38, 0.26, 0.18] as const
-const FIELD_PHASES = [0.31, 2.17, 4.02, 5.41, 1.24, 3.52] as const
-
-export const SPECTRAL_DIRECTION_GLSL = `
-vec2 spectralWaterDirection(vec2 p, float time) {
-  const float aspect = 1672.0 / 877.0;
-  vec2 n = p * 2.0 - 1.0;
-  vec2 velocity = vec2(0.0);
-  ${FIELD_KX.map(
-    (kx, index) => `{
-    float term = ${FIELD_AMPLITUDES[index].toFixed(12)} * cos(
-      ${kx.toFixed(12)} * n.x * aspect + ${FIELD_KY[index].toFixed(12)} * n.y +
-      ${SPECTRAL_LAMBDAS[index].toFixed(12)} * time + ${FIELD_PHASES[index].toFixed(12)});
-    velocity += vec2(${FIELD_KY[index].toFixed(12)}, ${(-kx).toFixed(12)}) * term;
-  }`,
-  ).join("\n")}
-  velocity.x /= max(aspect, 0.65);
-  float magnitude = length(velocity);
-  return magnitude < 0.000001 ? vec2(0.0) : velocity / magnitude;
-}
-`
