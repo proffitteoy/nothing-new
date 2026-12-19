@@ -197,11 +197,6 @@ with sync_playwright() as p:
             context = context_for(browser, reduced=reduced, dpr=dpr)
             if constrained:
                 context.add_init_script("Object.defineProperty(navigator, 'connection', {value: Object.assign(new EventTarget(), {saveData: true, effectiveType: '2g'})})")
-            context.add_init_script("""window.addEventListener('site-startup-phase', () => {
-                if (document.documentElement.dataset.startupPhase === 'ready')
-                    window.__previewsAtReveal = [...document.querySelectorAll('[data-home-preview] img')]
-                        .map(img => ({src: img.currentSrc, complete: img.complete && img.naturalWidth > 0}));
-            })""")
             pending, requests = [], []
 
             def hold_preview(route):
@@ -221,47 +216,27 @@ with sync_playwright() as p:
             page.on('pageerror', lambda error: errors.append(str(error)))
             response = page.goto(args.url, wait_until='domcontentloaded', timeout=120000)
             assert response and response.ok
-            page.wait_for_function("document.querySelectorAll('[data-home-preview] img[loading=eager]').length === 7")
-            deadline = time.monotonic() + 5
-            while len(pending) < 7 and time.monotonic() < deadline:
-                page.wait_for_timeout(25)
-            assert len(pending) == 7, (name, requests)
-            assert page.locator('[data-edge-trigger][aria-expanded=true]').count() == 0
-            assert not page.evaluate("document.documentElement.classList.contains('splash-seen')"), name
-            if reduced or constrained:
-                # The short opening must not block on slow sidebar artwork.
-                page.wait_for_function("document.documentElement.classList.contains('splash-seen')")
-                page.locator('[data-edge-trigger=chatter]').hover()
-                expect(page.get_by_role('link', name='进入杂谈', exact=True)).to_be_visible()
-                assert page.locator('[data-home-preview] img').evaluate_all("""images =>
-                    images.every(img => !img.complete && getComputedStyle(img).backgroundImage !== 'none')""")
-                capture(page, name + '-pending')
-            else:
-                page.wait_for_timeout(250)
-            for route in pending:
-                route.continue_()
             page.wait_for_function("document.documentElement.classList.contains('splash-seen')")
-            ready = page.evaluate('window.__previewsAtReveal')
-            assert ready and len(ready) == 7, (name, ready)
-            if reduced or constrained:
-                page.wait_for_function("""() => [...document.querySelectorAll('[data-home-preview] img')]
-                    .every(img => img.complete && img.naturalWidth > 0 && getComputedStyle(img).backgroundImage === 'none')""")
-                expect(page.locator('[data-edge-trigger=chatter]')).to_have_attribute('aria-expanded', 'true')
-                page.mouse.move(720, 750)
-            else:
-                assert all(image['complete'] for image in ready), (name, ready)
-            assert len(set(requests)) == 7
+            assert not requests, (name, requests)
+            assert page.locator('[data-home-preview] img').count() == 0
             for entry in sections:
                 trigger = page.locator(f'[data-edge-trigger={entry}]')
                 trigger.hover()
                 expect(trigger).to_have_attribute('aria-expanded', 'true')
                 image = page.locator(f'#home-{entry}-panel img')
                 expect(image).to_be_visible()
+                deadline = time.monotonic() + 5
+                while not pending and time.monotonic() < deadline:
+                    page.wait_for_timeout(25)
+                assert len(pending) == 1, (name, requests)
+                assert image.evaluate("img => !img.complete && getComputedStyle(img).backgroundImage !== 'none'")
+                pending.pop().continue_()
+                image.evaluate('img => img.decode()')
                 assert image.evaluate('img => img.complete && img.naturalWidth > 0')
                 page.mouse.move(720, 750)
                 expect(trigger).to_have_attribute('aria-expanded', 'false')
-            assert len(requests) == 7, (name, requests)
-            check(name + ': seven eager previews, no blank first open or hover fetch', ready)
+            assert len(set(requests)) == len(sections), (name, requests)
+            check(name + ': preview requests start only when their panels open', requests)
             context.close()
         assert not errors, errors
     elif args.mode == 'navigation':
@@ -273,8 +248,7 @@ with sync_playwright() as p:
             assert left.all_text_contents() == ['项目', '番剧', '杂谈', '笔记']
             assert right.all_text_contents() == ['论文', '友链', '关于', '联系']
             assert page.locator('[data-edge-trigger=music]').count() == 0
-            assert page.locator('[data-home-preview] img[loading=eager]').count() == len(sections)
-            assert page.locator('[data-home-preview] img').evaluate_all('images => images.every(img => img.complete && img.naturalWidth > 0)')
+            assert page.locator('[data-home-preview] img').count() == 0
             assert page.locator('audio').count() == 1
             assert page.locator('[data-home-canvas]').count() == 0
             expect(page.locator('[data-enter-scene]')).to_be_enabled()
@@ -334,7 +308,9 @@ with sync_playwright() as p:
                     capture(page, 'sidebar-' + entry)
                 # The unused strip beneath the tab must stay click-through.
                 if b['height'] > tab['height'] + 8:
-                    empty = {'x': tab['x'] + tab['width'] / 2, 'y': tab['y'] + tab['height'] + 4}
+                    # The compact layout has only 2px before the next tab.
+                    gap = trigger.evaluate("el => parseFloat(getComputedStyle(el.closest('nav')).rowGap)")
+                    empty = {'x': tab['x'] + tab['width'] / 2, 'y': tab['y'] + tab['height'] + gap / 2}
                     assert page.evaluate("p => !document.elementFromPoint(p.x,p.y).closest('[data-home-edge]')", empty)
                     page.mouse.move(empty['x'], empty['y'])
                     expect(trigger).to_have_attribute('aria-expanded', 'false')

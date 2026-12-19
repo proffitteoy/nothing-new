@@ -277,16 +277,17 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
                           aria-label={`进入${name}`}
                         >
                           <span className={styles.summaryArt}>
-                            <Image
-                              src={preview}
-                              alt={`${name}页面预览`}
-                              fill
-                              loading="eager"
-                              fetchPriority="low"
-                              placeholder="blur"
-                              className="object-cover"
-                              sizes="(max-width: 1023px) 216px, (max-width: 1440px) 21vw, 304px"
-                            />
+                            {expanded && (
+                              <Image
+                                src={preview}
+                                alt={`${name}页面预览`}
+                                fill
+                                loading="eager"
+                                placeholder="blur"
+                                className="object-cover"
+                                sizes="(max-width: 1023px) 216px, (max-width: 1440px) 21vw, 304px"
+                              />
+                            )}
                           </span>
                           <span className={styles.caption} aria-hidden="true">
                             <span className={`journal-title ${styles.label}`}>{name}</span>
