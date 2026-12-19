@@ -376,6 +376,7 @@ export function cabinTerrace(
   time: { value: number },
   atlas: { value: THREE.Texture | null },
   cove: { value: THREE.Texture | null },
+  uWeather: { value: THREE.Vector3 },
 ) {
   function relief(x: number, z: number) {
     const cut = step(-x + 0.85 * z, 3, 68)
@@ -416,7 +417,7 @@ export function cabinTerrace(
     ground,
     new THREE.ShaderMaterial({
       toneMapped: false,
-      uniforms: { cove },
+      uniforms: { cove, uWeather },
       vertexShader: `
       varying vec3 world;
       void main(){
@@ -425,6 +426,7 @@ export function cabinTerrace(
       }`,
       fragmentShader: `
       uniform sampler2D cove;
+      uniform vec3 uWeather;
       varying vec3 world;
       ${aperture}
       ${coveProjection}
@@ -433,6 +435,7 @@ export function cabinTerrace(
         float blend=(1.-smoothstep(6.,14.,length(world)))*smoothstep(-8.,-3.,world.x-world.z);
         vec3 origin=mix(cameraPosition,vec3(0.,1.68,0.),.38*blend);
         vec3 field=texture2D(cove,coveUV(world-origin)).rgb;
+        field=mix(field,field*vec3(.51,.57,.64)+vec3(.06,.09,.13),uWeather.x);
         gl_FragColor=vec4(field,1.);
       }`,
     }),

@@ -1,0 +1,125 @@
+import * as THREE from "three"
+
+// Rows are today's weather, columns are tomorrow's, in the same order.
+export const weatherNames = ["晴", "小雨", "中雨", "大雨", "雪"] as const
+export const weatherTransitions = [
+  [82, 11, 5, 1, 1],
+  [51, 29, 15, 4, 1],
+  [37, 31, 22, 9, 1],
+  [29, 30, 30, 10, 1],
+  [60, 12, 5, 1, 22],
+]
+
+// A fixed seed and one draw per Beijing calendar day keep the same history
+// across tabs, reloads and missed visits, without cookies or a weather API.
+export const cabinDay = (now: number) =>
+  Math.floor((now + 8 * 3_600_000 - Date.UTC(2000, 0, 1)) / 86_400_000)
+
+export function weatherForDay(day: number) {
+  let state = 0
+  let seed = 0x4c414b45
+  for (let i = 0; i < day; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    let roll = (seed / 2 ** 32) * 100
+    const row = weatherTransitions[state]
+    state = 0
+    while (roll >= row[state]) roll -= row[state++]
+  }
+  return state
+}
+
+export function cabinWeather(seconds: { value: number }) {
+  // Sky attenuation, rain density, snow density.
+  const levels = [
+    new THREE.Vector3(),
+    new THREE.Vector3(0.43, 0.23, 0),
+    new THREE.Vector3(0.73, 0.55, 0),
+    new THREE.Vector3(1, 1, 0),
+    new THREE.Vector3(0.53, 0, 1),
+  ]
+  let day = cabinDay(Date.now())
+  let state = weatherForDay(day)
+  let changedAt = -Infinity
+  const from = levels[state].clone()
+  const weather = { value: from.clone() }
+  // A single instanced draw. Wrap a volume in world space around the eye.
+  // The window, mullions, wildlife, vegetation and water all occlude the drops.
+  const geometry = new THREE.InstancedBufferGeometry()
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3),
+  )
+  geometry.setIndex([0, 1, 2, 0, 2, 3])
+  geometry.instanceCount = 5600
+  const precipitation = new THREE.Mesh(
+    geometry,
+    new THREE.ShaderMaterial({
+      uniforms: { seconds, uWeather: weather },
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      vertexShader: `
+      uniform float seconds;
+      uniform vec3 uWeather;
+      varying vec2 st;
+      varying float opacity;
+      void main(){
+        float id=float(gl_InstanceID)+.5;
+        vec4 random=fract(sin(id*vec4(12.9898,78.233,41.619,17.37))*43758.5453);
+        float snow=uWeather.z;
+        float rain=uWeather.y;
+        float speed=mix(5.+4.*rain,.78,snow)*(.75+.55*random.w);
+        vec3 box=vec3(24.,14.,24.);
+        vec3 wind=vec3(.36+.88*rain,-speed,.32);
+        vec3 p=random.xyz*box+seconds*wind;
+        p.x+=snow*.46*sin(1.7*seconds+id);
+        p=mod(p-cameraPosition+.5*box,box)-.5*box+cameraPosition;
+        // Keep the volume behind the glazing even with the near wall cut away.
+        vec2 lo=min(vec2(-2.34,-1.76),cameraPosition.xz-.2);
+        vec2 hi=max(vec2(2.34,2.08),cameraPosition.xz+.2);
+        float d=distance(cameraPosition,p);
+        if((cameraPosition.z<10. && all(greaterThan(p.xz,lo)) && all(lessThan(p.xz,hi))) ||
+          random.w>rain+.60*snow || d>12. || d<.6){
+          gl_Position=vec4(2.,2.,2.,1.);
+          return;
+        }
+        vec4 eye=viewMatrix*vec4(p,1.);
+        vec2 slant=normalize((viewMatrix*vec4(-wind,0.)).xy);
+        float width=mix(.004+.0015*rain,.012+.022*random.w,snow);
+        float lengthAlong=mix(.036+.070*rain,width,snow);
+        eye.xy+=position.y*slant*lengthAlong+position.x*vec2(slant.y,-slant.x)*width;
+        st=position.xy;
+        opacity=(1.-smoothstep(8.,12.,d))*smoothstep(.6,1.7,d)*(.38+.36*snow+.18*rain);
+        gl_Position=projectionMatrix*eye;
+      }`,
+      fragmentShader: `
+      varying vec2 st;
+      varying float opacity;
+      void main(){
+        float edge=1.-smoothstep(.12,1.,dot(st,st));
+        gl_FragColor=vec4(.89,.95,1.,edge*opacity);
+      }`,
+    }),
+  )
+  precipitation.name = "outdoor-precipitation"
+  precipitation.frustumCulled = false
+  precipitation.renderOrder = 10
+  return {
+    weather,
+    precipitation,
+    update(now: number) {
+      const today = cabinDay(now)
+      if (today !== day) {
+        day = today
+        state = weatherForDay(today)
+        changedAt = seconds.value
+        from.copy(weather.value)
+      }
+      if (seconds.value === 0 || seconds.value < changedAt) changedAt = -Infinity
+      const blend = THREE.MathUtils.smoothstep(seconds.value - changedAt, 0, 6)
+      weather.value.lerpVectors(from, levels[state], blend)
+      precipitation.visible = seconds.value > 0 && weather.value.y + weather.value.z > 0
+      return weatherNames[state]
+    },
+  }
+}

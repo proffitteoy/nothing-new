@@ -684,6 +684,7 @@ export async function buildRiverWorld(
         gradient+=vRiverPart*(.009+.019*rapid)*detail*vec2(flow+riffle*.42,riffle-.24);
         gradient+=vRiverPart*.135*detail*(rippled-.46);
         gradient=mix(gradient,gradient*.6+.024*(current-.38)*vec2(1.,-.65),plain);
+        float glint=splashWaves(gradient);
         // Perturb the live reflection along both arms of each wake.
         float crest=0.;
         if(abs(local.z-1009.)<5.){
@@ -719,6 +720,7 @@ export async function buildRiverWorld(
         float shallows=texture2D(siltMap,local.xz*vec2(.009,.005)).r;
         water=mix(water,mix(vec3(.014,.086,.147),vec3(.035,.215,.213),smoothstep(.18,.64,shallows)),plain);
         vec3 color=mix(water,reflected,fresnel);
+        color+=vec3(.34,.52,.55)*glint;
         color=mix(color,vec3(.18,.38,.42)+.08*current,.65*smoothstep(1070.,1220.,local.z));
         float foam=smoothstep(1.48,1.95,flow+riffle)*rapid*(.045+.11*shoal);
         color+=vRiverPart*detail*(vec3(.71,.9,.96)*(foam+.16*crest)
@@ -764,9 +766,14 @@ export async function buildRiverWorld(
       own(new THREE.SphereGeometry(5000, 32, 20)),
       own(
         new THREE.ShaderMaterial({
-          uniforms: {},
+          uniforms: { uWeather: waterMaterial.uniforms.uWeather },
           vertexShader: `varying vec3 skyPoint;void main(){skyPoint=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-          fragmentShader: `varying vec3 skyPoint;void main(){float h=smoothstep(0.,.65,normalize(skyPoint).y);vec3 colour=mix(vec3(.749,.847,.902),vec3(.325,.608,.808),h);gl_FragColor=vec4(colour,1.);}`,
+          fragmentShader: `varying vec3 skyPoint;uniform vec3 uWeather;
+          void main(){
+            float h=smoothstep(0.,.65,normalize(skyPoint).y);
+            vec3 colour=mix(vec3(.749,.847,.902),vec3(.325,.608,.808),h);
+            gl_FragColor=vec4(mix(colour,vec3(.54,.62,.69)-.17*h,uWeather.x),1.);
+          }`,
           side: THREE.BackSide,
           depthWrite: false,
           transparent: false,
@@ -1060,6 +1067,7 @@ export async function buildRiverWorld(
         outside.updateMatrixWorld(true)
         lastTrees.set(Infinity, Infinity, Infinity)
       },
+      barHeight,
       resizeWater(geometry: THREE.BufferGeometry) {
         // The lake ends exactly at the channel's first section. Only the
         // upstream vertices slope; no overlapping transparent water planes.
@@ -1108,6 +1116,7 @@ export async function buildRiverWorld(
         water.position.y = reflectionHeight.value
         water.updateMatrixWorld()
         if (!root!.visible) return
+        sun.intensity = 3.6 * (1 - 0.78 * waterMaterial.uniforms.uWeather.value.x)
         localCamera.copy(camera.position).sub(entry.value)
         meadow.visible = localCamera.z > 760
         closeIrises.geometry = localCamera.z > 975 ? fullFlower : distantFlower

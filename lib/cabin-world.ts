@@ -12,9 +12,10 @@ import {
 } from "./world-camera"
 import { HOME_ROOM, homeWindowProjection } from "./home-scene"
 import { HOME_WINDOW_FRAGMENT } from "./home-window-shader"
+import { cabinWeather } from "./cabin-weather"
 import { SPECTRAL_PLAYBACK_RATE } from "./spectral-field"
 import { flights, perchMotion, redSquirrel, xuanling } from "./cabin-wildlife"
-import { lakeIslands, lakeWaves } from "./lake-islands"
+import { lakeIslands, lakeWaves, MAX_SPLASHES } from "./lake-islands"
 import { cabinTerrace, coveProjection } from "./valley"
 
 // These unlabelled props are merged into the room mesh. Clear only the reading
@@ -425,6 +426,9 @@ export async function buildCabinWorld(
   const interior = new THREE.Group()
   interior.name = "rear-floor-window"
   world.add(interior)
+  const clock = { value: 0 }
+  const climate = cabinWeather(clock)
+  world.add(climate.precipitation)
   const homeUniforms = {
     uRoom: { value: null as THREE.Texture | null },
     uClouds: { value: null as THREE.Texture | null },
@@ -453,7 +457,8 @@ export async function buildCabinWorld(
     uLook: { value: new THREE.Vector2() },
     uStrength: { value: 2.8 },
     uTime: { value: 0 },
-    uWorldTime: { value: 0 },
+    uWorldTime: clock,
+    uWeather: climate.weather,
     uAmbientBlend: { value: 0 },
     uLandscapeBlend: { value: 0 },
     uRiverEntry: { value: new THREE.Vector3() },
@@ -486,7 +491,7 @@ export async function buildCabinWorld(
     }`
   const projectedFragment = HOME_WINDOW_FRAGMENT.replace(
     "in vec2 homeUv;",
-    "in vec4 homePhoto;\n#define homeUv (homePhoto.xy/homePhoto.w*.5+.5)\n",
+    "in vec4 homePhoto; uniform vec3 uWeather;\n#define homeUv (homePhoto.xy/homePhoto.w*.5+.5)\n",
   )
   const roomMaterial = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
@@ -519,6 +524,7 @@ export async function buildCabinWorld(
         vec3 wash=vec3(.82,.917,.955)*grain+vec3(.147,.155,.154)*grain;
         vec3 ash=mix(vec3(grain),interior.rgb,.56)*vec3(.99,1.033,1.095);
         interior.rgb=mix(wash,ash,wood);
+        interior.rgb*=mix(vec3(1.),vec3(.73,.8,.88),uWeather.x);
         vec4 ink=texture(uWindowInk,vec2(r.x,1.-r.y));
         interior.rgb=mix(interior.rgb,interior.rgb*ink.rgb,ink.a);`,
       )
@@ -544,6 +550,8 @@ export async function buildCabinWorld(
   if (deskWall) world.add(deskBird)
   const animateSill = perchMotion(sillBird)
   const animateDesk = perchMotion(deskBird, 1)
+  const gaze = new THREE.Vector2()
+  let greetedAt = -Infinity
   const perchScreen = new THREE.Vector3()
   function inView(bird: THREE.Group, camera?: THREE.PerspectiveCamera) {
     if (!camera) return false
@@ -579,7 +587,7 @@ export async function buildCabinWorld(
         *rise(0.,.08,p.y)*(1.-rise(.85,1.,p.y));
       if(coverage>0.) {
         vec4 cloud=cloudAt(p,uWorldTime*uEffects.x);
-        exterior=mix(exterior,cloud.rgb,cloud.a*coverage);
+        exterior=mix(exterior,cloud.rgb,cloud.a*coverage*(1.+uWeather.x));
       }
       // Scatter the same blue skylight into distant, shaded rock and forest.
       float luma=dot(exterior,vec3(.23,.69,.08));
@@ -599,6 +607,9 @@ export async function buildCabinWorld(
       vec3 hillside=mix(exterior,vec3(.51,.65,.73),.54);
       vec3 flank=mix(air,hillside,rise(ridge-.002,ridge+.004,panoramaUv.y));
       exterior=mix(exterior,flank,west);
+      float brightness=dot(exterior,vec3(.25,.64,.11));
+      vec3 haze=mix(vec3(.28,.39,.48),vec3(.66,.73,.78),brightness);
+      exterior=mix(exterior,mix(haze,exterior*.62,.3),uWeather.x);
       if(uLinearOutput>.5) exterior=pow(max(exterior,vec3(0.)),vec3(2.2));
       colour=vec4(exterior,1.);
     }`
@@ -643,6 +654,7 @@ export async function buildCabinWorld(
         void main() {
           if(waterPoint.z<2.6) discard;
           vec2 gradient=waveSlope();
+          float glint=splashWaves(gradient);
           vec3 normal=normalize(vec3(-gradient.x,1.,-gradient.y));
           vec3 view=normalize(cameraPosition-waterPoint);
           float incidence=clamp(dot(normal,view),0.,1.);
@@ -654,6 +666,7 @@ export async function buildCabinWorld(
           vec3 reflected=texture2D(tDiffuse,clamp(uv,vec2(.001),vec2(.999))).rgb;
           vec3 transmitted=lakeLight(gradient);
           vec3 water=mix(transmitted,reflected,fresnel);
+          water+=vec3(.34,.52,.55)*glint;
           gl_FragColor=linearToOutputTexel(vec4(water,1.));
         }`,
     },
@@ -670,7 +683,10 @@ export async function buildCabinWorld(
   depth.magFilter = depth.minFilter = THREE.LinearFilter
   depth.needsUpdate = true
   waterMaterial.uniforms.shoalDepth = { value: depth }
+  waterMaterial.uniforms.uWeather = climate.weather
   waterMaterial.uniforms.islandScale = { value: 1 }
+  const splashes = Array.from({ length: MAX_SPLASHES }, () => new THREE.Vector4(0, 0, 0, 0))
+  waterMaterial.uniforms.splashes = { value: splashes }
   const mountains = new THREE.Mesh(new THREE.BufferGeometry(), exteriorMaterial)
   if (options.river) mountains.renderOrder = -1
   if (options.river) mountains.frustumCulled = false
@@ -685,7 +701,12 @@ export async function buildCabinWorld(
   // These apertures look across the near shore, away from the snowy range.
   const terrace =
     sideWall || deskWall
-      ? cabinTerrace(homeUniforms.uWorldTime, homeUniforms.uBoughs, homeUniforms.uCove)
+      ? cabinTerrace(
+          homeUniforms.uWorldTime,
+          homeUniforms.uBoughs,
+          homeUniforms.uCove,
+          climate.weather,
+        )
       : null
   if (terrace) world.add(terrace)
   const panes: { pane: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; wall: THREE.Mesh }[] =
@@ -696,6 +717,7 @@ export async function buildCabinWorld(
     const material = new THREE.ShaderMaterial({
       uniforms: {
         seconds: homeUniforms.uWorldTime,
+        uWeather: climate.weather,
         lakeLevel: { value: LAKE_LEVEL },
         cove: homeUniforms.uCove,
         fade: { value: 1 },
@@ -711,6 +733,7 @@ export async function buildCabinWorld(
         }`,
       fragmentShader: `
         uniform float seconds, fade, lakeLevel;
+        uniform vec3 uWeather;
         uniform sampler2D cove;
         ${coveProjection}
         varying vec3 sight;
@@ -723,6 +746,7 @@ export async function buildCabinWorld(
             st.y+=mask*.0014*sin(.47*water.x+.11*water.y+seconds*1.85);
           }
           vec3 hill=texture2D(cove,st).rgb;
+          hill=mix(hill,hill*vec3(.51,.57,.64)+vec3(.06,.09,.13),uWeather.x);
           gl_FragColor=vec4(hill,fade);
         }`,
       transparent: true,
@@ -991,6 +1015,59 @@ export async function buildCabinWorld(
     throw error
   }
   const flock = options.river ? flights(world, homeUniforms.uWorldTime) : null
+  const pickRay = new THREE.Raycaster()
+  const hop = sillBird.getObjectByName("xuanling-hop")!
+  const localRay = new THREE.Ray()
+  const inverse = new THREE.Matrix4()
+  const breast = new THREE.Vector3(0, 67, 0)
+  const crown = new THREE.Vector3(30, 129, 0)
+  const tail = new THREE.Vector3(-233, 99, 0)
+  function pick(camera: THREE.PerspectiveCamera, pointer?: THREE.Vector2) {
+    const view = homeProjection.opening
+    // The keyboard action aims through the middle of the open water.
+    pickRay.setFromCamera(
+      pointer ?? new THREE.Vector2(0, 1 - (2 * (view.y + 0.89 * view.height)) / height),
+      camera,
+    )
+    pickRay.far = Infinity
+    if (sillBird.visible) {
+      // Two soft hit areas follow the hop, without testing every feather.
+      localRay.copy(pickRay.ray).applyMatrix4(inverse.copy(hop.matrixWorld).invert())
+      if (
+        localRay.distanceSqToSegment(breast, crown) < 70 ** 2 ||
+        localRay.distanceSqToSegment(breast, tail) < 38 ** 2
+      )
+        return "bird"
+    }
+    if (pickRay.ray.direction.y >= 0) return null
+    if (interior.visible && pickRay.intersectObject(roomSurface, false).length) return null
+    // The river shader offsets the vertices back down from its moving
+    // reflection plane. Apply the inverse offset to the picking ray.
+    pickRay.ray.origin.y += lake.position.y * LAKE_SCALE
+    const hit = pickRay.intersectObject(lake, false)[0]
+    if (!hit) return null
+    const entry = homeUniforms.uRiverEntry.value
+    if (hit.point.z > entry.z + 2.6) {
+      if (river && river.barHeight(hit.point.x - entry.x, hit.point.z - entry.z) > 0) return null
+    } else if (islands) {
+      pickRay.far = hit.distance
+      if (pickRay.intersectObjects(islands.children, false).length) return null
+    }
+    return hit
+  }
+  function interact(hit: NonNullable<ReturnType<typeof pick>>, trail = false) {
+    const now = homeUniforms.uWorldTime.value
+    if (hit === "bird") {
+      if (now - greetedAt < 0.44) return
+      greetedAt = now
+    } else {
+      // Fix the scale at impact so both distant and nearby rings are legible.
+      const drop = splashes.pop()!
+      const radius = Math.max(0.42, hit.distance * 0.063) * (trail ? 0.64 : 1)
+      splashes.unshift(drop.set(hit.point.x, hit.point.z, now, radius))
+    }
+    invalidate()
+  }
   const update = (
     progress: number,
     seconds: number,
@@ -999,8 +1076,13 @@ export async function buildCabinWorld(
     camera?: THREE.PerspectiveCamera,
     unoccluded?: (point: THREE.Vector3) => boolean,
   ) => {
+    if (seconds < homeUniforms.uWorldTime.value) {
+      greetedAt = -Infinity
+      for (const drop of splashes) drop.w = 0
+    }
     homeUniforms.uTime.value = seconds * SPECTRAL_PLAYBACK_RATE
     homeUniforms.uWorldTime.value = seconds
+    const weather = climate.update(Date.now())
     homeUniforms.uAmbientBlend.value = Math.min(1, seconds / 1.2)
     waterMaterial.uniforms.seconds.value = seconds
     const entry = homeUniforms.uRiverEntry.value
@@ -1022,7 +1104,21 @@ export async function buildCabinWorld(
     interior.visible = !camera || camera.position.z <= REAR_WINDOW_Z
     sillBird.visible = interior.visible
     deskBird.visible = !!deskWall?.visible && model.visible
-    const sillHop = sillBird.visible && animateSill(seconds + 0.63)
+    const watching = camera && seconds > 0 && Math.abs(progress) < 0.18 && pointer.lengthSq() > 0
+    if (watching) {
+      // Convert the damped pointer to millimetres on the bird's perch.
+      perchScreen.copy(sillBird.position).project(camera)
+      const span =
+        (sillBird.position.z - camera.position.z) /
+        (camera.projectionMatrix.elements[5] * sillBird.scale.y)
+      gaze.set(
+        (perchScreen.x - pointer.x) * camera.aspect * span,
+        (-perchScreen.y - pointer.y) * span,
+      )
+    }
+    const sillHop =
+      sillBird.visible &&
+      animateSill(seconds + 0.63, watching ? gaze : undefined, seconds - greetedAt)
     const deskHop = deskBird.visible && animateDesk(seconds + 2.3)
     if (terrace)
       terrace.visible =
@@ -1046,6 +1142,8 @@ export async function buildCabinWorld(
         : null
     if (publish && camera) ink?.update(stage, roomSurface, camera, unoccluded)
     if (stage) {
+      const forecast = stage.querySelector("[data-home-weather]")
+      if (forecast && forecast.textContent !== weather) forecast.textContent = weather
       stage.dataset.homeRendering = "dynamic"
       stage.dataset.homeAmbientBlend = homeUniforms.uAmbientBlend.value.toFixed(3)
       stage.dataset.homeFieldTime = homeUniforms.uTime.value.toFixed(4)
@@ -1058,7 +1156,7 @@ export async function buildCabinWorld(
     }
     const hopping =
       squirrelHop || (sillHop && inView(sillBird, camera)) || (deskHop && inView(deskBird, camera))
-    return { width, height, hopping }
+    return { width, height, hopping, weather, shade: climate.weather.value.x }
   }
   return {
     textures: loaded,
@@ -1071,6 +1169,8 @@ export async function buildCabinWorld(
     },
     resize,
     update,
+    pick,
+    interact,
     async loadRiver(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
       if (!options.river || failed || riverReady) return
       const cancelled = () => failed || options.isCancelled?.() === true
