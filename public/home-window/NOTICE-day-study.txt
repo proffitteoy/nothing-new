@@ -34,6 +34,9 @@ was used to redraw the artwork, and sharp to encode WebP.
   light wood, leaf shadows and a transparent opening. See
   /home-window/NOTICE-observation-room-open.txt.
 
+The study windows share wooded-cove.webp, a built-in imagegen repaint of the
+site’s fictional forest cove in the palette of summer-lake.webp.
+
 Separate decorations outside the landscape license include the studio print
 adapted from /profile-studio.png and the unofficial fan illustrations and
 figurines in the study (Frieren, 86, Liz and the Blue Bird, Bloom Into You,

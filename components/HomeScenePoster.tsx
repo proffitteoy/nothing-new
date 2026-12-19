@@ -6,11 +6,11 @@ import { homeWindowProjection, HOME_LAKE, HOME_ROOM } from "../lib/home-scene"
 import { useHomeProjectState } from "./HomeProjectNavigation"
 import styles from "./HomeScene.module.css"
 
-// Static loading/error fallback only. The shared Three scene owns all live pixels.
+// This is the entire home view until the visitor requests the 3D scene.
 export default function HomeScenePoster() {
   const { enabled, sceneStatus } = useHomeProjectState()
   const artwork = useRef<HTMLDivElement>(null)
-  const [posterStatus, setPosterStatus] = useState("loading")
+  const [posterStatus, setPosterStatus] = useState<"loading" | "ready" | "error">("loading")
   const [retry, setRetry] = useState(0)
   useEffect(() => {
     let active = true
@@ -29,6 +29,10 @@ export default function HomeScenePoster() {
       active = false
     }
   }, [retry])
+  const status = sceneStatus === "ready" ? "ready" : posterStatus
+  useEffect(() => {
+    if (status !== "loading") window.dispatchEvent(new Event("home-artwork-change"))
+  }, [status])
   useEffect(() => {
     const stage = artwork.current?.closest<HTMLElement>("[data-home-scene]")
     if (!stage) return
@@ -83,13 +87,7 @@ export default function HomeScenePoster() {
       ref={artwork}
       className={styles.poster}
       hidden={enabled && sceneStatus === "ready"}
-      data-home-artwork={
-        sceneStatus === "ready" || posterStatus === "ready"
-          ? "ready"
-          : (sceneStatus === "idle" || sceneStatus === "error") && posterStatus === "error"
-            ? "error"
-            : "loading"
-      }
+      data-home-artwork={status}
       data-home-artwork-kind={sceneStatus === "ready" ? "scene" : "static-fallback"}
     >
       <div className={styles.windowViewport} data-home-viewport>

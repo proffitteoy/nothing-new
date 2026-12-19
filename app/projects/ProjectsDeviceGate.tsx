@@ -2,21 +2,14 @@
 
 import dynamic from "next/dynamic"
 import Link from "next/link"
-import { useEffect, useSyncExternalStore } from "react"
-import { isMobileHomeClient } from "../../lib/home-scene"
+import { useHomeProjectState } from "../../components/HomeProjectNavigation"
 import { projects } from "./projects"
 
 const ProjectsBoard = dynamic(() => import("./ProjectsBoard"), { ssr: false })
-const subscribe = () => () => {}
-const desktop = () => !isMobileHomeClient()
 
 export default function ProjectsDeviceGate() {
-  const allowed = useSyncExternalStore(subscribe, desktop, () => false)
-  useEffect(() => {
-    if (isMobileHomeClient()) location.replace("/blog")
-  }, [])
-
-  return allowed ? (
+  const { enabled } = useHomeProjectState()
+  return enabled ? (
     <ProjectsBoard />
   ) : (
     <main className="mx-auto w-full max-w-3xl px-6 py-24">

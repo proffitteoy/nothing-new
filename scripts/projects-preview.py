@@ -1,5 +1,6 @@
-"""Exercise the real /projects room and capture #52 acceptance evidence locally."""
+"""Exercise the shared home and study renderer and capture local evidence."""
 import argparse
+import base64
 import io
 import json
 import math
@@ -12,7 +13,7 @@ from playwright.sync_api import expect, sync_playwright
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--url', default='http://127.0.0.1:3152')
-parser.add_argument('--output', type=Path, default=Path('.sync/tmp-projects-52-evidence'))
+parser.add_argument('--output', type=Path, default=Path('.audit/projects-preview'))
 parser.add_argument('--case', help='Run a single WIDTHxHEIGHT case')
 parser.add_argument('--browser', help='Existing Chromium executable; otherwise Playwright Chromium')
 parser.add_argument('--reference-url', help='Optional baseline desktop server for the project camera pixel comparison')
@@ -22,17 +23,51 @@ parser.add_argument('--loading-only', action='store_true', help='Hold outdoor as
 parser.add_argument('--posters', action='store_true', help='Capture day/detail/mobile posters from the actual WebGL renderer')
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
+
+
+def capture_canvas(target, name):
+    # The lake ripples and birds outside the desk now move with scene time.
+    # Compare the same still pose on both routes, including both windows.
+    target.emulate_media(reduced_motion='reduce')
+    # Read in the render task. At the next animation frame the WebGL buffer
+    # may already have been cleared by the compositor.
+    encoded = target.evaluate("""()=>new Promise((resolve, reject)=>{
+        const canvas=document.querySelector('[data-world-canvas]')||document.querySelector('[data-room-status] canvas');
+        const timeout=setTimeout(()=>reject(Error('No frame rendered')), 10000);
+        const observer=new MutationObserver(()=>{
+            observer.disconnect();
+            clearTimeout(timeout);
+            resolve(canvas.toDataURL().split(',')[1]);
+        });
+        observer.observe(canvas,{attributes:true,attributeFilter:['data-triangles']});
+        document.dispatchEvent(new Event('visibilitychange'));
+    })""")
+    target.emulate_media(reduced_motion='no-preference')
+    data = base64.b64decode(encoded)
+    from PIL import Image
+    with Image.open(io.BytesIO(data)) as image:
+        assert any(a != b for a, b in image.getextrema()[:3]), 'Blank WebGL capture'
+    (args.output / (name + '.png')).write_bytes(data)
+    return io.BytesIO(data)
+
+
 if args.posters:
     with sync_playwright() as p:
         options = {'headless': True}
         if args.browser: options['executable_path'] = args.browser
         browser = p.chromium.launch(**options)
-        for name, width, height in [('day',1440,1000),('detail',1440,1000),('mobile',750,1100)]:
+        for name, width, height in [('day',1430,1000),('detail',1430,1000),('mobile',750,1100)]:
             page = browser.new_page(viewport={'width':width,'height':height}, device_scale_factor=1)
+            # Day zero is sunny in cabin-weather.ts. Leave animation timing live.
+            page.clock.set_fixed_time(946699200000)
             page_errors = []
             page.on('pageerror', lambda error: page_errors.append(str(error)))
             page.goto(args.url+'/projects', wait_until='domcontentloaded', timeout=60000)
             expect(page.locator('[data-room-status]')).to_have_attribute('data-room-status','ready',timeout=60000)
+            canvas = page.locator('[data-world-canvas]')
+            gutter = width - canvas.evaluate('el => el.clientWidth')
+            page.set_viewport_size({'width': width + gutter, 'height': height})
+            expect(canvas).to_have_js_property('width', width)
             page.wait_for_function("document.documentElement.classList.contains('splash-seen')",timeout=45000)
             if name == 'detail':
                 page.get_by_role('button',name='自由查看',exact=True).click()
@@ -40,10 +75,7 @@ if args.posters:
                 page.mouse.wheel(0,-650)
             page.mouse.move(0,0)
             page.wait_for_timeout(1200)
-            # Element screenshots include overlapping DOM. Hide those controls so
-            # a fallback image cannot contain a second header or hotspot layer.
-            page.add_style_tag(content='body * { visibility: hidden !important; } body canvas[data-world-canvas] { visibility: visible !important; }')
-            page.locator('[data-world-canvas]').screenshot(path=str(args.output/(name+'.png')), omit_background=True)
+            capture_canvas(page, name)
             assert not page_errors, page_errors
             print('POSTER',name,flush=True)
             page.close()
@@ -54,7 +86,6 @@ names = ['early-rumor-propagation-tda', 'topp', 'Iris-Terminal',
          'ai-data-competitions-ui', 'GUDHI/gudhi-devel', 'open-ani/animeko']
 errors = []
 results = []
-music_draw_samples = []
 music_requests = 0
 audio = io.BytesIO()
 with wave.open(audio, 'wb') as wav:
@@ -113,7 +144,7 @@ def project_checks(page):
         button.click()
         dialog = page.get_by_role('dialog')
         expect(dialog.get_by_role('heading', name=name, exact=True)).to_be_visible()
-        expect(page.locator('[data-labels]')).to_have_attribute('inert', '')
+        expect(page.locator('[data-unified-scene]')).to_have_attribute('inert', '')
         link = dialog.get_by_role('link', name='查看上游仓库' if target in ids[4:] else '打开项目仓库')
         link.scroll_into_view_if_needed()
         unobscured(link)
@@ -121,17 +152,17 @@ def project_checks(page):
         page.keyboard.press('Escape')
         expect(dialog).to_have_count(0)
         expect(button).to_be_focused()
-    for name in names:
-        page.locator('summary').filter(has_text='项目目录').click()
-        rows = page.locator('details article')
-        assert rows.count() == 6
-        row = rows.nth(names.index(name)).get_by_role('button')
+
+
+def directory_checks(page):
+    rows = page.locator('details[open] article')
+    expect(rows).to_have_count(6)
+    for index, name in enumerate(names):
+        row = rows.nth(index).get_by_role('button')
         row.click()
         expect(page.get_by_role('dialog').get_by_role('heading', name=name, exact=True)).to_be_visible()
         page.get_by_role('button', name='关闭详情').click()
-        expect(page.locator('summary').filter(has_text='项目目录')).to_be_focused()
-    # The text directory uses the same music panel as the 3D headphones, including keyboard access.
-    page.locator('summary').filter(has_text='项目目录').click()
+        expect(row).to_be_focused()
     music = page.locator('details').get_by_role('button', name='音乐', exact=True)
     music.focus()
     page.keyboard.press('Enter')
@@ -141,7 +172,7 @@ def project_checks(page):
     expect(page.locator('a[href="/music"]')).to_have_count(0)
     page.keyboard.press('Escape')
     expect(dialog).to_have_count(0)
-    expect(page.locator('summary').filter(has_text='项目目录')).to_be_focused()
+    expect(music).to_be_focused()
 
 
 
@@ -155,8 +186,7 @@ def navigation_checks(browser):
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(args.url + '/', wait_until='networkidle')
         page.wait_for_function("document.documentElement.classList.contains('splash-seen')", timeout=30000)
-        expect(page.locator('[data-enter-scene]')).to_be_enabled()
-        expect(page.locator('[data-world-canvas]')).to_have_count(0)
+        expect(page.locator('[data-world-canvas]')).to_have_count(1, timeout=45000)
         for method in ['text', 'preview', 'keyboard']:
             for entry in ['projects', 'anime', 'chatter', 'blog', 'papers', 'friends', 'about']:
                 trigger = page.locator(f'[data-edge-trigger="{entry}"]')
@@ -197,8 +227,7 @@ def navigation_checks(browser):
                     page.wait_for_selector('[data-world-canvas][data-home-artwork=ready]', state='attached', timeout=60000)
                     expect(page.locator('[data-home-scene]')).to_have_attribute('data-home-surface', 'material')
                 else:
-                    expect(page.locator('[data-enter-scene]')).to_be_enabled()
-                    expect(page.locator('[data-world-canvas]')).to_have_count(0)
+                    expect(page.locator('[data-world-canvas]')).to_have_count(1, timeout=45000)
                 results.append(f'{"reduced" if reduced else "motion"}/{method}/{entry}')
                 print('PASS', results[-1], flush=True)
         for entry in ['contact']:
@@ -224,7 +253,6 @@ def navigation_checks(browser):
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.goto(args.url + '/', wait_until='domcontentloaded')
     page.wait_for_function("document.documentElement.classList.contains('splash-seen')", timeout=30000)
-    page.locator('[data-enter-scene]').click()
     page.wait_for_selector('[data-world-canvas][data-home-artwork=ready]', state='attached', timeout=60000)
     page.locator('[data-edge-trigger="about"]').click()
     page.wait_for_timeout(150)
@@ -245,21 +273,8 @@ def navigation_checks(browser):
 
 
 def compare_original_project_camera(browser, page):
-    import base64
     from PIL import Image, ImageChops, ImageStat
-    def capture(target, name):
-        # The lake ripples and birds outside the desk now move with scene time.
-        # Compare the same still pose on both routes, including both windows.
-        target.emulate_media(reduced_motion='reduce')
-        encoded = target.evaluate("""()=>new Promise(resolve=>{
-            document.dispatchEvent(new Event('visibilitychange'));
-            requestAnimationFrame(()=>resolve((document.querySelector('[data-world-canvas]')||document.querySelector('[data-room-status] canvas')).toDataURL().split(',')[1]));
-        })""")
-        target.emulate_media(reduced_motion='no-preference')
-        data = base64.b64decode(encoded)
-        (args.output / (name + '.png')).write_bytes(data)
-        return Image.open(io.BytesIO(data)).convert('RGBA')
-    actual = capture(page, 'project-canvas')
+    actual = Image.open(capture_canvas(page, 'project-canvas')).convert('RGBA')
     # Compare the direct desktop entry with the shared-scene handoff. Mobile
     # clients intentionally redirect to notes and cannot supply a room reference.
     reference = browser.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1)
@@ -269,7 +284,7 @@ def compare_original_project_camera(browser, page):
     original.goto((args.reference_url or args.url) + '/projects', wait_until='networkidle')
     ready(original)
     original.wait_for_function("document.documentElement.classList.contains('splash-seen')")
-    expected = capture(original, 'original-project-canvas')
+    expected = Image.open(capture_canvas(original, 'original-project-canvas')).convert('RGBA')
     assert actual.size == expected.size, (actual.size, expected.size)
     diff = ImageChops.difference(actual, expected)
     result = {'width':actual.width, 'height':actual.height, 'maxDifference':max(v[1] for v in diff.getextrema()), 'meanDifference':sum(ImageStat.Stat(diff).mean)/4}
@@ -348,12 +363,10 @@ def connection_checks(browser):
     page.goto(args.url + '/', wait_until='networkidle')
     page.wait_for_function("document.documentElement.classList.contains('splash-seen')", timeout=30000)
     expect(page.locator('[data-home-project-track]')).to_have_count(1)
-    assert not model_requests
-    expect(page.locator('[data-world-canvas]')).to_have_count(0)
-    page.locator('[data-enter-scene]').click()
+    assert len(model_requests) == 1
     page.wait_for_function("document.querySelector('[data-world-canvas]')?.dataset.homeArtwork === 'ready'", timeout=30000)
     world = page.locator('[data-world-canvas]').element_handle()
-    assert world.get_attribute('data-river-state') == 'idle'
+    assert world.get_attribute('data-river-state') in ('loading', 'ready')
     page.mouse.move(720,450)
     page.mouse.wheel(0,240)
     page.wait_for_selector('[data-world-canvas][data-river-state=ready]', state='attached', timeout=60000)
@@ -680,12 +693,9 @@ def loading_checks(browser):
     from PIL import Image, ImageChops
     def request_outdoors(page):
         # Keep the camera fixed for failure injection and before/after pixel checks.
-        if page.url.endswith('/'):
-            page.locator('[data-enter-scene]').click()
         canvas = page.locator('[data-world-canvas]')
         expect(canvas).to_have_attribute('data-home-artwork', 'ready', timeout=45000)
-        expect(canvas).to_have_attribute('data-river-state', 'idle')
-        page.locator('#app-scroll-root').dispatch_event('home-river-request')
+        expect(canvas).not_to_have_attribute('data-river-state', 'idle')
 
     def watch(page):
         page.on('pageerror', lambda error: errors.append(error.stack))
@@ -704,12 +714,11 @@ def loading_checks(browser):
             watch(page)
             page.goto(args.url + path, wait_until='domcontentloaded')
             canvas = page.locator('[data-world-canvas]')
-            assert not held
             request_outdoors(page)
             page.wait_for_function("document.documentElement.dataset.startupPhase==='ready'")
             page.wait_for_function("document.querySelector('[data-world-canvas]')?.dataset.riverState==='loading'")
             page.wait_for_timeout(300)
-            assert held, 'Outdoor work did not start on demand'
+            assert held, 'Outdoor preload did not start'
             identity = canvas.element_handle()
             expect(page.locator('canvas')).to_have_count(1)
             name = ('home' if path == '/' else 'projects') + ('-model' if asset == '*.glb' else '-texture')
@@ -866,159 +875,130 @@ with sync_playwright() as p:
         assert not errors, errors
         print('PASS', ', '.join(results), flush=True)
         sys.exit(0)
-    matrix = [(1440,1000,False), (960,800,False), (768,1024,True),
-              (390,844,True), (320,568,True), (844,390,True)]
-    for width, height, touch in matrix:
-        if args.case and args.case != f'{width}x{height}':
-            continue
-        for theme in ['light', 'dark']:
-            label = f'{width}x{height}-system-{theme}'
-            music_requests_before = music_requests
-            context = browser.new_context(viewport={'width': width, 'height': height},
-                is_mobile=touch, has_touch=touch, device_scale_factor=1, color_scheme=theme,
-                reduced_motion='reduce' if width == 320 else 'no-preference')
-            # Legacy saved preferences must not change the fixed site appearance.
-            context.add_init_script(f"localStorage.setItem('blog-theme','{theme}');"
-                "localStorage.setItem('blog-theme-override-until',String(Date.now()+3600000))")
-            # Only external music data is deterministic; run the real Provider and audio element.
-            context.route('**/api/music?*', music_route)
-            context.route('**/projects-check.wav', audio_route)
-            page = context.new_page()
-            page.on('pageerror', lambda error: errors.append(str(error)))
-            page.goto(args.url + '/projects', wait_until='domcontentloaded', timeout=60000)
-            page.wait_for_load_state('networkidle')
+    matrix = [(1440, 1000), (1366, 850), (960, 800), (768, 1024), (390, 844), (320, 568), (844, 390)]
+    if args.case:
+        matrix = [(w, h) for w, h in matrix if args.case == f'{w}x{h}']
+        if not matrix:
+            parser.error('Unknown --case viewport')
+    for width, height in matrix:
+        label = f'{width}x{height}'
+        mobile = width < 900
+        options = {'viewport': {'width': width, 'height': height}, 'device_scale_factor': 1,
+                   'color_scheme': 'dark' if width in (960, 390) else 'light',
+                   'reduced_motion': 'reduce' if width in (960, 320) else 'no-preference'}
+        if mobile:
+            options.update(is_mobile=True, has_touch=True,
+                           user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1')
+        context = browser.new_context(**options)
+        context.add_init_script("localStorage.setItem('blog-theme','dark');"
+                                "localStorage.setItem('blog-theme-override-until',String(Date.now()+3600000))")
+        context.route('**/api/music?*', music_route)
+        context.route('**/projects-check.wav', audio_route)
+        page = context.new_page()
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        music_requests_before = music_requests
+        page.goto(args.url + '/projects', wait_until='domcontentloaded', timeout=60000)
+        expect(page.locator('html')).not_to_have_class(re.compile(r'.*\bdark\b.*'))
+        if mobile:
+            page.wait_for_url(re.compile(r'.*/blog(?:/.*)?$'))
+            expect(page.locator('[data-home-project-track], [data-world-canvas]')).to_have_count(0)
+            label += '-redirect'
+        else:
             ready(page)
-            expect(page.locator('html')).not_to_have_class(re.compile(r'.*\bdark\b.*'))
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), label
-            assert page.locator('[data-room-hotspot]:visible').count() == 9, label
-            canvas = page.locator('canvas[aria-hidden="true"]').last
+            expect(page.locator('[data-room-hotspot]:visible')).to_have_count(9)
+            canvas = page.locator('[data-world-canvas]')
             assert int(canvas.get_attribute('data-triangles')) > 50000
-            original_buffer_width = canvas.evaluate('el => el.width')
+            original = canvas.evaluate('el => el.width')
             page.set_viewport_size({'width': width + 120, 'height': height})
-            page.wait_for_function("old => document.querySelector('canvas[data-triangles]').width !== old",
-                arg=original_buffer_width)
+            page.wait_for_function("w => document.querySelector('[data-world-canvas]').width !== w", arg=original)
             page.set_viewport_size({'width': width, 'height': height})
-            page.wait_for_function("old => document.querySelector('canvas[data-triangles]').width === old",
-                arg=original_buffer_width)
+            expect(canvas).to_have_js_property('width', original)
             shot(page, label)
-            heading = page.get_by_role('heading', name='研究小屋', exact=True).bounding_box()
-            banner = page.get_by_role('banner')
-            if banner.is_visible():
-                nav = banner.bounding_box()
-                assert heading['y'] >= nav['y'] + nav['height'], label
-            unobscured(page.get_by_role('button', name='回到桌前'))
-            assert music_requests == music_requests_before, 'The unopened room must not request music'
+            if width == 1366:
+                # Pick up the figurine on the bookcase in the actual desk view.
+                page.mouse.click(911, 311)
+                item = page.get_by_role('dialog', name='幸运星 · 泉此方')
+                expect(item).to_be_visible()
+                shot(page, 'figurine')
+                item.get_by_role('button', name='向右转').click()
+                shot(page, 'figurine-side')
+                item.get_by_role('button', name='放回').click()
+                expect(item).to_be_hidden()
             project_checks(page)
-            page.wait_for_function("document.querySelector('audio') !== null")
-            assert music_requests == music_requests_before + 1, 'First music entry must load once'
-            expect(page.get_by_role('button', name=re.compile('切换到日间|切换到夜间'))).to_have_count(0)
-            if touch:
-                rotate = page.get_by_role('button', name=re.compile(r'^(旋转|结束旋转)$'))
-                rotate.click()
-                expect(rotate).to_have_attribute('aria-pressed', 'true')
-                expect(canvas).to_have_css('touch-action', 'none')
-            else:
-                page.get_by_role('button', name='显示入口', exact=True).click()
-                expect(page.locator('[data-labels]')).to_have_attribute('data-labels', 'true')
-                shot(page, label + '-labels')
-                page.get_by_role('button', name='收起入口', exact=True).click()
-            # A real drag changes the camera; resetting restores every project hotspot.
-            canvas.scroll_into_view_if_needed()
-            box = canvas.bounding_box()
-            drag_y = min(max(box['y'] + box['height'] * .75, 40), height - 30)
-            initial = page.locator('[data-room-hotspot="rumor"]').bounding_box()
-            page.mouse.move(box['x'] + box['width']*.45, drag_y)
-            page.mouse.down(); page.mouse.move(box['x'] + box['width']*.7, drag_y, steps=15); page.mouse.up()
-            page.wait_for_timeout(400)
-            moved = page.locator('[data-room-hotspot="rumor"]').bounding_box()
-            assert moved is None or abs(moved['x']-initial['x']) + abs(moved['y']-initial['y']) > 2
-            page.get_by_role('button', name='回到桌前').click()
-            if touch:
-                page.get_by_role('button', name='结束旋转', exact=True).click()
-                expect(canvas).to_have_css('touch-action', 'pan-y')
-            ready(page)
-            page.locator('[data-room-hotspot="headphones"]').click()
-            expect(page.get_by_role('heading', name='桌边的音乐', exact=True)).to_be_visible()
-            page.get_by_role('button', name='继续播放', exact=True).click()
+            assert music_requests == music_requests_before, 'The unopened room must not request music'
+            headphones = page.locator('[data-room-hotspot="headphones"]')
+            headphones.focus()
+            page.keyboard.press('Enter')
+            dialog = page.get_by_role('dialog')
+            expect(dialog.get_by_role('heading', name='桌边的音乐', exact=True)).to_be_visible()
+            dialog.get_by_role('button', name='继续播放', exact=True).click()
             page.wait_for_function("document.querySelector('audio')?.currentTime > 0.1")
             expect(page.locator('audio')).to_have_count(1)
-            for sample_state in ['panel', 'idle']:
-                if sample_state == 'idle':
-                    page.keyboard.press('Escape')
-                page.mouse.move(0, 0)
-                page.wait_for_timeout(1500)  # Let hover/camera feedback settle before sampling.
-                sample = page.evaluate('''async () => {
-                    const canvas = document.querySelector('canvas[data-triangles]');
-                    const audio = document.querySelector('audio');
-                    let draws = 0, timeupdates = 0;
-                    const start = audio.currentTime;
-                    const tick = () => timeupdates++;
-                    const observer = new MutationObserver(records => draws += records.length);
-                    observer.observe(canvas, { attributes: true, attributeFilter: ['data-triangles'] });
-                    audio.addEventListener('timeupdate', tick);
-                    await new Promise(resolve => setTimeout(resolve, 3000));
-                    observer.disconnect();
-                    audio.removeEventListener('timeupdate', tick);
-                    return { draws, timeupdates, seconds: audio.currentTime - start, paused: audio.paused };
-                }''')
-                assert not sample['paused'] and sample['timeupdates'] >= 2 and sample['seconds'] > 0, sample
-                assert sample['draws'] == 0, f'Music progress repainted the {sample_state} room: {sample}'
-                music_draw_samples.append({'case': label, 'state': sample_state, **sample})
-            # Soft navigation must preserve the root audio element and playback.
+            page.keyboard.press('Escape')
+            expect(headphones).to_be_focused()
             audio_element = page.locator('audio').element_handle()
             playback_time = audio_element.evaluate('el => el.currentTime')
-            page.keyboard.press('Escape')
-            page.locator('summary').filter(has_text='项目目录').click()
-            page.locator('details').get_by_role('link', name='笔记', exact=True).click()
+            page.locator('[data-room-hotspot="notes"]').click()
             page.wait_for_url(re.compile(r'.*/blog(?:/.*)?$'))
             page.wait_for_function('''({audio, time}) => audio.isConnected &&
                 document.querySelector('audio') === audio && !audio.paused && audio.currentTime > time''',
                 arg={'audio': audio_element, 'time': playback_time})
-            expect(page.locator('audio')).to_have_count(1)
             page.go_back(wait_until='domcontentloaded')
             ready(page)
             assert audio_element.evaluate("el => el === document.querySelector('audio') && !el.paused")
             assert music_requests == music_requests_before + 1, 'Soft navigation must reuse the playlist'
-            page.locator('[data-room-hotspot="headphones"]').click()
-            page.get_by_role('button', name='暂停播放', exact=True).click()
+            headphones.click()
+            dialog.get_by_role('button', name='暂停播放', exact=True).click()
             page.wait_for_function("document.querySelector('audio')?.paused === true")
             page.keyboard.press('Escape')
-            page.locator('[data-room-hotspot="rumor"]').click()
-            shot(page, label + '-detail')
-            page.keyboard.press('Escape')
-            page.get_by_role('button', name='静态浏览', exact=True).click()
-            expect(page.locator('[data-room-status]')).to_have_attribute('data-room-status', 'static')
-            expect(page.locator('[data-room-hotspot]')).to_have_count(0)
-            expect(page.locator('details').filter(has=page.locator('summary', has_text='项目目录'))).to_have_attribute('open', '')
-            expect(page.locator('details article')).to_have_count(6)
-            shot(page, label + '-static')
-            page.get_by_role('button', name='进入 3D', exact=True).click()
-            ready(page)
-            results.append(label)
-            print('PASS', label, flush=True)
-            context.close()
-    # Network failure must preserve readable projects and retry into the same real scene.
-    context = browser.new_context(viewport={'width':390, 'height':844})
+            expect(headphones).to_be_focused()
+        results.append(label)
+        print('PASS', label, flush=True)
+        context.close()
+
+    # A failed model still exposes all six projects and the music entry.
+    context = browser.new_context(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
     context.route('**/api/music?*', music_route)
     context.route('**/projects-check.wav', audio_route)
     context.route('**/projects-room/study.glb', lambda route: route.abort())
     page = context.new_page()
+    page.on('pageerror', lambda error: errors.append(str(error)))
     page.goto(args.url + '/projects', wait_until='domcontentloaded')
-    expect(page.locator('[data-room-status]')).to_have_attribute('data-room-status','error',timeout=45000)
-    expect(page.locator('details article')).to_have_count(6)
-    expect(page.locator('details').filter(has=page.locator('summary', has_text='项目目录'))).to_have_attribute('open','')
+    status = page.locator('[data-room-status]')
+    expect(status).to_have_attribute('data-room-status', 'error', timeout=45000)
+    directory_checks(page)
     shot(page, 'load-failure')
     context.unroute('**/projects-room/study.glb')
-    page.get_by_role('button', name='进入 3D', exact=True).click()
+    retry = page.get_by_role('button', name='进入 3D', exact=True)
+    retry.click()
     ready(page)
-    page.locator('canvas[aria-hidden="true"]').last.evaluate("c => c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()")
-    expect(page.locator('[data-room-status]')).to_have_attribute('data-room-status','error',timeout=15000)
-    page.get_by_role('button', name='进入 3D', exact=True).click()
+    canvas = page.locator('[data-world-canvas]')
+    lose = "c => c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()"
+    canvas.evaluate(lose)
+    expect(status).to_have_attribute('data-room-status', 'error', timeout=15000)
+    retry.click()
     ready(page)
+    expect(page.locator('details article')).to_have_count(0)
+    results.append('study/directory/model-error/context-loss/retry')
+
+    page.goto(args.url + '/', wait_until='domcontentloaded')
+    poster = page.locator('[data-home-artwork-kind]')
+    expect(poster).to_have_attribute('data-home-artwork-kind', 'scene', timeout=45000)
+    canvas.evaluate(lose)
+    expect(poster).to_have_attribute('data-home-artwork-kind', 'static-fallback')
+    expect(poster).to_have_attribute('data-home-artwork', 'ready')
+    expect(poster).to_be_visible()
+    expect(poster).to_have_css('opacity', '1')
+    shot(page, 'home-context-loss')
+    page.get_by_role('button', name='重试', exact=True).click()
+    expect(poster).to_have_attribute('data-home-artwork-kind', 'scene', timeout=45000)
+    expect(canvas).to_have_count(1)
+    expect(poster).to_be_hidden()
+    results.append('home/context-loss/visible-poster/retry')
     context.close()
     browser.close()
 (args.output / 'report.json').write_text(json.dumps({'matrix': results, 'pageErrors': errors,
-    'musicDrawSamples': music_draw_samples,
     'music': 'Browser-only fixture; real Provider and HTMLAudioElement; external service not verified',
     'fallback': 'GLB request failure, context loss, retry passed'},ensure_ascii=False,indent=2),encoding='utf-8')
 assert not errors, errors

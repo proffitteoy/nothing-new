@@ -69,7 +69,7 @@ test("device redirects never match reading pages, APIs or static resources", () 
 })
 
 test("room aperture and exterior share one measured projection with sufficient camera overscan", async () => {
-  const { homeWindowProjection, homeWindowLook, HOME_ROOM } = await import("./home-scene")
+  const { homeWindowProjection, HOME_ROOM } = await import("./home-scene")
   for (const [width, height] of [
     [1440, 900],
     [1920, 1080],
@@ -96,14 +96,11 @@ test("room aperture and exterior share one measured projection with sufficient c
       Math.abs((opening.y - room.y) / room.height - HOME_ROOM.opening[1] / HOME_ROOM.height) <
         1e-10,
     )
-    for (const x of [-1, 1])
-      for (const y of [-1, 1]) {
-        const look = homeWindowLook(x, y, opening.height)
-        assert.ok(lake.x - look.x < opening.x)
-        assert.ok(lake.x + lake.width - look.x > opening.x + opening.width)
-        assert.ok(lake.y - look.y < opening.y)
-        assert.ok(lake.y + lake.height - look.y > opening.y + opening.height)
-      }
+    // Each edge has a 32 px margin for parallax and the feathered reveal.
+    assert.ok(opening.x - lake.x >= 32 - 1e-8)
+    assert.ok(opening.y - lake.y >= 32 - 1e-8)
+    assert.ok(lake.x + lake.width - opening.x - opening.width >= 32 - 1e-8)
+    assert.ok(lake.y + lake.height - opening.y - opening.height >= 32 - 1e-8)
   }
 })
 

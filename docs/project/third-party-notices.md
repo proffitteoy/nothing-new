@@ -32,12 +32,12 @@ title: 第三方代码与授权说明
 - 可编辑源保存在 `design/projects-room/polyhaven/`，来源、下载校验和及改动说明见该目录的 [NOTICE](../../design/projects-room/polyhaven/NOTICE.md)。
 - 地板：[Laminate Floor 02](https://polyhaven.com/a/laminate_floor_02)，Charlotte Baglioni（摄影）、Dario Barresi（处理），官方尺度 1.7 m × 1.7 m，沿用同一 CC0 许可。
 - 修改：官方 1K glTF 封装为自包含 GLB；家具在离线构建时定比例摆放、冻结姿态，并对台灯与柜体减面。木纹使用官方 2K 色彩图和粗糙度图。最终保留 PBR 材质通道，以 Meshopt / WebP 压缩进项目页 GLB，不在浏览器请求 Poly Haven。
-- 这些家具与纹理不再宣称为本站原创。房间布局、项目映射、其他自制物件及原创屏幕示意继续由本站维护。
+- 这些家具与纹理不再宣称为本站原创。由本站在打包时生成的耳机与支架、房间布局、项目映射、其他自制物件及原创屏幕示意继续由本站维护。
 - `public/projects-room/light-r184.bin` 是由 [Three.js r184 的 RoomEnvironment](https://github.com/mrdoob/three.js/blob/r184/examples/jsm/environments/RoomEnvironment.js)（MIT）生成的中性环境光数据。可用 `node scripts/encode-project-room.mjs --lighting` 配合 Playwright 和 Chromium 重新烘焙。
 
 ## 首页连续河谷与独立 WebGPU 作者场景（2026-11-28）
 
-- 2026-12-16 新增的 `public/home-window/wooded-cove.webp`、`boughs.webp`、`outcrops.webp` 由内置 imagegen 按文字描述生成并转码。第一张用于书房侧窗和后窗的虚构湖湾与林坡，后两张分别提供枝叶簇和岩面、地衣的局部纹理。松鼠形体、树干与枝条、岛岸和砾石由 Three.js 建模。湖盆以东内华达山脉的山地湖泊为地貌参考，岩带和植被分布为程序生成，未采用实测地质图。正窗摄影远山、既有 CC0 模型与材质仍按下列来源分别署名。
+- 书房侧窗与后窗共用 `public/home-window/wooded-cove.webp`。原图由内置 imagegen 根据文字生成，夏日版以原构图和 `summer-lake.webp` 的配色重绘白桦林、湖湾和小径。枝叶簇 `boughs.webp` 同样由内置 imagegen 生成。近岸岩石、地表和树冠使用程序着色，已移除原岩面图 `outcrops.webp` 及两张岩石和地表颜色贴图。保留的高度图及模型来源见下文。
 - 代码来源：[Noniv/abyssal-garden](https://github.com/Noniv/abyssal-garden)，固定提交 `a596354eff400d458bc2aeb9bdf5e0a9734b2bcf`，MIT，Copyright (c) 2026 Maksymilian Dendura。`scripts/home-lake-webgpu-scene.mjs` 适配 `source/src/math.js` 的 surface nets 与三线性密度采样；岩体密度、布局与空气雾色参考 `world.js`、`shaders.js`，场景改为地上基岩河谷。完整许可见 [Abyssal-Garden-MIT.txt](../licenses/Abyssal-Garden-MIT.txt)。没有移植其音频。
 - 模型与材质来源：[Poly Haven](https://polyhaven.com/license)，[CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/)：`fir_sapling_medium`、`rock_moss_set_01`、`boulder_01`、`rocky_terrain_02`、`forrest_ground_01`，各来源为 `https://polyhaven.com/a/<id>`。源模型与高模树缓存保留在忽略目录；选定的压缩导出、树冠图集和地表纹理位于 `public/home-river/`，由现有首页渲染器使用。
 - 修改：meshoptimizer 减面、WebP 转码、从单独遮罩恢复枝叶 alpha；完整树模型离线烘焙固定视角远树图集；实例与密度地形导出为压缩 GLB，实际数目通过解码检查。准备脚本保存源文件校验及处理结果的 SHA-256 清单和来源链接。源模型是艺术资产，不代表真实地形测绘。
@@ -58,8 +58,8 @@ title: 第三方代码与授权说明
 - 使用同一份 TheDailyNathan / Hike395 授权摄影原稿，经内置 imagegen 重新制作冷晨天空、山体日照与湖面倒影；不以午夜成品提亮，也未拼入旅游网站摄影。
 - 候选为 `public/home-window/convict-lake-day-study.webp`，1672×877，272,712 bytes；衍生图片继续采用 CC BY-SA 3.0。它是 AI 辅助绘景，不声称为实拍日景或精确地形测绘。
 - 完整来源、修改过程与实际提示词见 `public/home-window/NOTICE-day-study.txt`；未压缩生成图保存在忽略目录 `.sync/tmp-day-window/day-source.png`。
-- 2026-11-27 开场线稿 `data/opening-contours.json` 从该日景及其天空遮罩提取并筛选轮廓，沿用同一 CC BY-SA 3.0 来源与许可；它是艺术插画，不是地理测绘。
-- 当前正式首页源码已引用该日景，并以单一合成器实现局部水面响应。该分支的本地生产构建已验证，尚未部署或取得人工美术认可。
+- 2026-11-27 版开场线稿 `data/opening-contours.json` 从该日景及其天空遮罩提取并筛选轮廓，沿用同一 CC BY-SA 3.0 来源与许可；它是艺术插画，不是地理测绘。
+- 夏日版首页使用上文的 `summer-lake.webp`，开场和页眉保留原版线稿及其署名和许可。
 
 ## 室内透明前景（2026-11-18）
 

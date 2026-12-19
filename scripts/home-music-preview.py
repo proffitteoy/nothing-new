@@ -1,8 +1,4 @@
-"""Exercise #48 components in the gated interface preview, using the real root Provider.
-
-Fixture data and HTTP Range audio stay in the browser; no production writes.
-The neutral host is not #67 geometry or homepage visual acceptance.
-"""
+"""Exercise the real home music dock and optional gated preview with local Range audio."""
 
 import argparse
 import io
@@ -18,13 +14,15 @@ from playwright.sync_api import sync_playwright, expect
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--url", default="http://127.0.0.1:3148")
 parser.add_argument("--output", default=".sync/tmp-home-music-rework-evidence")
-parser.add_argument("--check-only", action="store_true", help="Skip screenshots")
+parser.add_argument("--check-only", action="store_true", help="Skip writing captures and reports")
+parser.add_argument("--preview", action="store_true", help="Check the isolated control panel on a server started with HOME_MUSIC_PREVIEW=1")
 parser.add_argument("--browser", help="Optional Chromium executable")
 args = parser.parse_args()
 args.url = args.url.rstrip("/")
 output = Path(args.output).resolve()
-output.mkdir(parents=True, exist_ok=True)
-preview_url = args.url + "/preview/home-music"
+if not args.check_only:
+    output.mkdir(parents=True, exist_ok=True)
+preview_url = args.url + ("/preview/home-music" if args.preview else "/")
 
 audio = io.BytesIO()
 with wave.open(audio, "wb") as wav:
@@ -45,7 +43,7 @@ songs = [
     {"id": "preview-3", "name": "Nocturne · 静かな夜", "artist": "Instrumental Ensemble",
      "url": args.url + "/__home_music.wav?third"},
 ]
-report = {"recorded_at": datetime.now(timezone.utc).isoformat(), "scope": "component contract only; #51/#67 composition and #68 destruction unverified",
+report = {"recorded_at": datetime.now(timezone.utc).isoformat(), "scope": preview_url,
           "transport": "fixed music API and HTTP Range WAV; real root MusicProvider and HTMLAudioElement",
           "checks": [], "page_errors": []}
 
@@ -61,7 +59,8 @@ def setup(browser, width=1440, motion="no-preference", state="ready", tracks=Non
         elif transport["state"] == "error":
             route.fulfill(status=503, json={"error": "preview unavailable"})
         else:
-            route.fulfill(json=[] if transport["state"] == "empty" else (songs if tracks is None else tracks))
+            playlist = songs if tracks is None else tracks
+            route.fulfill(json=[] if transport["state"] == "empty" else [dict(song, cover="/avatar.jpg") for song in playlist])
 
     def audio_route(route):
         data = audio.getvalue()
@@ -75,16 +74,23 @@ def setup(browser, width=1440, motion="no-preference", state="ready", tracks=Non
         else:
             route.fulfill(body=data, content_type="audio/wav", headers=headers)
 
+    context.route("**/api/papers*", lambda r: r.fulfill(status=503, body="Offline"))
+    context.route("**/anime/latest.json", lambda r: r.fulfill(json={"snapshot": "/__anime.json"}))
+    context.route("**/__anime.json", lambda r: r.fulfill(json={"version": 1, "username": "test", "items": []}))
     context.route("**/api/music?**", music_route)
     context.route("**/__home_music.wav*", audio_route)
     page = context.new_page()
     page.on("pageerror", lambda error: report["page_errors"].append(str(error)))
     page.goto(preview_url, wait_until="domcontentloaded", timeout=120000)
-    expect(page.get_by_role("heading", name="音乐组件接口预览", exact=True)).to_be_visible()
     page.wait_for_function("document.documentElement.classList.contains('splash-seen')", timeout=30000)
-    page.get_by_role("button", name="展开音乐控制", exact=True).click()
+    if args.preview:
+        expect(page.get_by_role("heading", name="音乐组件接口预览", exact=True)).to_be_visible()
+        page.get_by_role("button", name="展开音乐控制", exact=True).click()
+    else:
+        expect(page.locator("[data-home-music]")).to_be_visible()
+        expect(page.locator("[data-world-canvas]")).to_have_count(0)
     if state == "ready":
-        expect(player(page).get_by_role("slider", name="播放进度")).to_be_enabled()
+        expect(player(page).get_by_role("button", name="播放", exact=True)).to_be_enabled()
     return context, page, transport
 
 
@@ -121,42 +127,48 @@ try:
                 page.keyboard.press("Enter")
                 page.wait_for_function("!document.querySelector('audio').paused && document.querySelector('audio').currentTime > 2.1")
                 expect(lyrics(page)).to_contain_text("把每一个平凡的瞬间")
-                stage = page.get_by_label("接口演示舞台", exact=True).bounding_box()
                 lyric = lyrics(page).bounding_box()
-                assert abs(stage["y"] + stage["height"] - lyric["y"] - lyric["height"]) <= 2
+                if args.preview:
+                    stage = page.get_by_label("接口演示舞台", exact=True).bounding_box()
+                    assert abs(stage["y"] + stage["height"] - lyric["y"] - lyric["height"]) <= 2
+                else:
+                    dock = controls.bounding_box()
+                    assert dock["y"] + dock["height"] <= lyric["y"] and lyric["y"] + lyric["height"] <= 900
                 assert lyrics(page).evaluate("el => getComputedStyle(el).pointerEvents") == "none"
                 assert lyrics(page).evaluate("el => !el.contains(document.elementFromPoint(el.getBoundingClientRect().x + el.clientWidth/2, el.getBoundingClientRect().y + el.clientHeight/2))")
                 if motion == "reduce":
                     assert lyrics(page).evaluate("el => el.getAnimations({subtree:true}).length === 0")
                 capture(page, f"desktop-{width}" if motion == "no-preference" else f"reduced-{width}")
-                page.keyboard.press("Escape")
-                expect(page.get_by_role("button", name="展开音乐控制", exact=True)).to_be_focused()
-                expect(page.locator("#preview-music-controls")).to_be_hidden()
-                assert page.locator("#preview-music-controls").evaluate("el => el.inert")
-                assert page.locator("audio").evaluate("a => !a.paused")
-                expect(lyrics(page)).to_be_visible()
-                if width == 1440 and motion == "no-preference":
-                    capture(page, "closed")
-                page.keyboard.press("Tab")
-                outside = page.get_by_role("link", name="前往关于页，检查跨页播放", exact=True)
-                expect(outside).to_be_focused()
-                page.get_by_role("button", name="展开音乐控制", exact=True).click()
-                controls.get_by_role("button", name="上一首", exact=True).focus()
-                outside.focus()
-                expect(page.locator("#preview-music-controls")).to_be_hidden()
-                expect(outside).to_be_focused()
-                page.get_by_role("button", name="展开音乐控制", exact=True).click()
+                if args.preview:
+                    page.keyboard.press("Escape")
+                    expect(page.get_by_role("button", name="展开音乐控制", exact=True)).to_be_focused()
+                    expect(page.locator("#preview-music-controls")).to_be_hidden()
+                    assert page.locator("#preview-music-controls").evaluate("el => el.inert")
+                    assert page.locator("audio").evaluate("a => !a.paused")
+                    expect(lyrics(page)).to_be_visible()
+                    if width == 1440 and motion == "no-preference":
+                        capture(page, "closed")
+                    page.keyboard.press("Tab")
+                    outside = page.get_by_role("link", name="前往关于页，检查跨页播放", exact=True)
+                    expect(outside).to_be_focused()
+                    page.get_by_role("button", name="展开音乐控制", exact=True).click()
+                    controls.get_by_role("button", name="上一首", exact=True).focus()
+                    outside.focus()
+                    expect(page.locator("#preview-music-controls")).to_be_hidden()
+                    expect(outside).to_be_focused()
+                    page.get_by_role("button", name="展开音乐控制", exact=True).click()
                 controls.get_by_role("button", name="下一首", exact=True).click()
                 expect(controls).to_contain_text("夏夜、星屑与未完的诗")
                 expect(lyrics(page)).to_contain_text("LongUnbrokenLyric", timeout=10000)
-                # A different fixture width demonstrates that the component has no #67 geometry.
-                controls.locator("..").evaluate("el => el.style.width = '208px'")
+                if args.preview:
+                    controls.locator("..").evaluate("el => el.style.width = '208px'")
                 assert controls.evaluate("el => el.scrollWidth <= el.clientWidth")
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 assert lyrics(page).evaluate("el => el.scrollWidth <= el.clientWidth")
                 if width == 1024 and motion == "reduce":
                     capture(page, "long-content")
-                report["checks"].append(f"{width}/{motion}: buttons, pointer into controls, Escape/focus, inert closed view, blur, persistent playback, bottom/click-through lyrics, flexible width and long text")
+                report["checks"].append(f"{width}/{motion}: controls, click-through lyrics, long text" +
+                                        ("; Escape/focus, inert, blur and continued playback" if args.preview else ""))
                 context.close()
 
         context, page, _ = setup(browser)
@@ -169,7 +181,7 @@ try:
         paused = page.locator("audio").evaluate("a => a.currentTime")
         page.wait_for_timeout(350)
         assert abs(page.locator("audio").evaluate("a => a.currentTime") - paused) < 0.1
-        expect(lyrics(page)).to_contain_text("把每一个平凡的瞬间")
+        expect(lyrics(page)).to_have_count(0)
         seek = controls.get_by_role("slider", name="播放进度")
         seek.focus()
         seek.press("Home")
@@ -178,6 +190,7 @@ try:
         assert page.locator("audio").evaluate("a => a.currentTime") < 2
         seek.click(position={"x": seek.bounding_box()["width"] * 0.65, "y": 12})
         page.wait_for_function("document.querySelector('audio').currentTime > 30")
+        controls.get_by_role("button", name="播放", exact=True).click()
         expect(lyrics(page)).to_contain_text("让旋律陪你走过今天")
         controls.get_by_role("button", name="下一首", exact=True).click()
         expect(controls).to_contain_text("夏夜、星屑与未完的诗")
@@ -187,29 +200,31 @@ try:
         capture(page, "instrumental")
         controls.get_by_role("button", name="上一首", exact=True).click()
         expect(lyrics(page)).to_contain_text("新的旋律已经开始")
-        controls.get_by_role("button", name="播放", exact=True).click()
         page.wait_for_function("!document.querySelector('audio').paused && document.querySelector('audio').currentTime > 1")
         before_route = page.locator("audio").evaluate("a => { window.__homeMusicAudio = a; return {src:a.src,time:a.currentTime} }")
-        page.get_by_role("link", name="前往关于页，检查跨页播放", exact=True).click()
+        about = page.get_by_role("link", name="前往关于页，检查跨页播放", exact=True) if args.preview else page.locator("[data-edge-trigger=about]")
+        about.click()
         page.wait_for_url("**/about")
         assert page.locator("audio").evaluate("a => a === window.__homeMusicAudio && !a.paused")
         page.go_back(wait_until="domcontentloaded")
         page.wait_for_url(preview_url)
-        page.get_by_role("button", name="展开音乐控制", exact=True).click()
+        if args.preview:
+            page.get_by_role("button", name="展开音乐控制", exact=True).click()
         expect(player(page).get_by_role("button", name="暂停", exact=True)).to_be_visible()
         assert page.locator("audio").count() == 1
         assert page.locator("audio").evaluate("a => a === window.__homeMusicAudio && a.src") == before_route["src"]
         assert page.locator("audio").evaluate("a => a.currentTime") >= before_route["time"]
         report["checks"].append("real audio pause/resume, timed lyrics, keyboard/pointer seek, next/previous, no-lyrics collapse, Next navigation to about and back preserves same playing audio element and time")
-        page.get_by_role("navigation", name="主导航", exact=True).get_by_role("link", name="首页", exact=True).click()
-        page.wait_for_url(args.url + "/")
+        if args.preview:
+            page.get_by_title("回到观景窗", exact=True).click()
+            page.wait_for_url(args.url + "/")
         for width in [1024, 1280, 1440]:
             page.set_viewport_size({"width": width, "height": 900})
-            assert page.get_by_role("region", name="音乐控制", exact=True).count() == 0
-            assert lyrics(page).count() == 0
+            expect(page.locator("[data-home-music]").get_by_role("region", name="音乐控制")).to_be_visible()
+            expect(lyrics(page)).to_be_visible()
             assert page.locator('a[href="/music"]').count() == 0
             assert page.locator("audio").evaluate("a => a === window.__homeMusicAudio && !a.paused")
-        report["checks"].append("actual homepage at 1024/1280/1440 has no old music card or lyric row; same root audio keeps playing")
+        report["checks"].append("home dock and lyrics at 1024/1280/1440 keep the same playing audio")
         context.close()
 
         for state in ["loading", "empty", "error"]:
@@ -220,25 +235,28 @@ try:
             assert lyrics(page).count() == 0
             capture(page, state)
             if state != "loading":
-                if state == "error":
-                    expect(controls).to_contain_text("503")
+                expect(controls.get_by_role("button", name="重试", exact=True)).to_be_enabled()
                 transport["state"] = "ready"
                 count = transport["requests"]
                 controls.get_by_role("button", name="重试", exact=True).click()
-                expect(controls.get_by_role("slider", name="播放进度")).to_be_enabled()
+                expect(controls.get_by_role("button", name="播放", exact=True)).to_be_enabled()
                 assert transport["requests"] > count
             for pending in transport["pending"]:
                 pending.abort()
             report["checks"].append(f"{state}: no invalid controls/lyric placeholder" + ("; retry recovers" if state != "loading" else ""))
             context.close()
         context, page, _ = setup(browser, tracks=[{**songs[0], "lrc": "[00:00.00]   "}])
+        player(page).get_by_role("button", name="播放", exact=True).click()
+        page.wait_for_function("!document.querySelector('audio').paused && document.querySelector('audio').currentTime > 0")
         expect(lyrics(page)).to_have_count(0)
-        report["checks"].append("empty parsed lyrics produce no lyric DOM")
+        report["checks"].append("empty parsed lyrics produce no lyric DOM during playback")
         context.close()
         browser.close()
     assert not report["page_errors"], report["page_errors"]
     report["passed"] = True
 finally:
-    (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    if not args.check_only:
+        (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 print(json.dumps(report, ensure_ascii=False, indent=2))
-print(f"Evidence: {output}")
+if not args.check_only:
+    print(f"Evidence: {output}")

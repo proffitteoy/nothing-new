@@ -14,7 +14,7 @@ import {
 } from "./cabin-weather"
 import { directWorldCamera, HOME_POSITION, LAKE_LEVEL } from "./world-camera"
 import { homeWindowProjection, LAKE_LOADING_LIMIT } from "./home-scene"
-import { flights, perchMotion, redSquirrel, xuanling } from "./cabin-wildlife"
+import { flights, konataFigurine, perchMotion, redSquirrel, xuanling } from "./cabin-wildlife"
 import { MAX_SPLASHES } from "./lake-islands"
 import { sampleSpectralFamily, spectralParameterAt } from "./spectral-field"
 import { decodeProjectRoom } from "../scripts/project-room-test-utils"
@@ -145,6 +145,43 @@ test("the gull's lift balances gravity and the measured acceleration across a tu
     assert.ok(required.dot(up) > 0, "lift points up")
   }
   paths.dispose()
+})
+
+test("the figurine rests on the shelf as one pickable mesh with paint following the face", () => {
+  const figure = konataFigurine()
+  const geometry = figure.geometry
+  const bounds = new THREE.Box3().setFromObject(figure)
+  assert.ok(Math.abs(bounds.min.y - 1.149) < 1e-6)
+  assert.ok(bounds.max.y < 1.46, "clear the shelf above the cowlick")
+  const positions = geometry.getAttribute("position")
+  const colors = geometry.getAttribute("color")
+  const ink = new THREE.Color(0x20182f)
+  const face = new THREE.Vector3()
+  let painted = 0
+  for (let i = 0; i < positions.count; i++) {
+    face.fromBufferAttribute(positions, i)
+    assert.ok(Number.isFinite(face.lengthSq()))
+    if (face.y < 175 || Math.abs(colors.getX(i) - ink.r) > 1e-6) continue
+    const z = 10 + 44 * Math.sqrt(1 - (face.x / 54) ** 2 - ((face.y - 207) / 49) ** 2)
+    assert.ok(face.z > z && face.z < z + 2, "no floating eyes or mouth in profile")
+    painted++
+  }
+  assert.ok(painted > 0)
+  assert.ok(geometry.index!.count / 3 < 20000)
+})
+
+test("the bird has a low swept crown and the bill projects beyond the brow", () => {
+  const bird = xuanling()
+  const body = bird.getObjectByName("xuanling-breast") as THREE.Mesh
+  const head = bird.getObjectByName("xuanling-head") as THREE.Mesh
+  const eyes = bird.getObjectByName("blinking-eyes")!
+  body.geometry.computeBoundingBox()
+  head.geometry.computeBoundingBox()
+  const crown = body.geometry.boundingBox!.max.y
+  assert.ok(crown - head.position.y - eyes.position.y < 32)
+  assert.ok(
+    head.geometry.boundingBox!.max.x + head.position.x > body.geometry.boundingBox!.max.x + 18,
+  )
 })
 
 test("a perched bird lands on both marks, even on a tilted sill at narrow widths", () => {
@@ -747,11 +784,8 @@ test("home and projects share one physical room and one set of workstation objec
   assert.equal(water.uniforms.uLake, undefined, "no photographed reflection on the water")
   assert.equal(water.transparent, false)
   assert.equal(exterior.transparent, false)
-  assert.equal(
-    exterior.uniforms.uInteriorOpacity.value,
-    0,
-    "the landscape never contains a room photograph",
-  )
+  assert.equal(exterior.uniforms.uRoom, undefined, "the landscape never samples the window")
+  assert.ok(exterior.uniforms.uPanorama.value instanceof THREE.Texture)
   world.resize(1440, 900)
   scene.updateMatrixWorld(true)
   const waterVertices = lake.geometry.getAttribute("position")
@@ -783,6 +817,10 @@ test("home and projects share one physical room and one set of workstation objec
     architecture.geometry.boundingBox!.max.z - architecture.geometry.boundingBox!.min.z > 0.25,
     "window frame and sill have physical depth",
   )
+  assert.ok(architectureMaterial.uniforms.uRoom.value instanceof THREE.Texture)
+  assert.equal(architectureMaterial.uniforms.uPanorama, undefined)
+  for (const uniform of ["homeProjection", "uClouds", "uWorldTime", "uWeather"])
+    assert.equal(architectureMaterial.uniforms[uniform], exterior.uniforms[uniform], uniform)
   assert.equal(architectureMaterial.depthTest, true)
   assert.equal(architectureMaterial.depthWrite, true)
   assert.equal(architectureMaterial.transparent, false)
@@ -796,11 +834,7 @@ test("home and projects share one physical room and one set of workstation objec
     assert.ok(architecture.visible && architecture.parent!.visible)
     assert.ok(lake.visible && lake.parent!.visible)
     assert.equal(architecture.geometry, geometry, "scroll never swaps the architecture")
-    assert.equal(
-      architectureMaterial.uniforms.uInteriorOpacity.value,
-      1,
-      "frame does not fade away",
-    )
+    assert.equal(architectureMaterial.opacity, 1, "frame does not fade away")
   }
   world.update(-1, 0, new THREE.Vector2(), false)
   for (const sign of [-1]) {

@@ -125,14 +125,3 @@ export function homeWindowProjection(width: number, height: number) {
   }
   return { room, opening, lake }
 }
-
-// A fixed aperture at 2m, exterior reference plane at 20m; only the viewpoint moves.
-// All exterior pixels (including water) use this one off-axis projection.
-export function homeWindowLook(x: number, y: number, openingHeight: number) {
-  const focal = openingHeight * 1.1
-  const travel = 0.045 * (1 / 2 - 1 / 20) * focal
-  return {
-    x: Math.max(-1, Math.min(1, x)) * travel,
-    y: Math.max(-1, Math.min(1, y)) * travel * 0.7,
-  }
-}

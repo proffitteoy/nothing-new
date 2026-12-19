@@ -135,72 +135,251 @@ function animalParts() {
 
 // A single painted resin figure on the bookcase, in millimetres like the birds.
 export function konataFigurine() {
-  const { part, joint } = animalParts()
-  const ink = 0x1e1a39,
-    hair = 0x3753c4,
-    red = 0xd2384f,
-    ivory = 0xfffcf4
-  const skin = 0xffd2b9,
-    gold = 0xffce50
+  const { part, joint, surface, p, paint } = animalParts()
+  const ink = 0x20182f,
+    hair = 0x2f51c1,
+    red = 0xd42a43,
+    ivory = 0xfffaf3
+  const skin = 0xffdcc3,
+    gold = 0xffc840
   const disk = (color: number, y: number, radius: number, height: number, top = radius) =>
     part(color, 0, y, 0, 1, 1, 1, 0, new THREE.CylinderGeometry(top, radius, height, 32))
-  disk(hair, 6, 78, 12)
-  disk(gold, 13, 74, 2)
-  disk(ivory, 16, 72, 4)
-  // Shoes, socks, flared hem, blouse and sailor collar.
+  disk(0x243275, 4, 72, 8)
+  disk(gold, 8, 71, 2)
+  disk(ivory, 10, 70, 3, 68)
+
+  // School uniform. The lower edge of each pleat opens away from the waist.
   for (const side of [-1, 1]) {
-    part(ink, side * 19, 26, 6, 14, 9, 20)
-    part(ink, side * 19, 47, 0, 10, 22, 10)
-    part(ivory, side * 32, 116, 5, 12, 24, 13, side * 0.36)
-    part(skin, side * 39, 95, 9, 9, 11, 10)
+    const x = side * 16
+    part(0x472739, x, 18, 6, 11, 7, 18)
+    part(0x302841, x, 15, 6, 11, 3.7, 18)
+    part(ink, x, 39, 0, 1, 1, 1, 0, new THREE.CylinderGeometry(8.6, 7.5, 38, 14))
+    part(skin, x, 74, 0, 1, 1, 1, 0, new THREE.CylinderGeometry(10, 8.4, 34, 14))
+    part(ivory, x * 2, 129, 0, 11, 24, 12, side * 0.39)
+    if (side < 0) continue
+    part(red, x * 2.43, 114, 2, 11, 6, 12, side * 0.39)
+    part(skin, x * 2.58, 105, 5, 7.8, 9, 8)
   }
-  disk(red, 77, 52, 42, 26)
-  disk(ivory, 61, 50, 3, 48)
-  disk(ivory, 114, 26, 38, 31)
-  disk(red, 132, 30, 15, 37)
-  part(hair, 0, 164, -27, 72, 101, 45)
-  part(skin, 0, 186, 13, 62, 57, 54)
-  part(hair, 0, 222, 2, 70, 46, 61)
-  // Taper each lock towards its tip and sweep the roots back into the crown.
-  function lock(x: number, y: number, z: number, width: number, length: number, lean: number) {
-    const strand = new THREE.SphereGeometry(1, 16, 12)
-    const p = strand.getAttribute("position")
-    for (let i = 0; i < p.count; i++) {
-      const t = p.getY(i)
-      const taper = 0.82 + 0.53 * t
-      p.setX(i, p.getX(i) * taper)
-      p.setZ(i, p.getZ(i) * taper - (t + 0.35) ** 2)
-    }
-    strand.computeVertexNormals()
-    part(hair, x, y, z, width, length, 12, lean, strand)
-  }
-  for (const side of [-1, 1]) {
-    part(gold, side * 6, 111, 30, 5, 17, 4, side * 0.31)
-    part(hair, side * 55, 148, -17, 20, 95, 28, side * 0.18)
-    part(0x5571ea, side * 64, 132, 1, 8, 59, 8, side * 0.18)
-    lock(side * 55, 177, 38, 13, 63, side * 0.13)
-    part(ink, side * 25, 181, 61, 10, 15, 5)
-    part(0x29ac81, side * 25, 179, 64, 8, 11, 3)
-    part(ink, side * 25, 182, 66, 4.8, 8.5, 2)
-    part(ink, side * 25, 192, 62, 15, 2.5, 4, side * 0.06)
-    part(0xffffff, side * 25 - 3, 187, 68, 3.6, 4, 2)
-    part(0xd6ffd6, side * 25 + 3, 172, 66, 2, 1.5, 1)
-    part(0xff9684, side * 37, 167, 52, 8, 3, 3)
-    part(ink, side * 4, 164, 63, 4.7, 1.3, 1.6, side * 0.17)
-  }
-  part(ink, 35, 170, 55, 1.8, 1.8, 1.8)
-  lock(-42, 216, 48, 20, 34, 0.38)
-  lock(-24, 230, 56, 21, 31, 0.36)
-  lock(-7, 220, 62, 16, 38, 0.05)
-  lock(12, 224, 59, 16, 31, -0.19)
-  lock(28, 226, 53, 19, 27, -0.47)
-  lock(46, 218, 42, 17, 35, -0.47)
-  const curl = new THREE.QuadraticBezierCurve3(
-    new THREE.Vector3(-8, 254, 6),
-    new THREE.Vector3(-28, 323, 7),
-    new THREE.Vector3(47, 282, 11),
+  // Raised left cuff, palm and a small V sign.
+  part(
+    ivory,
+    -41,
+    124,
+    22,
+    1,
+    1,
+    1,
+    0.44,
+    new THREE.SphereGeometry(1, 14, 10).scale(11, 27, 11).rotateX(0.9),
   )
-  part(hair, 0, 0, 0, 1, 1, 1, 0, new THREE.TubeGeometry(curl, 16, 3.5, 6))
+  part(red, -47, 138, 39, 12, 6, 10, 0.15)
+  part(ivory, -47, 136, 39, 11.9, 1.2, 9.9, 0.15)
+  part(skin, -48, 149, 42, 8, 10, 7)
+  part(skin, -54, 161, 42, 2.8, 11, 3, 0.34)
+  part(skin, -45, 161, 42, 2.8, 10, 3, -0.18)
+  part(skin, -43, 150, 46, 4, 5.6, 3, 0.55)
+  surface(5, 96, (t, c, s) => {
+    const fold = Math.cos(16 * Math.atan2(s, c))
+    const r = 25 + (1 - t) * (18 + 2.4 * fold)
+    p.set(r * c, 80 + t * 34, 0.86 * r * s)
+    paint.set(red).multiplyScalar(0.85 + 0.19 * fold)
+  })
+  disk(ivory, 132, 26, 42, 29)
+  disk(skin, 157, 12, 14)
+  // A striped V-shaped sailor collar, with two gold scarf ends.
+  for (const side of [-1, 1]) {
+    part(red, side * 12, 147, 23, 7, 21, 5, -side * 0.83)
+    part(ivory, side * 12, 147, 27.5, 1.1, 19, 1, -side * 0.83)
+    part(gold, side * 6, 122, 27, 4.5, 15, 3, side * 0.35)
+  }
+  part(gold, 0, 136, 29, 6.5, 5.5, 4)
+
+  // Sweep a tapered section from the tip to the root. The glints follow
+  // the curvature of the lock and remain attached when the figure is turned.
+  function lock(
+    x: number,
+    y: number,
+    z: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    w: number,
+    depth: number,
+    tint: number,
+    bow = 0,
+  ) {
+    surface(12, 10, (t, c, s) => {
+      const width = Math.sin(Math.PI * t ** 1.12) ** 0.76
+      p.set(
+        x + t * dx + w * c * width + bow * Math.sin(Math.PI * t),
+        y + t * dy,
+        z + dz * t * t + depth * s * width,
+      )
+      paint.set(tint).multiplyScalar(0.73 + 0.34 * width + 0.19 * c)
+      if (dy < 100 && t > 0.48 && t < 0.65 && s > 0.45) paint.lerp(glint, 0.46)
+    })
+  }
+  const glint = new THREE.Color(0x6999ff)
+  // Long hair fans out behind the skirt, with separate tips at the bottom.
+  for (let i = -3; i <= 3; i++) {
+    const x = i * 23 + 9
+    lock(
+      x,
+      26 + i * i * 2.8 + (i % 2) * 8,
+      -39 + i * i * 3.6,
+      i * 13 - x,
+      207 - i * i * 3.2,
+      -3,
+      23,
+      17,
+      i % 2 ? 0x314abb : 0x293ea7,
+      -10 + i * 3,
+    )
+  }
+  part(hair, 0, 220, -8, 61, 47, 50)
+  part(0x3554c5, 0, 237, 11, 53, 30, 40)
+  part(skin, 0, 207, 10, 54, 49, 44, 0, new THREE.SphereGeometry(1, 48, 32))
+
+  // Paint curved bands directly on the face. The upper lid cuts across
+  // the iris, and the lashes must still sit flush in profile.
+  function stroke(
+    color: number,
+    x: number,
+    y: number,
+    radius: number,
+    offset: number,
+    center: (u: number) => number,
+    halfHeight: (u: number) => number,
+  ) {
+    const band = new THREE.PlaneGeometry(1, 1, 14, 4)
+    const points = band.getAttribute("position")
+    for (let i = 0; i < points.count; i++) {
+      const u = 2 * points.getX(i),
+        v = 2 * points.getY(i)
+      const a = x + radius * u,
+        b = y + center(u) + halfHeight(u) * v
+      const z = 10 + 44 * Math.sqrt(1 - (a / 54) ** 2 - ((b - 207) / 49) ** 2)
+      points.setXYZ(i, a, b, z + offset)
+    }
+    band.computeVertexNormals()
+    part(color, 0, 0, 0, 1, 1, 1, 0, band)
+  }
+  const arc = (u: number) => Math.sqrt(Math.max(0, 1 - u * u))
+  const flat = () => 0
+  for (const side of [-1, 1]) {
+    const x = side * 23
+    const lid = (u: number) => -1.7 * u * side - 0.65 * u * u
+    stroke(
+      0x45274f,
+      x,
+      215,
+      13,
+      0.25,
+      (u) => 1.4 * (1 - u * u) - side * u,
+      (u) => arc(u) * 0.88,
+    )
+    stroke(
+      ivory,
+      x,
+      197,
+      15,
+      0.3,
+      (u) => lid(u) - 3 * arc(u),
+      (u) => 10 * arc(u),
+    )
+    for (const [color, width, height, offset] of [
+      [ink, 10.4, 21, 0.55],
+      [0x229577, 9, 19, 0.8],
+      [0x71dc98, 7.4, 18, 1.05],
+      [0x13263a, 6.7, 14, 1.3],
+    ]) {
+      stroke(
+        color,
+        x - side,
+        205,
+        width,
+        offset,
+        (u) => lid(u) - height * arc(u) * 0.5,
+        (u) => height * arc(u) * 0.5,
+      )
+    }
+    stroke(0xfffefa, x - 3.5, 200, 2.8, 1.55, flat, (u) => 3 * arc(u))
+    stroke(0xb5fff5, x + 3, 189.5, 1.8, 1.55, flat, (u) => 1.4 * arc(u))
+    stroke(
+      ink,
+      x,
+      205,
+      17,
+      1.8,
+      (u) => lid(u) + 1.6 * (u * side) ** 6,
+      (u) => 2.35 * arc(u),
+    )
+    stroke(
+      ink,
+      x + side * 15.2,
+      205,
+      4.4,
+      1.8,
+      (u) => 2.2 * u * side,
+      (u) => 1.5 * arc(u),
+    )
+    stroke(0xffaca0, x + side * 10, 185, 6, 0.35, flat, (u) => 1.8 * arc(u))
+  }
+  stroke(ink, 34, 189, 1.5, 0.8, flat, (u) => 1.5 * arc(u))
+  stroke(
+    ink,
+    0,
+    181,
+    10,
+    0.65,
+    (u) => 1.5 * Math.cos(2 * Math.PI * u),
+    (u) => 1.18 * arc(u),
+  )
+
+  for (const side of [-1, 1]) {
+    lock(side * 65, 72, 8, -side * 14, 163, -13, 14, 22, hair, side * 2)
+    lock(side * 53, 131, 32, -side * 5, 113, -19, 12, 13, 0x3e60ce, side * 2)
+    lock(side * 42, 153, 40, side * 6, 89, -20, 10, 10, hair, side * 2)
+  }
+  // The off-centre fringe and hooked cowlick define the silhouette.
+  for (const [x, tip, z, root, w] of [
+    [-55, 195, 26, -32, 17],
+    [-43, 210, 40, -18, 16],
+    [-30, 219, 49, -10, 17],
+    [-7, 195, 56, 0, 16],
+    [6, 210, 54, 9, 13],
+    [26, 221, 46, 14, 16],
+    [40, 211, 38, 26, 17],
+    [54, 190, 26, 35, 15],
+  ])
+    lock(
+      x,
+      tip,
+      z,
+      root - x,
+      264 - Math.abs(root) * 0.36 - tip,
+      4 - z,
+      w,
+      15,
+      0x345aca,
+      x < 0 ? -2 : 3,
+    )
+  const curl = new THREE.CubicBezierCurve3(
+    new THREE.Vector3(-7, 260, 4),
+    new THREE.Vector3(-21, 315, 0),
+    new THREE.Vector3(37, 303, 8),
+    new THREE.Vector3(53, 276, 12),
+  )
+  const normal = new THREE.Vector3()
+  surface(26, 8, (t, c, s) => {
+    curl.getPoint(t, p)
+    curl.getTangent(t, normal)
+    const radius = 3.6 * (1 - t * t)
+    p.x += normal.y * c * radius
+    p.y -= normal.x * c * radius
+    p.z += s * radius * 0.64
+    paint.set(hair)
+  })
   const figure = joint()
   figure.name = "konata-figurine"
   figure.userData.title = "幸运星 · 泉此方"
@@ -270,13 +449,14 @@ export function xuanling() {
     [61, 76, -84, 54],
     [76, 80, -74, 56],
     [93, 77, -53, 52],
-    [110, 74, -26, 47],
-    [126, 76, -16, 44],
-    [140, 73, -13, 42],
-    [153, 64, -5, 35],
-    [164, 47, 10, 20],
-    [167, 36, 21, 8],
-    [167.5, 28.5, 28.5, 0],
+    [108, 72, -34, 45],
+    [119, 72, -27, 41],
+    [128, 77, -24, 40],
+    [137, 72, -21, 37],
+    [147, 61, -16, 31],
+    [154, 47, -10, 22],
+    [157, 34, -1, 12],
+    [158, 16, 16, 0],
   ]
   const section = new THREE.CubicInterpolant(
     new Float32Array(stations.map((row) => row[0])),
@@ -304,9 +484,9 @@ export function xuanling() {
       .lerp(blue, step(h, 83, 105))
       .lerp(ink, step(h, 99, 122))
       .lerp(ink, 1 - step(x + 0.33 * (100 - y), -37, 14))
-    paint.lerp(blue, 0.16 * step(y, 137, 167)).multiplyScalar(1 + 0.04 * strand)
+    paint.lerp(blue, 0.16 * step(y, 134, 158)).multiplyScalar(1 + 0.04 * strand)
   }
-  surface(56, 64, (t, c, s) => breast(19 + 148.5 * t, c, s), true)
+  surface(56, 64, (t, c, s) => breast(19 + 139 * t, c, s), true)
   // Small tufts turn outwards along the bib and break the silhouette.
   for (let i = 0; i < 116; i++) {
     const start = 49 + 58 * ((0.618034 * i) % 1)
@@ -524,11 +704,11 @@ export function xuanling() {
       vane(
         side,
         [
-          [11, 31 - i * 3, 9 + i * 4],
-          [-25, 28 - i * 6, 15 + i * 4],
-          [-48 - i * 4, 48 - i * 10, 8 + i * 4],
+          [13, 28 - i * 3, 9 + i * 4],
+          [-28, 28 - i * 6, 15 + i * 4],
+          [-66 + i * 3, 45 - i * 11, 8 + i * 4],
         ],
-        6.7,
+        5.2,
         0x182242,
         [0x748cff, 0x5378df, 0x749fea, 0x5959af][i],
         0.28,
@@ -537,9 +717,9 @@ export function xuanling() {
     vane(
       side,
       [
-        [26, -1, 36],
-        [9, -8, 46],
-        [-12, 0, 43],
+        [26, -2, 30],
+        [9, -8, 42],
+        [-16, -1, 40],
       ],
       2.28,
       0xb7e5ff,
@@ -549,9 +729,9 @@ export function xuanling() {
     vane(
       side,
       [
-        [12, 18, 39],
-        [-4, 21, 40],
-        [-25, 19, 31],
+        [22, 15, 31],
+        [-3, 19, 35],
+        [-29, 18, 30],
       ],
       1.25,
       0x1a2646,
@@ -565,7 +745,7 @@ export function xuanling() {
       [45, 5, 16, 10],
       [50, 5, 15, 9],
       [57, 5, 12, 6],
-      [66, 5, 6, 0.3],
+      [73, 4, 4.4, 0.3],
     ],
     0x586480,
     0x171b30,
@@ -575,7 +755,7 @@ export function xuanling() {
       [41, 1, 6, 8],
       [50, 1.8, 6, 9],
       [57, 3, 6, 5],
-      [65, 5, 5.6, 0.2],
+      [71, 3.9, 4.6, 0.2],
     ],
     0x10152b,
     0x363c58,
@@ -608,11 +788,14 @@ export function xuanling() {
     iris(0xffffff, 3.2, 3.6, 6.1, 2.4, 2.4, 0.86)
     iris(0xb9e7ff, -0.7, 5.5, 5.9, 1, 0.8, 0.45)
     iris(0x9ae6ff, -3.3, -5.5, 5.3, 1.65, 1.1, 0.76)
-    for (const g of parts.slice(start)) g.rotateY(side * 0.45).translate(17, 0, side * 38.8)
+    for (const g of parts.slice(start))
+      g.rotateY(side * 0.45)
+        .scale(0.84, 0.82, 0.83)
+        .translate(16, 0, side * 35.4)
   }
   const eyes = joint()
   eyes.name = "blinking-eyes"
-  eyes.position.y = 7
+  eyes.position.y = 6
   head.add(eyes)
 
   // Three forward toes and an opposing hallux. The tarsus compresses

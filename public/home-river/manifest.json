@@ -2,8 +2,6 @@
   "version": 1,
   "world": "river-eb3ee4e17ba2.glb",
   "textures": {
-    "rockColor": "rockColor-1651c9a87a78.webp",
-    "soilColor": "soilColor-1e6ce29d7d41.webp",
     "rockHeight": "rockHeight-6f7259661f48.webp",
     "soilHeight": "soilHeight-9ae5d39feb22.webp"
   },
@@ -12,16 +10,6 @@
       "file": "river-eb3ee4e17ba2.glb",
       "bytes": 12883504,
       "sha256": "eb3ee4e17ba2830c910a85fa10712768b0d32c882b24134011f1aeb2610da0bc"
-    },
-    {
-      "file": "rockColor-1651c9a87a78.webp",
-      "bytes": 288822,
-      "sha256": "1651c9a87a782e8c1750bbe38db98116f005bb1f971a4483376db1937273a5c4"
-    },
-    {
-      "file": "soilColor-1e6ce29d7d41.webp",
-      "bytes": 459918,
-      "sha256": "1e6ce29d7d41008ac4bd6da261eb0e35803478fe9b18ce097f04f1c25726d233"
     },
     {
       "file": "rockHeight-6f7259661f48.webp",

@@ -1,49 +1,29 @@
-import { SPECTRAL_DIRECTION_GLSL } from "./spectral-field"
+// Both world surfaces use the same projective coordinates and cloud clock.
+export const windowVertex = `precision highp float;
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix, homeProjection;
+in vec3 position; out vec4 homePhoto; out vec3 wallPoint;
+void main(){
+  vec4 world=modelMatrix*vec4(position,1.);
+  homePhoto=homeProjection*world;
+  wallPoint=world.xyz;
+  gl_Position=projectionMatrix*viewMatrix*world;
+}`
 
-// Original homepage composition from before the spatial transition changes.
-// The unified scene reuses these formulas for its calibrated world surfaces.
-export const HOME_WINDOW_FRAGMENT = `
+const projection = `
 precision highp float;
-in vec2 homeUv;
+in vec4 homePhoto;
 out vec4 colour;
-uniform sampler2D uLake;
-uniform sampler2D uRoom;
-uniform sampler2D uSky;
-uniform sampler2D uClouds;
-uniform sampler2D uBranch;
-uniform sampler2D uSkyRegion;
-uniform sampler2D uRoomLight;
 uniform vec2 uSize;
-uniform vec4 uRoomRect;
 uniform vec4 uLakeRect;
-uniform vec2 uLook;
-uniform float uStrength;
-uniform float uTime;
+uniform vec3 uWeather;
 uniform float uWorldTime;
 uniform float uAmbientBlend;
-uniform float uInteriorOpacity;
-uniform float uReveal;
-uniform float uWindowCrop;
-uniform vec4 uEffects;
-${SPECTRAL_DIRECTION_GLSL}
+uniform sampler2D uClouds;
+vec2 homePixel(){
+  vec2 uv=homePhoto.xy/homePhoto.w*.5+.5;
+  return vec2(uv.x,1.-uv.y)*uSize;
+}
 float rise(float a,float b,float x){ float v=clamp((x-a)/(b-a),0.,1.); return v*v*(3.-2.*v); }
-float waterMask(vec2 p){
-  float xs[8]=float[8](0.,103.,252.,459.,802.,1118.,1414.,1672.);
-  float ys[8]=float[8](579.,558.,552.,549.,548.,545.,546.,544.);
-  float edge=ys[7]/877.; float x=clamp(p.x*1672.,0.,1672.);
-  for(int i=0;i<7;i++) if(x>=xs[i] && x<=xs[i+1]) edge=mix(ys[i],ys[i+1],(x-xs[i])/(xs[i+1]-xs[i]))/877.;
-  return rise(edge+.012,edge+.06,p.y)*(1.-rise(.80,.86,p.y))*rise(.09,.16,p.x)*(1.-rise(.96,.99,p.x));
-}
-// Water's parameter domain: fine waves at the distant bank, broader nearby.
-// The field itself is unchanged; the object supplies its own coordinate map.
-vec2 waterDomain(vec2 p) {
-  float depth = max(p.y - .62, 0.);
-  return vec2((p.x-.5)*2. / (depth+.20), log(depth+.025)*1.4);
-}
-float skyCoverage(vec2 p) {
-  if(any(lessThan(p,vec2(0.))) || any(greaterThan(p,vec2(1.)))) return 0.;
-  return texture(uSkyRegion,vec2(p.x,1.-p.y)).r;
-}
 float windTravel(float seconds) {
   return seconds + .6*(1.-cos(seconds*6.2831853/24.));
 }
@@ -59,48 +39,79 @@ vec4 cloudAt(vec2 p,float seconds) {
   vec4 a=cloudTile(p-vec2(travel,0.));
   vec4 b=cloudTile(p-vec2(travel-2.4,0.));
   return a.a>b.a ? a : b;
-}
-vec4 nearBranch(vec2 p,float seconds) {
-  float gust=.85+.15*sin(seconds*6.2831853/24.);
-  vec2 sway=vec2(sin(seconds*6.2831853/6.)+.18*sin(seconds*1.73),.25*sin(seconds*6.2831853/6.+1.));
-  vec2 q=p-sway*(3./1.18)*gust*(1.-rise(.13,.23,p.y))/uLakeRect.zw;
-  if(q.x<0. || q.x>168./1672. || q.y<0. || q.y>246./877.) return vec4(0.);
-  vec4 value=texture(uBranch,vec2(q.x/(168./1672.),1.-q.y/(246./877.)));
-  value.a*=1.-rise(.20,.28,q.y);
-  return value;
-}
+}`
+
+export const windowFragment = `${projection}
+in vec3 wallPoint;
+uniform sampler2D uRoom;
+uniform sampler2D uRoomLight;
+uniform sampler2D uWindowInk;
+uniform vec4 uRoomRect;
 void main(){
-  vec2 pixel=vec2(homeUv.x,1.-homeUv.y)*uSize;
-  vec2 r=(pixel-uRoomRect.xy)/uRoomRect.zw;
-  float border=step(.04,r.x)*(1.-step(.96,r.x))*step(.025,r.y)*(1.-step(.84,r.y));
-  float wallAlpha=mix(1.,border,uWindowCrop);
+  vec2 r=(homePixel()-uRoomRect.xy)/uRoomRect.zw;
   vec4 interior=texture(uRoom,vec2(r.x,1.-r.y));
-  interior.a*=uInteriorOpacity;
+  float photoCoverage=rise(.008,.055,r.x)*(1.-rise(.945,.992,r.x))
+    *rise(.002,.04,r.y)*(1.-rise(.82,.94,r.y));
+  vec3 plaster=mix(vec3(.57,.69,.77),vec3(.74,.83,.91),rise(-.91,1.08,1.-r.y));
+  plaster*=1.-.1*rise(.62,1.68,r.x);
+  float corner=max(0.,2.16-abs(wallPoint.x));
+  plaster*=1.-.19*exp(-corner*12.)-.12*exp(-wallPoint.y*6.);
+  interior=mix(vec4(plaster,1.),interior,photoCoverage);
+  // Contact shadow where the print rests on the sill.
+  vec2 foot=(r-vec2(.18,.756))*vec2(17.,154.);
+  interior.rgb*=1.-.28*exp(-dot(foot,foot));
+  interior.rgb*=mix(vec3(1.),vec3(.73,.8,.88),uWeather.x);
+  vec4 ink=texture(uWindowInk,vec2(r.x,1.-r.y));
+  interior.rgb=mix(interior.rgb,interior.rgb*ink.rgb,ink.a);
+  if(interior.a<.5) discard;
   if(uAmbientBlend>0.) {
     vec3 receiver=texture(uRoomLight,vec2(r.x,1.-r.y)).rgb;
-    float sunlight=cloudAt(receiver.rg,uWorldTime*uEffects.z).a;
+    float sunlight=cloudAt(receiver.rg,uWorldTime).a;
     // Authored direct contribution only. The environment base remains lit.
     interior.rgb*=1.-uAmbientBlend*.30*receiver.b*sunlight;
   }
-  if(interior.a>.99999){ colour=vec4(interior.rgb,wallAlpha); return; }
-  vec2 p=(pixel-uLakeRect.xy+uLook)/uLakeRect.zw;
-  float mask=waterMask(p);
-  vec2 response=vec2(0.);
-  if(mask>0. && uStrength>0.) response=spectralWaterDirection(waterDomain(p),uTime)*mask*uStrength/uLakeRect.zw;
-  vec2 samplePoint=p+response;
-  vec3 exterior=texture(uLake,vec2(samplePoint.x,1.-samplePoint.y)).rgb;
-  if(uAmbientBlend>0.) {
-    float coverage=skyCoverage(p);
-    if(coverage>0.) {
-      vec3 clearSky=texture(uSky,vec2(p.x,1.-p.y)).rgb;
-      vec4 cloud=cloudAt(p,uWorldTime*uEffects.x);
-      clearSky=mix(clearSky,cloud.rgb,cloud.a);
-      vec4 leaves=nearBranch(p,uWorldTime*uEffects.w);
-      clearSky=mix(clearSky,leaves.rgb,leaves.a);
-      exterior=mix(exterior,clearSky,coverage*uAmbientBlend);
-    }
-    // Cloud reflection stays disabled: the candidate clean plate changed
-    // protected photographic water detail and failed registration review.
+  colour=vec4(interior.rgb,1.);
+}`
+
+export const panoramaFragment = `${projection}
+uniform sampler2D uSkyRegion;
+float skyCoverage(vec2 p) {
+  if(any(lessThan(p,vec2(0.))) || any(greaterThan(p,vec2(1.)))) return 0.;
+  return texture(uSkyRegion,vec2(p.x,1.-p.y)).r;
+}
+uniform sampler2D uPanorama;
+uniform vec4 uPanoramaCrop;
+uniform float uLinearOutput;
+uniform float uLandscapeBlend;
+void main(){
+  vec2 p=(homePixel()-uLakeRect.xy)/uLakeRect.zw;
+  vec2 panoramaUv=uPanoramaCrop.xy+p*uPanoramaCrop.zw;
+  // One fixed panorama from the first frame, rather than a rectangular
+  // original image that changes into its extension as scrolling starts.
+  vec3 exterior=texture(uPanorama,vec2(panoramaUv.x,1.-panoramaUv.y)).rgb;
+  float coverage=skyCoverage(p)*uAmbientBlend
+    *rise(0.,.12,p.x)*(1.-rise(.88,1.,p.x))
+    *rise(0.,.08,p.y)*(1.-rise(.85,1.,p.y));
+  if(coverage>0.) {
+    vec4 cloud=cloudAt(p,uWorldTime);
+    exterior=mix(exterior,cloud.rgb,cloud.a*coverage*(1.+uWeather.x));
   }
-  colour=vec4(mix(exterior,interior.rgb,interior.a),max(interior.a,1.-uReveal)*wallAlpha);
+  // The painting already contains the sunlight. Add haze only on the
+  // approach to the valley, where the mountains recede behind the trees.
+  float mist=rise(.26,.64,p.y);
+  exterior=mix(exterior,vec3(.74,.856,.885),uLandscapeBlend*(.16+.4*mist));
+  // The extreme west of the lake panorama contains a foreground tree.
+  // Beyond the lake let the sky and atmospheric haze obscure this edge.
+  float west=uLandscapeBlend*(1.-rise(.283,.311,panoramaUv.x));
+  float ridge=.438+.68*(panoramaUv.x-.28)+.002*cos(410.*panoramaUv.x)
+    +.0008*sin(1450.*panoramaUv.x);
+  vec3 air=mix(vec3(.36,.63,.94),vec3(.77,.87,.95),rise(.15,.47,panoramaUv.y));
+  vec3 hillside=mix(exterior,vec3(.51,.65,.73),.54);
+  vec3 flank=mix(air,hillside,rise(ridge-.002,ridge+.004,panoramaUv.y));
+  exterior=mix(exterior,flank,west);
+  float brightness=dot(exterior,vec3(.25,.64,.11));
+  vec3 haze=mix(vec3(.28,.39,.48),vec3(.66,.73,.78),brightness);
+  exterior=mix(exterior,mix(haze,exterior*.62,.3),uWeather.x);
+  if(uLinearOutput>.5) exterior=pow(max(exterior,vec3(0.)),vec3(2.2));
+  colour=vec4(exterior,1.);
 }`

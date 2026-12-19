@@ -1,12 +1,9 @@
 "use client"
 
 import { useCallback, useEffect, useId, useRef, useState } from "react"
-import { getImageProps } from "next/image"
-import { usePathname, useRouter } from "next/navigation"
-import { navigationLinks, resolveNavigationHref } from "../siteConfig"
-import { loadAnimeSnapshot } from "../lib/anime/client"
-import { loadPaperReports } from "../lib/paper-reports-client"
+import { usePathname } from "next/navigation"
 import {
+  HOME_LAKE,
   HOME_ROOM,
   homeOpeningRevealPath,
   homeWindowProjection,
@@ -24,24 +21,7 @@ const ridgePoints = contours.ridge
   .slice(1)
   .split(" L")
   .map((point) => point.split(" ").map(Number))
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    if (signal.aborted) {
-      reject(signal.reason)
-      return
-    }
-    const abort = () => {
-      clearTimeout(timer)
-      reject(signal.reason)
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", abort)
-      resolve()
-    }, ms)
-    signal.addEventListener("abort", abort, { once: true })
-  })
-
-export default function SplashScreen({ blogHref }: { blogHref: string }) {
+export default function SplashScreen() {
   const [phase, setPhase] = useState<Phase>("loading")
   const [opening, setOpening] = useState<"animated" | "static" | null>(null)
   const surface = useRef<HTMLDivElement>(null)
@@ -49,9 +29,8 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
   const maskId = useId().replace(/:/g, "")
   const [width, height] = size
   const view = homeWindowProjection(width, height)
-  const lakeTransform = `translate(${view.lake.x} ${view.lake.y}) scale(${view.lake.width / 1672})`
+  const lakeTransform = `translate(${view.lake.x} ${view.lake.y}) scale(${view.lake.width / HOME_LAKE.width})`
   const signatureY = view.room.y + (view.room.height * HOME_ROOM.sillCenterY) / HOME_ROOM.height
-  const router = useRouter()
   const pathname = usePathname()
   const entryPath = useRef(pathname)
   const changePhase = useCallback((next: Phase) => {
@@ -82,8 +61,14 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
     let exiting = false
     let frame = 0
     let timelineTimer: number | undefined
-    let deadlineTimer: number | undefined
-    let readinessTimer: number | undefined
+    const homeEntry = entryPath.current === "/"
+    const root = document.documentElement
+    if (!homeEntry || isMobileHomeClient() || root.classList.contains("splash-seen")) {
+      queueMicrotask(() => {
+        if (!signal.aborted) reveal()
+      })
+      return () => controller.abort()
+    }
     const viewport = document.getElementById("app-scroll-root")
     const resize = () =>
       setSize([viewport?.clientWidth ?? innerWidth, viewport?.clientHeight ?? innerHeight])
@@ -98,7 +83,7 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
       cancelAnimationFrame(frame)
       window.clearTimeout(timelineTimer)
       window.clearTimeout(deadlineTimer)
-      window.clearTimeout(readinessTimer)
+      window.removeEventListener("home-artwork-change", checkHome)
       window.removeEventListener("site-startup-phase", onPhase)
       window.removeEventListener("resize", resize)
       observer.disconnect()
@@ -118,173 +103,81 @@ export default function SplashScreen({ blogHref }: { blogHref: string }) {
       navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }
     ).connection
     const constrained = connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType ?? "")
-    // Snapshot the entry route once. Soft navigation keeps this layout and
-    // must not change the startup sequence or replay it.
-    const homeEntry = window.location.pathname === "/"
-    const mobile = isMobileHomeClient()
-    if (mobile) {
-      queueMicrotask(() => {
-        if (!signal.aborted) finish()
-      })
-      return stop
-    }
-    const alreadyRevealed = document.documentElement.classList.contains("splash-seen")
-    if (alreadyRevealed) {
-      queueMicrotask(() => {
-        if (!signal.aborted) finish()
-      })
-      return stop
-    }
-
-    // Router prefetch has no completion promise. Only desktop visits warm
-    // navigation targets; mobile visits reveal their current page immediately.
-    const prefetchNavigation = async () => {
-      for (const link of navigationLinks) {
-        if (signal.aborted) return
-        router.prefetch(resolveNavigationHref(link.href, blogHref))
-        await sleep(constrained ? 180 : 80, signal)
-      }
-    }
-    const warm = async () => {
-      await sleep(300, signal)
-      const routes = prefetchNavigation()
-      if (constrained) {
-        await routes
-        return
-      }
-      const noteStyle = document.createElement("link")
-      noteStyle.rel = "preload"
-      noteStyle.as = "style"
-      noteStyle.href = "/quartz-assets/note.css"
-      document.head.appendChild(noteStyle)
-      const { props } = getImageProps({
-        src: "/about-cover.png",
-        alt: "",
-        fill: true,
-        sizes: "(max-width: 767px) 95vw, 896px",
-        quality: 75,
-      })
-      const cover = new window.Image()
-      cover.decoding = "async"
-      cover.fetchPriority = "low"
-      cover.sizes = props.sizes ?? ""
-      cover.srcset = props.srcSet ?? ""
-      cover.src = props.src
-      try {
-        await Promise.allSettled([routes, loadAnimeSnapshot(), loadPaperReports(), cover.decode()])
-      } finally {
-        noteStyle.remove()
-      }
-    }
-    const critical = async () => {
-      const started = performance.now()
-      while (performance.now() - started < 4000) {
-        const roomLoading =
-          document.querySelector<HTMLElement>("[data-room-status]")?.dataset.roomStatus ===
-          "loading"
-        if (!roomLoading) break
-        await sleep(32, signal)
-      }
-      const images = Array.from(document.images).filter((img) => {
-        if (!img.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false
-        const rect = img.getBoundingClientRect()
-        return img.loading !== "lazy" || (rect.top < innerHeight && rect.bottom > 0)
-      })
-      await Promise.allSettled([document.fonts.ready, ...images.map((img) => img.decode())])
-    }
-
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
     const animateHome =
-      homeEntry &&
-      matchMedia("(min-width: 768px)").matches &&
-      !reducedMotion.matches &&
-      !constrained
+      matchMedia("(min-width: 768px)").matches && !reducedMotion.matches && !constrained
 
-    if (homeEntry) {
-      queueMicrotask(() => {
-        if (signal.aborted) return
-        changePhase(animateHome ? "loading" : "preparing")
-        setOpening(animateHome ? "animated" : "static")
+    queueMicrotask(() => {
+      if (signal.aborted) return
+      changePhase(animateHome ? "loading" : "preparing")
+      setOpening(animateHome ? "animated" : "static")
+    })
+    const exit = () => {
+      if (signal.aborted || exiting) return
+      exiting = true
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timelineTimer)
+      window.removeEventListener("home-artwork-change", checkHome)
+      window.clearTimeout(deadlineTimer)
+      document.querySelectorAll<HTMLElement>("#app-mount-root").forEach((element) => {
+        if (element.inert) return
+        element.inert = true
+        element.setAttribute("data-startup-inert", "")
       })
-      const exit = () => {
-        if (signal.aborted || exiting) return
-        exiting = true
-        cancelAnimationFrame(frame)
-        window.clearTimeout(timelineTimer)
-        window.clearTimeout(readinessTimer)
-        window.clearTimeout(deadlineTimer)
-        document.querySelectorAll<HTMLElement>("#app-mount-root").forEach((element) => {
-          if (element.inert) return
-          element.inert = true
-          element.setAttribute("data-startup-inert", "")
-        })
-        changePhase("exiting")
-        const wash = surface.current?.querySelector<SVGPathElement>("[data-opening-wash]")
-        if (wash) {
-          const started = performance.now()
-          const advance = (now: number) => {
-            if (signal.aborted) return
-            if (animateHome && reducedMotion.matches) {
-              finish()
-              return
-            }
-            const progress = animateHome ? Math.min(1, (now - started) / 1550) : 1
-            wash.setAttribute("d", homeOpeningRevealPath(progress, ridgePoints))
-            wash.setAttribute("data-reveal-progress", String(progress))
-            if (progress < 1) frame = requestAnimationFrame(advance)
+      changePhase("exiting")
+      const wash = surface.current?.querySelector<SVGPathElement>("[data-opening-wash]")
+      if (wash) {
+        const started = performance.now()
+        const advance = (now: number) => {
+          if (signal.aborted) return
+          if (animateHome && reducedMotion.matches) {
+            finish()
+            return
           }
-          advance(started)
+          const progress = animateHome ? Math.min(1, (now - started) / 1550) : 1
+          wash.setAttribute("d", homeOpeningRevealPath(progress, ridgePoints))
+          wash.setAttribute("data-reveal-progress", String(progress))
+          if (progress < 1) frame = requestAnimationFrame(advance)
         }
-        if (!signal.aborted) timelineTimer = window.setTimeout(finish, animateHome ? 1550 : 150)
+        advance(started)
       }
-      const checkHome = () => {
-        if (signal.aborted || exiting) return
-        const artwork = document.querySelector<HTMLElement>("[data-home-artwork-kind]")?.dataset
-          .homeArtwork
-        // Reveal the retry button as soon as the poster fails.
-        if (artwork === "ready" || artwork === "error") exit()
-        else readinessTimer = window.setTimeout(checkHome, 50)
-      }
-      const start = () => {
-        if (signal.aborted || exiting) return
-        const svg = surface.current?.querySelector("svg")
-        if (!svg || !surface.current) {
-          frame = requestAnimationFrame(start)
-          return
-        }
-        surface.current.dataset.started = "true"
-        performance.mark("site:opening")
-        timelineTimer = window.setTimeout(checkHome, animateHome ? 850 : 0)
-      }
-      // Reserve the 1.55s scene reveal inside the same absolute 4.75s bound.
-      deadlineTimer = window.setTimeout(exit, animateHome ? 3200 : 2500)
-      frame = requestAnimationFrame(start)
-    } else {
-      queueMicrotask(() => {
-        if (!signal.aborted) changePhase("preparing")
-      })
-      const entryReady = Promise.race([critical(), sleep(4000, signal)])
-      const preloads = Promise.allSettled([warm(), entryReady])
-      // Non-home and accessibility fallbacks stay short; preload work may
-      // continue without blocking the site.
-      void Promise.race([
-        entryPath.current === "/papers" ? entryReady : preloads,
-        sleep(2500, signal),
-      ])
-        .then(() => {
-          if (!signal.aborted) finish()
-        })
-        .catch(() => {
-          if (!signal.aborted) finish()
-        })
+      if (!signal.aborted) timelineTimer = window.setTimeout(finish, animateHome ? 1550 : 150)
     }
+    // Subscribe after the minimum drawing time, then sample once in case
+    // both images decoded before we began listening.
+    function checkHome() {
+      const artwork = document.querySelector<HTMLElement>("[data-home-artwork-kind]")?.dataset
+        .homeArtwork
+      if (artwork === "ready" || artwork === "error") exit()
+    }
+    const start = () => {
+      if (signal.aborted || exiting) return
+      const svg = surface.current?.querySelector("svg")
+      if (!svg || !surface.current) {
+        frame = requestAnimationFrame(start)
+        return
+      }
+      surface.current.dataset.started = "true"
+      performance.mark("site:opening")
+      timelineTimer = window.setTimeout(
+        () => {
+          window.addEventListener("home-artwork-change", checkHome)
+          checkHome()
+        },
+        animateHome ? 850 : 0,
+      )
+    }
+    // Reserve the 1.55s scene reveal inside the same absolute 4.75s bound.
+    const deadlineTimer = window.setTimeout(exit, animateHome ? 3200 : 2500)
+    frame = requestAnimationFrame(start)
 
     return () => {
       stop()
       if (exiting && !finished) reveal()
     }
-  }, [blogHref, changePhase, reveal, router])
+  }, [changePhase, reveal])
 
+  if (pathname !== "/") return null
   return (
     <>
       {phase !== "ready" && (

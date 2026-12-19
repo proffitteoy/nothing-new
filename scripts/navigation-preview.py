@@ -1,4 +1,4 @@
-"""Capture the seven existing pages without mocking their data or changing routes.
+"""Check desktop links and the mobile wheel, or capture the current site pages.
 
 Requires Python Playwright.
 """
@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
+from playwright.sync_api import expect, sync_playwright, TimeoutError as PlaywrightTimeoutError
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -17,10 +17,13 @@ parser.add_argument("--stage", choices=["before", "after"], required=True)
 parser.add_argument("--browser", help="Optional existing Chromium executable")
 parser.add_argument("--check-only", action="store_true", help="Check navigation interactions instead of all-page captures")
 args = parser.parse_args()
+args.url = args.url.rstrip("/")
 output = Path(__file__).resolve().parents[1] / "docs/images/navigation-renewal" / args.stage
-output.mkdir(parents=True, exist_ok=True)
-routes = ["/", "/projects", "/anime", "/chatter", "/blog", "/friends", "/about"]
-names = ["首页", "项目", "番剧", "杂谈", "笔记", "友链", "关于"]
+if not args.check_only:
+    output.mkdir(parents=True, exist_ok=True)
+routes = ["/projects", "/anime", "/chatter", "/blog", "/papers", "/friends", "/about"]
+names = ["项目", "番剧", "杂谈", "笔记", "论文", "友链", "关于"]
+errors = []
 
 
 def visit(page, route):
@@ -29,60 +32,79 @@ def visit(page, route):
     page.wait_for_function("document.documentElement.classList.contains('splash-seen')")
 
 
-def theme_script(theme):
-    return f"""
-        localStorage.setItem('blog-theme', '{theme}');
-        localStorage.setItem('blog-theme-override-until', String(Date.now() + 86400000));
-    """
+def test_page(context):
+    # Keep navigation independent of music, weekly updates and external anime feeds.
+    context.route("**/api/music?*", lambda r: r.fulfill(json=[]))
+    context.route("**/api/papers*", lambda r: r.fulfill(status=503, body="Offline"))
+    context.route("**/anime/latest.json", lambda r: r.fulfill(json={"snapshot": "/__anime.json"}))
+    context.route("**/__anime.json", lambda r: r.fulfill(json={"version": 1, "username": "test", "items": []}))
+    page = context.new_page()
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    visit(page, "/about")
+    return page
+
+
+def wait_for_settle(locator):
+    # Let the touch release and any trailing spring frames finish before the next tap.
+    locator.evaluate("""async el => {
+        let last = getComputedStyle(el).transform, stable = 0;
+        for (let frame = 0; frame < 180; frame++) {
+            await new Promise(requestAnimationFrame);
+            const next = getComputedStyle(el).transform;
+            stable = next === last ? stable + 1 : 0;
+            if (stable >= 6) return;
+            last = next;
+        }
+        throw new Error("Navigation gesture did not settle");
+    }""")
 
 
 def check_navigation(browser):
     context = browser.new_context(viewport={"width": 1440, "height": 900})
-    context.add_init_script(theme_script("light"))
-    page = context.new_page()
-    visit(page, "/about")
+    page = test_page(context)
     nav = page.get_by_role("navigation", name="主导航", exact=True)
-    assert nav.get_by_role("link").all_text_contents() == names
+    expect(nav.get_by_role("link")).to_have_text(names)
+    brand = page.get_by_title("回到观景窗", exact=True)
+    expect(brand).to_have_attribute("href", "/")
     hrefs = nav.get_by_role("link").evaluate_all("links => links.map(a => a.getAttribute('href'))")
-    assert hrefs[:4] == routes[:4] and hrefs[4].startswith("/blog") and hrefs[5:] == routes[5:]
+    for route, href in zip(routes, hrefs):
+        assert href == route or (route == "/blog" and href.startswith("/blog/")), href
     for width in [768, 960, 1280, 1440]:
         page.set_viewport_size({"width": width, "height": 900})
         bounds = [link.bounding_box() for link in nav.get_by_role("link").all()]
         assert all(b and b["x"] >= 0 and b["x"] + b["width"] <= width and b["height"] >= 44 for b in bounds)
         assert len({round(b["y"]) for b in bounds}) == 1
-        brand = page.locator("header > div > a").bounding_box()
-        assert brand["x"] + brand["width"] < bounds[0]["x"], "Brand overlaps navigation"
-        page.screenshot(path=str(output / f"navigation-desktop-{width}.jpg"), type="jpeg", quality=85,
-                        clip={"x": 0, "y": 0, "width": width, "height": 88})
+        b = brand.bounding_box()
+        assert b["x"] + b["width"] <= bounds[0]["x"], "Brand overlaps navigation"
     for name, href in zip(names, hrefs):
         nav.get_by_role("link", name=name, exact=True).click()
         page.wait_for_url(lambda url: unquote(urlparse(url).path) == unquote(href), timeout=30000)
-        assert nav.locator('[aria-current="page"]').all_text_contents() == [name]
-    nav.get_by_role("link", name="首页", exact=True).focus()
+        expect(nav.locator('[aria-current="page"]')).to_have_text([name])
+    brand.focus()
     page.keyboard.press("Tab")
     assert nav.get_by_role("link", name="项目", exact=True).evaluate("a => a === document.activeElement")
     page.keyboard.press("Enter")
     page.wait_for_url("**/projects")
-    page.set_viewport_size({"width": 1440, "height": 900})
-    page.evaluate("document.documentElement.classList.add('dark')")
-    page.screenshot(path=str(output / "navigation-desktop-dark.jpg"), type="jpeg", quality=85,
-                    clip={"x": 0, "y": 0, "width": 1440, "height": 88})
+    brand.click()
+    page.wait_for_url(args.url + "/")
+    expect(page.locator("[data-home-rail] a[data-edge-trigger]")).to_have_count(len(names))
     context.close()
-    print("PASS desktop: 768/960/1280/1440, seven destinations, current section, keyboard, dark theme", flush=True)
+    print("PASS desktop: bounds, current section, keyboard links and return to window", flush=True)
 
-    for width, theme, reduced in [(320, "light", "reduce"), (390, "light", "no-preference"), (390, "dark", "reduce")]:
+    for width, reduced in [(320, "reduce"), (390, "no-preference"), (390, "reduce")]:
         context = browser.new_context(viewport={"width": width, "height": 844}, has_touch=True,
+                                      user_agent=p.devices["iPhone 13"]["user_agent"],
                                       is_mobile=True, reduced_motion=reduced)
-        context.add_init_script(theme_script(theme))
-        page = context.new_page()
-        visit(page, "/about")
+        page = test_page(context)
+        expect(page.get_by_title("进入笔记", exact=True)).to_have_attribute("href", hrefs[3])
         trigger = page.get_by_role("button", name="打开导航", exact=True)
         dialog = page.get_by_role("dialog", name="移动导航")
 
         def open_menu():
             trigger.tap()
             dialog.wait_for(state="visible")
-            page.wait_for_timeout(400)
+            expect(dialog.get_by_role("button", name="关闭导航")).to_be_focused()
+            expect(dialog).to_have_css("opacity", "1")
 
         open_menu()
         bounds = dialog.bounding_box()
@@ -90,10 +112,8 @@ def check_navigation(browser):
         for link in dialog.get_by_role("link").all():
             b = link.bounding_box()
             assert b["x"] >= 0 and b["x"] + b["width"] <= width and b["width"] >= 44 and b["height"] >= 44
-        assert dialog.get_by_role("link").all_text_contents() == names
+        expect(dialog.get_by_role("link")).to_have_text(names[1:])
         assert dialog.locator('[aria-current="page"]').all_text_contents() == ["关于"]
-        assert dialog.get_by_role("button", name="关闭导航").evaluate("b => b === document.activeElement")
-        page.screenshot(path=str(output / f"navigation-mobile-{width}-{theme}.jpg"), type="jpeg", quality=85)
         page.keyboard.press("Shift+Tab")
         assert dialog.get_by_role("link", name="关于").evaluate("a => a === document.activeElement")
         page.keyboard.press("Tab")
@@ -118,7 +138,7 @@ def check_navigation(browser):
             cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": y + offset}]})
             page.wait_for_timeout(16)
         cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-        page.wait_for_timeout(100)
+        wait_for_settle(trigger)
         assert trigger.bounding_box()["y"] > b["y"] + 60
         assert trigger.get_attribute("aria-expanded") == "false", "Dragging opened the menu"
 
@@ -127,19 +147,20 @@ def check_navigation(browser):
         b = wheel.bounding_box()
         cx, cy, radius = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, b["width"] * 0.35
         original_url = page.url
+        original_rotation = wheel.evaluate("el => getComputedStyle(el).transform")
         cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": cx, "y": cy - radius}]})
         for step in range(1, 21):
             angle = -math.pi / 2 + step * math.pi / 40
             cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": cx + radius * math.cos(angle), "y": cy + radius * math.sin(angle)}]})
             page.wait_for_timeout(16)
         cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-        page.wait_for_timeout(450)
+        wait_for_settle(wheel)
+        expect(wheel).not_to_have_css("transform", original_rotation)
         assert dialog.is_visible() and page.url == original_url, "Rotating accidentally navigated"
-        assert wheel.evaluate("el => getComputedStyle(el).transform") != "none"
         dialog.get_by_role("link", name="友链", exact=True).tap()
         page.wait_for_url("**/friends")
         dialog.wait_for(state="hidden")
-        for name, href in zip(names, hrefs):
+        for name, href in zip(names[1:], hrefs[1:]):
             open_menu()
             dialog.get_by_role("link", name=name, exact=True).tap()
             page.wait_for_url(lambda url: unquote(urlparse(url).path) == unquote(href), timeout=30000)
@@ -152,34 +173,35 @@ def check_navigation(browser):
         dialog.wait_for(state="hidden")
         assert page.evaluate("document.body.style.overflow") != "hidden"
         context.close()
-        print(f"PASS mobile {width}/{theme}/{reduced}: bounds, focus, close, touch drag/rotate, seven links, back, resize", flush=True)
+        print(f"PASS mobile {width}/{reduced}: bounds, focus, close, touch drag/rotate, six links, back, resize", flush=True)
+    assert not errors, errors
+
 
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True, executable_path=args.browser)
     if args.check_only:
         check_navigation(browser)
     for label, width, height in ([] if args.check_only else [("desktop", 1440, 900), ("mobile", 390, 844)]):
+        mobile = label == "mobile"
         context = browser.new_context(viewport={"width": width, "height": height},
-                                      reduced_motion="reduce", device_scale_factor=1)
-        context.add_init_script(theme_script("light"))
+                                      reduced_motion="reduce", is_mobile=mobile, has_touch=mobile,
+                                      user_agent=p.devices["iPhone 13"]["user_agent"] if mobile else None)
+
         page = context.new_page()
-        for route in routes:
-            response = page.goto(args.url + route, wait_until="domcontentloaded", timeout=60000)
-            assert response and response.ok, f"{route}: {response.status if response else 'no response'}"
-            page.wait_for_function("document.documentElement.classList.contains('splash-seen')")
+        for route in (["/", *routes] if label == "desktop" else routes[1:]):
+            visit(page, route)
             try:
                 page.wait_for_load_state("networkidle", timeout=10000)
             except PlaywrightTimeoutError:
                 # Live music/cover providers can remain busy; do not replace their data.
                 pass
-            page.wait_for_timeout(700)
+            page.evaluate("document.fonts.ready")
             name = "home" if route == "/" else route[1:]
             page.screenshot(path=str(output / f"{name}-{label}.jpg"), type="jpeg", quality=75)
             print(f"Captured {args.stage}/{name}-{label}", flush=True)
         if label == "mobile":
             page.get_by_role("button", name="打开导航", exact=True).click()
-            page.get_by_role("dialog", name="移动导航").wait_for()
-            page.wait_for_timeout(600)
+            expect(page.get_by_role("dialog", name="移动导航")).to_have_css("opacity", "1")
             page.screenshot(path=str(output / "navigation-mobile.jpg"), type="jpeg", quality=85)
         context.close()
     browser.close()

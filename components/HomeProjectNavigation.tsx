@@ -24,7 +24,6 @@ import {
   LAKE_SCREENS,
 } from "../lib/home-scene"
 import { preloadRoomAssets } from "../app/projects/room-preload"
-import type { RoomSceneProps } from "../app/projects/RoomScene"
 import type { RoomTarget } from "../app/projects/projects"
 
 const UnifiedScene = dynamic(
@@ -48,11 +47,10 @@ const Context = createContext({
   returnWindow: noop as (delay?: number) => void,
   sceneStatus: "idle" as SceneStatus,
   requestScene: noop,
-  setRoomProps: noop as (props: RoomSceneProps | null) => void,
-  retryScene: noop,
+  choose: noop as (id: RoomTarget) => void,
+  panelOpen: false,
 })
 export const useHomeProjectState = () => useContext(Context)
-export const useHomeProjectNavigation = () => useContext(Context).enabled
 const subscribe = () => () => {}
 const capable = () => !isMobileHomeClient()
 const smooth = (value: number) => {
@@ -69,13 +67,28 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
   const progress = useRef(pathname === "/projects" ? -1 : 0)
   const modeRef = useRef<Mode>("narrative")
   const [mode, updateMode] = useState<Mode>("narrative")
-  const [roomProps, setRoomProps] = useState<RoomSceneProps | null>(null)
+  const returnFocus = useRef<HTMLElement | null>(null)
   const [preview, setPreview] = useState<RoomTarget | null>(null)
-  const closePreview = useCallback(() => setPreview(null), [])
-  const chooseDuringTurn = useCallback(
+  const closePreview = useCallback(() => {
+    setPreview(null)
+    const target = returnFocus.current
+    requestAnimationFrame(() => {
+      if (target?.isConnected && !target.hidden && !target.closest("details:not([open])"))
+        target.focus({ preventScroll: true })
+      else
+        document
+          .querySelector<HTMLElement>("[data-room-status] summary")
+          ?.focus({ preventScroll: true })
+    })
+  }, [])
+  const choose = useCallback(
     (id: RoomTarget) => {
       if (id === "notes" || id === "anime") router.push(id === "notes" ? "/blog" : "/anime")
-      else setPreview(id)
+      else {
+        returnFocus.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null
+        setPreview(id)
+      }
     },
     [router],
   )
@@ -85,18 +98,13 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
   if (!active && preview) setPreview(null)
   const statusRef = useRef(sceneStatus)
   const requestScene = useCallback(() => {
-    if (statusRef.current !== "idle") return
-    // Fetch the room in parallel with the dynamic renderer import.
+    if (statusRef.current === "loading" || statusRef.current === "ready") return
+    // Fetch bytes alongside the renderer chunk. An error unmounts the
+    // canvas, so the very same transition handles an explicit retry.
     void preloadRoomAssets().catch(() => {})
     setSceneStatus("loading")
   }, [])
-  const [sceneVersion, setSceneVersion] = useState(0)
   const ready = useCallback(() => setSceneStatus("ready"), [])
-  const failed = useCallback(() => setSceneStatus("error"), [])
-  const retryScene = useCallback(() => {
-    setSceneStatus("loading")
-    setSceneVersion((v) => v + 1)
-  }, [])
   useLayoutEffect(() => {
     statusRef.current = sceneStatus
   }, [sceneStatus])
@@ -133,6 +141,10 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     },
     [cancelReturn, setMode],
   )
+  const failed = useCallback(() => {
+    setFreeView(false)
+    setSceneStatus("error")
+  }, [setFreeView])
   const returnWindow = useCallback(
     (delay = 0) => {
       if (document.querySelector('dialog[open],[role="dialog"]')) return
@@ -205,7 +217,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       progress.current = pathname === "/projects" ? -1 : 0
       setMode("narrative")
     }
-    if (pathname === "/projects" || progress.current !== 0) requestScene()
+    requestScene()
     previous.current = pathname
     restoring.current = false
     automatic.current = null
@@ -491,10 +503,19 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       returnWindow,
       sceneStatus,
       requestScene,
-      setRoomProps,
-      retryScene,
+      choose,
+      panelOpen: preview !== null,
     }),
-    [active, mode, setFreeView, returnWindow, sceneStatus, requestScene, retryScene],
+    [
+      active,
+      mode,
+      setFreeView,
+      returnWindow,
+      sceneStatus,
+      requestScene,
+      choose,
+      preview,
+    ],
   )
 
   return (
@@ -512,19 +533,8 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
               isolation: "isolate",
             }}
           >
-            {sceneStatus !== "idle" && (
-              <UnifiedScene
-                key={sceneVersion}
-                reduceMotion={false}
-                rotationEnabled={roomProps?.rotationEnabled ?? false}
-                wheelNavigation
-                paused={!!preview || !!roomProps?.paused}
-                showLabels={roomProps?.showLabels ?? false}
-                resetKey={roomProps?.resetKey ?? 0}
-                onReady={ready}
-                onError={failed}
-                onChoose={roomProps?.onChoose ?? chooseDuringTurn}
-              />
+            {(sceneStatus === "loading" || sceneStatus === "ready") && (
+              <UnifiedScene paused={!!preview} onReady={ready} onError={failed} onChoose={choose} />
             )}
             {children}
             {preview && (
@@ -545,7 +555,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
                 }}
                 role="status"
               >
-                暂时无法加载山湖小屋。<button onClick={retryScene}>重试</button>{" "}
+                暂时无法加载山湖小屋。<button onClick={requestScene}>重试</button>{" "}
                 <Link href="/projects">项目目录</Link>
               </div>
             )}

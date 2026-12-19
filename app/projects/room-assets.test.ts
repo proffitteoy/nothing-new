@@ -7,7 +7,7 @@ import sharp from "sharp"
 import { projects, roomTargets } from "./projects"
 import { coffeeSteam, deskHit, findBooks, takeFromDesk } from "./desk"
 import { bookshelf } from "./books"
-import { directWorldCamera } from "../../lib/world-camera"
+import { DESK_POSITION, directWorldCamera } from "../../lib/world-camera"
 import { decodeProjectRoom } from "../../scripts/project-room-test-utils"
 
 const bytes = readFileSync(new URL("../../public/projects-room/study.glb", import.meta.url))
@@ -210,6 +210,18 @@ test("surface charts do not overlap and contaminate other room materials", () =>
   let overlaps = 0
   for (const mesh of asset.meshes) {
     for (const primitive of mesh.primitives) {
+      if (primitive.attributes.TEXCOORD_0 === undefined) {
+        assert.equal(
+          asset.accessors[primitive.attributes.COLOR_0]?.count,
+          asset.accessors[primitive.attributes.POSITION].count,
+          "unmapped parts need paint on every vertex",
+        )
+        assert.equal(
+          asset.materials[primitive.material].pbrMetallicRoughness.baseColorTexture,
+          undefined,
+        )
+        continue
+      }
       const accessor = asset.accessors[primitive.attributes.TEXCOORD_0]
       const view = asset.bufferViews[accessor.bufferView]
       const indices = asset.accessors[primitive.indices]
@@ -415,6 +427,32 @@ function attribute(index: number, size: number) {
   }
   return data
 }
+
+test("both ear cups offer broad pickable faces from the desk and the band rests on its saddle", () => {
+  const node = asset.nodes.find((node: { name: string }) => node.name === "headphones")
+  const [headset] = asset.meshes[node.mesh].primitives
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute(
+    "position",
+    new THREE.BufferAttribute(attribute(headset.attributes.POSITION, 3), 3),
+  )
+  geometry.setIndex(Array.from(attribute(headset.indices, 1)))
+  const bvh = new MeshBVH(geometry, { indirect: true })
+  const eye = DESK_POSITION.clone()
+    .sub(new THREE.Vector3().fromArray(node.translation))
+    .applyQuaternion(new THREE.Quaternion().fromArray(node.rotation).invert())
+  const across = new THREE.Vector3(0, 1, 0).cross(eye).normalize()
+  // Sample both edges of a 40 mm target on each cup, in the projected desk view.
+  for (const x of [-0.094, -0.054, 0.054, 0.094]) {
+    const direction = new THREE.Vector3(0, 0.184, 0).addScaledVector(across, x).sub(eye).normalize()
+    assert.ok(bvh.raycastFirst(new THREE.Ray(eye, direction), THREE.DoubleSide), String(x))
+  }
+  const down = new THREE.Ray(new THREE.Vector3(0.003, 0.5, 0.004), new THREE.Vector3(0, -1, 0))
+  const hits = bvh.raycast(down, THREE.DoubleSide).sort((a, b) => a.distance - b.distance)
+  assert.ok(hits.length >= 4, "band and saddle each have two surfaces")
+  assert.ok(hits[1].distance - hits[0].distance > 0.01, "padded headband")
+  assert.ok(hits[2].distance - hits[1].distance < 0.001, "saddle touches the padding")
+})
 
 test("each printed spine identifies one complete, removable volume in the shipped study", () => {
   const room = asset.nodes.find((node: { name: string }) => node.name === "room")

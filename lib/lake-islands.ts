@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import { LAKE_LEVEL } from "./world-camera"
 import { weatheredRock } from "./river-shore"
-import { lakeMaterial, depositAt, valleySite, woodland, outcropShader } from "./valley"
+import { lakeMaterial, depositAt, valleySite, woodland, stoneShader } from "./valley"
 
 // Both sides of the inlet use the same depth, gravity-wave phases and
 // ruffled surface so activating the river cannot restart the open lake.
@@ -77,12 +77,12 @@ export const lakeWaves = `
           return (mix(deep,edge,bottom)*clamp(.98+3.1*light,.6,1.47)+.48*smoothstep(.062,.094,light))*(1.-.35*uWeather.x);
         }`
 
-// Small rocky skerries in front of the photographed range. Build them with
+// Small rocky skerries below the painted range. Build them with
 // the cabin so that a slow river download cannot change an open-water view.
 export async function lakeIslands(
   time: { value: number },
   atlas: { value: THREE.Texture | null },
-  outcrops: { value: THREE.Texture | null },
+  weather: { value: THREE.Vector3 },
   depth: THREE.DataTexture,
 ) {
   const islands = new THREE.Group()
@@ -98,77 +98,39 @@ export async function lakeIslands(
   const material = lakeMaterial(
     `
       in vec3 color;
-      in vec4 stoneNormal;
-      flat out float lithology;
+      in vec3 stoneNormal;
       out vec3 tint, rock, bedding;
       void main(){
         vec4 point=modelMatrix*vec4(position,1.);
         rock=point.xyz;
         tint=color;
-        bedding=mat3(modelMatrix)*stoneNormal.xyz;
-        lithology=stoneNormal.w;
+        bedding=mat3(modelMatrix)*stoneNormal;
         gl_Position=projectionMatrix*viewMatrix*point;
       }`,
     `
       in vec3 tint, rock, bedding;
-      flat in float lithology;
-      ${outcropShader}
-      float hash(vec2 p){
-        vec3 seed=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
-        seed+=dot(seed,seed.yzx+33.33);
-        return fract((seed.x+seed.y)*seed.z);
-      }
-      float noiseAt(vec2 p){
-        vec2 cell=floor(p), f=fract(p);
-        f=f*f*(3.-2.*f);
-        return mix(mix(hash(cell),hash(cell+vec2(1.,0.)),f.x),
-          mix(hash(cell+vec2(0.,1.)),hash(cell+1.),f.x),f.y);
-      }
+      uniform vec3 uWeather;
+      ${stoneShader}
       vec3 shade(){
         vec3 n=normalize(cross(dFdx(rock),dFdy(rock)));
-        bool stone=dot(bedding,bedding)>.0001;
-        if(stone)n=normalize(mix(normalize(bedding),n,.38));
-        float sun=max(0.,dot(n,normalize(vec3(-.76,.81,-.42))));
-        float range=length(cameraPosition-rock);
         vec2 p=rock.xz+rock.y*vec2(.59,1.8);
-        // A coarse mottled canopy and finer speckling along the shore.
-        float grain=noiseAt(p*3.8)+.71*noiseAt(p*14.)+.58*noiseAt(p*42.)-1.14;
-        grain*=1.-smoothstep(.14,.95,length(fwidth(p)));
-        float patchy=noiseAt(p*.56)+.52*noiseAt(p*1.53)-.76;
-        vec3 rgb=tint*(vec3(.38,.59,.74)+vec3(1.24,.98,.51)*sun+.28*grain+.24*patchy);
+        float wash=stoneWash(p);
         float level=rock.y- ${LAKE_LEVEL.toFixed(2)};
-        if(stone){
-          // Tilted strata and narrow quartz seams dissolve with distance.
-          float seam=dot(rock,vec3(.29,1.,-.18))+.55*patchy+.038*grain;
-          float vein=noiseAt(vec2(seam*1.18,p.x*.49))-.5;
-          float fade=1.-smoothstep(.05,.28,length(fwidth(p)));
-          float fissure=1.-smoothstep(.01,.09,abs(vein+.19*patchy));
-          float quartz=1.-smoothstep(.01,.045,abs(vein-.28));
-          rgb=rgb*(.88+fade*(.42*grain+.23*patchy-.31*fissure))+
-            vec3(.069,.067,.056)*fade*quartz;
-          float moss=smoothstep(.56,.89,n.y)*smoothstep(.01,.52,patchy+.49*grain);
-          vec3 strata=exposure(rock*.234,n,lithology,moss*smoothstep(.26,.91,level));
-          rgb*=.38+strata*(lithology<-.5?6.5:lithology>.5?1.35:2.77);
+        vec3 rgb;
+        if(dot(bedding,bedding)>.0001){
+          n=normalize(mix(normalize(bedding),n,.23));
+          rgb=stonePaint(n,tint,wash,level);
         }else{
-          // Broken slabs on the steep faces, litter and low herbs on the
-          // shelves. Fine talus and the lichen line follow the local relief.
-          vec3 lichen=mineral(p*.098,vec2(1.,0.));
-          vec3 debris=mineral(p*.31,vec2(0.,1.));
-          float soil=smoothstep(.54,.97,n.y+.28*patchy)*smoothstep(.11,1.35,level+patchy);
-          float understory=noiseAt(p*.153)+.31*patchy;
-          vec3 duff=mix(vec3(.118,.079,.038),vec3(.048,.122,.049),smoothstep(.06,.55,understory));
-          duff=mix(duff,vec3(.183,.24,.055),smoothstep(.54,1.,understory));
-          vec3 scree=mix(lichen,vec3(.87,.79,.63)*debris,.42+.31*patchy);
-          vec3 ground=mix(scree,duff*(.4+3.45*lichen),soil);
-          rgb=ground*(vec3(.34,.57,.81)+vec3(1.29,1.18,.54)*sun)*(.48+.76*tint.g*3.3+.39*grain);
-          rgb+=vec3(.15,.25,.025)*soil*smoothstep(.38,.76,sun+.17*patchy);
+          float soil=smoothstep(.48,.88,n.y+.24*wash)*smoothstep(.15,1.12,level+.31*wash);
+          float light=dot(n,normalize(vec3(-1.22,.94,-.52)))+.57*wash+.14*washAt(p*.13);
+          rgb=mix(stonePaint(n,tint,wash,level),turfPaint(light),soil)*(.64+1.91*tint.g);
         }
-        rgb*=mix(vec3(.26,.43,.55),vec3(1.),smoothstep(.04,.62,level+.18*grain));
-        float air=.57*(1.-exp(-.0006*range));
-        return mix(rgb,vec3(.17,.32,.43),air);
+        rgb*=mix(vec3(1.),vec3(.49,.62,.77),uWeather.x);
+        float haze=.64*(1.-exp(-.0011*length(cameraPosition-rock)));
+        return mix(rgb,vec3(.129,.335,.594),haze);
       }`,
   )
-  material.uniforms.outcrops = outcrops
+  material.uniforms.uWeather = weather
   // Centre, radius along and across the bank, relief and stand size, in
   // metres at the reference aspect. Keep the central flight path open.
   for (const [cx, cz, rx, rz, height, count] of [
@@ -212,7 +174,7 @@ export async function lakeIslands(
     }
     // Find the waterline on each spoke. Exposed ledges follow a common
     // strike, with smaller broken-off blocks in the shallows below each one.
-    const rockNormals: number[] = new Array((points.length / 3) * 4).fill(0)
+    const rockNormals: number[] = new Array(points.length).fill(0)
     const rotation = cx > 0 ? -0.27 : 0.32
     const cos = Math.cos(rotation),
       sin = Math.sin(rotation)
@@ -305,19 +267,14 @@ export async function lakeIslands(
           const light = 0.35 + 0.69 * THREE.MathUtils.smoothstep((point.y - base) / h, -0.21, 0.72)
           vertex(point.x, point.y, point.z, tint, light)
           point.fromBufferAttribute(normals, k).applyNormalMatrix(normalMatrix)
-          rockNormals.push(
-            127 * point.x,
-            127 * point.y,
-            127 * point.z,
-            site.rock === "marble" ? 127 : site.rock === "hornfels" ? -127 : 0,
-          )
+          rockNormals.push(127 * point.x, 127 * point.y, 127 * point.z)
         }
         for (const k of rock.index!.array) faces.push(start + k)
       }
     }
     // Roots share the triangulated rock bench. Wet margins carry shrubs;
     // pine and aspen colonise sheltered pockets of soil above the splash zone.
-    const grove = woodland(time, atlas)
+    const grove = woodland(time, atlas, weather)
     const used = new Set<number>()
     for (let i = 0; i < 6 * count + 93; i++) {
       const a = 2.4 * i,
@@ -350,7 +307,7 @@ export async function lakeIslands(
         }
     }
     const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute("stoneNormal", new THREE.Int8BufferAttribute(rockNormals, 4, true))
+    geometry.setAttribute("stoneNormal", new THREE.Int8BufferAttribute(rockNormals, 3, true))
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
     geometry.setIndex(faces)
