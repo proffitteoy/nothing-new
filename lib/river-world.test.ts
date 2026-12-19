@@ -108,11 +108,19 @@ test("iris roots meet the triangulated bars and leave two open channels at the f
   assert.ok(reeds.count === marsh.length && reeds.count <= reeds.instanceMatrix.count)
   const pose = new THREE.Matrix4(),
     foot = new THREE.Vector3()
-  const riparian = await streamBanks(shore.geometry, { value: 0 }, { value: null }, () => {})
+  const weather = { value: new THREE.Vector3() }
+  const riparian = await streamBanks(
+    shore.geometry,
+    { value: 0 },
+    { value: null },
+    weather,
+    () => {},
+  )
   const kinds = new Set<string>()
   let delta = 0,
     plain = 0
   for (const stand of riparian.children as THREE.InstancedMesh[]) {
+    assert.equal((stand.material as THREE.ShaderMaterial).uniforms.uWeather, weather)
     kinds.add(stand.name)
     for (let i = 0; i < stand.count; i++) {
       stand.getMatrixAt(i, pose)

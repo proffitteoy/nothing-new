@@ -37,22 +37,48 @@ export function lakeMaterial(
 
 const step = THREE.MathUtils.smoothstep
 
-// Keep filtering inside each mineral sample. Mirroring the tile prevents
-// discontinuities and explicit gradients keep distant veins from sparkling.
-export const outcropShader = `
-  uniform sampler2D outcrops;
-  vec3 mineral(vec2 st,vec2 quadrant){
-    vec2 tile=1.-abs(2.*fract(st*.5)-1.);
-    vec2 p=.5*quadrant+.014+.472*tile;
-    vec3 rgb=textureGrad(outcrops,p,.472*dFdx(st),.472*dFdy(st)).rgb;
-    return rgb*rgb;
+// Linear colours from the summer panorama. Tint whole sprays, with a small
+// warmer accent on the exposed tips. The atlas supplies the silhouette.
+export const canopyShader = `
+  vec3 canopy(float light,float warmth){
+    vec3 shade=mix(vec3(.012,.05,.116),vec3(.017,.184,.167),smoothstep(.13,.47,light));
+    vec3 leaf=mix(vec3(.054,.296,.151),vec3(.36,.563,.069),warmth);
+    vec3 paint=mix(shade,leaf,smoothstep(.44,.69,light));
+    return mix(paint,vec3(.63,.742,.125),smoothstep(.71,.94,light)*(.24+.76*warmth));
   }
-  vec3 exposure(vec3 p,vec3 n,float kind,float growth){
-    vec2 rockId=kind<-.5?vec2(1.,1.):kind>.5?vec2(0.):vec2(0.,1.);
-    vec3 w=n*n; w*=w; w/=max(.001,w.x+w.y+w.z);
-    vec3 rock= w.x*mineral(p.zy,rockId)+w.y*mineral(p.xz,rockId)+w.z*mineral(p.xy,rockId);
-    vec3 moss= mineral(p.xz+vec2(.4,1.2)*p.y,vec2(1.,0.));
-    return mix(rock,moss,growth);
+`
+
+// The same blue shadow, warm upper planes and wet margin on the island
+// ledges, scanned boulders and small cobbles. Keep strokes fixed to the rock.
+export const stoneShader = `
+  float patchSeed(vec2 p){
+    vec3 seed=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
+    seed+=dot(seed,seed.yzx+33.33);
+    return fract((seed.x+seed.y)*seed.z);
+  }
+  float washAt(vec2 p){
+    vec2 cell=floor(p), f=fract(p);
+    f=f*f*(3.-2.*f);
+    return mix(mix(patchSeed(cell),patchSeed(cell+vec2(1.,0.)),f.x),
+      mix(patchSeed(cell+vec2(0.,1.)),patchSeed(cell+1.),f.x),f.y);
+  }
+  float stoneWash(vec2 p){
+    vec2 band=vec2(p.x+.34*p.y,p.y-.21*p.x);
+    return washAt(.41*p)+.42*washAt(band*vec2(.92,2.37))-.71;
+  }
+  vec3 turfPaint(float light){
+    vec3 turf=mix(vec3(.019,.128,.15),vec3(.091,.29,.105),smoothstep(.09,.48,light));
+    return mix(turf,vec3(.356,.557,.085),smoothstep(.55,.78,light));
+  }
+  vec3 stonePaint(vec3 n,vec3 tint,float wash,float level){
+    float light=dot(n,normalize(vec3(-1.22,.94,-.52)))+.33*wash;
+    vec3 rock=mix(vec3(.055,.12,.218),vec3(.218,.316,.435),smoothstep(-.18,.15,light));
+    rock=mix(rock,vec3(.451,.49,.505),smoothstep(.34,.53,light));
+    rock=mix(rock,vec3(.79,.732,.576),smoothstep(.65,.81,light));
+    rock*=mix(vec3(.63),vec3(1.15),smoothstep(vec3(.04),vec3(.39),tint));
+    float moss=smoothstep(.52,.89,n.y)*smoothstep(.16,.39,wash)*smoothstep(.05,.42,level);
+    rock=mix(rock,vec3(.27,.46,.102),moss*.8);
+    return rock*mix(vec3(.36,.58,.72),vec3(1.),smoothstep(.015,.29,level+.064*wash));
   }
 `
 
@@ -275,6 +301,7 @@ const aperture = `
 export function woodland(
   time: { value: number },
   atlas: { value: THREE.Texture | null },
+  weather: { value: THREE.Vector3 },
   cabin = false,
 ) {
   const plots = new Map<Species, THREE.Matrix4[]>()
@@ -295,6 +322,7 @@ export function woodland(
         in mat4 instanceMatrix;
         in vec3 color; in vec2 uv;
         out vec3 world, pigment; out vec2 leaf;
+        out float light;
         void main(){
           float id=dot(instanceMatrix[3].xz,vec2(.83,.49));
           vec3 branch=position;
@@ -308,48 +336,38 @@ export function woodland(
           float gust=.52*sin(seconds*1.47+p.x*.38+.22*p.z)+.31*sin(.64*seconds+p.z*.27)+.17*sin(seconds*3.24+p.y*1.4);
           p.xz+=vec2(1.,.42)*gust*position.y*position.y*min(.19,.023*length(instanceMatrix[1].xyz));
           world=p.xyz; leaf=uv;
-          pigment=color*vec3(.86+.22*sin(id),.95+.11*cos(id),1.+.17*cos(2.7*id));
+          pigment=color;
+          vec3 side=mat3(modelMatrix*instanceMatrix)*vec3(position.x,0.,position.z);
+          float west=dot(side.xz,vec2(-.92,-.39))/max(.01,length(side.xz));
+          light=.14+.28*rise+.13*west+.09*sin(id);
           gl_Position=projectionMatrix*viewMatrix*p;
         }`,
       `
         in vec3 world,pigment; in vec2 leaf;
+        in float light;
         uniform sampler2D boughs;
+        uniform vec3 uWeather;
+        ${canopyShader}
         ${cabin ? aperture : ""}
         vec3 shade(){
           ${cabin ? "if(!throughWindow(world)) discard;" : ""}
-          vec3 normal=normalize(cross(dFdx(world),dFdy(world)));
-          float light=abs(dot(normal,normalize(vec3(-1.,.86,-.47))));
           float d=length(world-cameraPosition);
-          float sun=.66+.22*cos(world.z*.71-world.x*.37)+.12*cos(.92*world.y+.63*world.x);
-          vec4 albedo=texture(boughs,leaf);
-          float grain=sin(133.*world.y+5.*sin(19.*world.x+27.*world.z));
-          float fleck=sin(33.*world.y+grain+6.*cos(65.*world.x))*sin(8.4*world.y+37.*world.z);
-          vec3 col=pigment*(.75+.16*grain-.56*smoothstep(.43,.84,fleck));
+          vec3 col=pigment*vec3(.87,.96,1.18)+vec3(.026,.036,.069);
           if(leaf.x>0.){
-            if(albedo.a<.42)discard;
-            vec3 bounce=vec3(.31,.54,.89);
-            vec3 direct=vec3(1.23,1.08,.52)*(.13+.87*light)*sun;
-            vec3 leafColor=pow(albedo.rgb,vec3(2.2));
-            float exposure=dot(leafColor,vec3(.22,.69,.09));
-            // Blue skylight reaches the shaded underside. Only exposed
-            // foliage receives the warm direct light from the west.
-            float gap=smoothstep(.23,.84,sun+.16*sin(.53*world.x+.29*world.z));
-            vec3 skylight=mix(leafColor,exposure*vec3(.37,.84,.62),.64);
-            col=pigment*(skylight*bounce+mix(skylight,leafColor,.68)*direct*(.12+.88*gap))
-              +vec3(.004,.012,.014);
-            ${
-              islandRadius > 0
-                ? `// Match the painted shore's cool shadows and sunlit yellow-green canopies.
-            col+=vec3(.003,.027,.051)+vec3(.126,.24,.017)*smoothstep(.31,.68,light*sun)*gap;`
-                : ""
-            }
+            vec4 spray=texture(boughs,leaf,.55);
+            if(spray.a<.31-.10*smoothstep(55.,180.,d)) discard;
+            float warmth=.17+.32*(1.-step(.5,leaf.x))+.27*step(.5,leaf.y);
+            float tone=light+.21*pigment.g+.19*spray.g+.03*warmth;
+            col=canopy(tone,warmth);
           }
-          float haze=.57*(1.-exp(-d*${cabin ? ".005" : ".0006"}));
-          return mix(col,vec3(.17,.32,.43),haze);
+          col*=mix(vec3(1.),vec3(.49,.62,.77),uWeather.x);
+          float haze=.64*(1.-exp(-d*${cabin ? ".005" : ".0011"}));
+          return mix(col,vec3(.129,.335,.594),haze);
         }`,
       time,
     )
     material.uniforms.boughs = atlas
+    material.uniforms.uWeather = weather
     for (const [kind, matrices] of plots) {
       const { geometry, full, far } = crown(kind, cabin, islandRadius > 0)
       const batch = new THREE.InstancedMesh(geometry, material, matrices.length)
@@ -393,7 +411,7 @@ export function cabinTerrace(
       0.13 * Math.sin(x * 0.94) * Math.cos(0.68 * z)
     )
   }
-  const trees = woodland(time, atlas, true)
+  const trees = woodland(time, atlas, uWeather, true)
   const ground = new THREE.PlaneGeometry(28, 22, 84, 66)
   ground.rotateX(-Math.PI / 2).translate(-4, 0, -6)
   const vertices = ground.getAttribute("position")

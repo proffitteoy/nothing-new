@@ -237,7 +237,7 @@ export async function buildShore(
     indices: number[] = []
   const stones: THREE.Matrix4[] = [],
     tints: THREE.Color[] = []
-  const deposits: number[] = []
+  const wearLevels: number[] = []
   const headlands: THREE.Vector3[] = []
   const outcrops: THREE.Vector3[] = []
   const marsh: THREE.Vector3[] = []
@@ -289,7 +289,7 @@ export async function buildShore(
       0.98,
       site.wear * (plate ? 0.7 : 1) + (marble ? 0.14 : 0) + random() * 0.085,
     )
-    deposits.push(wear, plate ? -1 : marble ? 1 : 0)
+    wearLevels.push(wear)
     const scale = size * (1 - 0.24 * site.lowland * site.wet)
     transform.position.set(x, y - (plate ? 0.115 : 0.19) * scale, z)
     if (size > 0.12) cast(x + size * 0.28, z + size * 0.12, size * 1.82, 0.86)
@@ -556,9 +556,9 @@ export async function buildShore(
   cobble.setAttribute("wornPosition", worn.getAttribute("position"))
   cobble.setAttribute("wornNormal", worn.getAttribute("normal"))
   worn.dispose()
-  const deposit = new THREE.InstancedBufferAttribute(new Float32Array(stones.length * 2), 2)
-  deposit.setUsage(THREE.DynamicDrawUsage)
-  cobble.setAttribute("deposit", deposit)
+  const wear = new THREE.InstancedBufferAttribute(new Float32Array(stones.length), 1)
+  wear.setUsage(THREE.DynamicDrawUsage)
+  cobble.setAttribute("wear", wear)
   const pebbles = new THREE.InstancedMesh(
     cobble,
     new THREE.MeshStandardMaterial({ roughness: 0.78 }),
@@ -581,13 +581,13 @@ export async function buildShore(
       point.setFromMatrixPosition(stones[i])
       if (point.z < eye.z - 4 || point.distanceToSquared(eye) > 110 * 110) continue
       pebbles.setMatrixAt(count, stones[i])
-      deposit.setXY(count, deposits[2 * i], deposits[2 * i + 1])
+      wear.setX(count, wearLevels[i])
       pebbles.setColorAt(count++, tints[i])
     }
     pebbles.count = count
     pebbles.instanceMatrix.needsUpdate = true
     pebbles.instanceColor!.needsUpdate = true
-    deposit.needsUpdate = true
+    wear.needsUpdate = true
   }
   return { shore, pebbles, showStones, headlands, outcrops, contact, cast, barHeight, marsh, banks }
 }

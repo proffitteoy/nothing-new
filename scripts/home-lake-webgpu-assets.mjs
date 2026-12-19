@@ -322,8 +322,6 @@ async function packRiver() {
   const world = await publish("river", "glb", packed)
   const textures = {}
   for (const [key, name] of Object.entries({
-    rockColor: "rocky_terrain_02_diff.webp",
-    soilColor: "forrest_ground_01_diff.webp",
     rockHeight: "rocky_terrain_02_disp.webp",
     soilHeight: "forrest_ground_01_disp.webp",
   }))
