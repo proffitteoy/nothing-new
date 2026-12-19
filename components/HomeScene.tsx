@@ -12,7 +12,9 @@ import {
 } from "react"
 import {
   BookOpen,
+  Box,
   Clapperboard,
+  Feather,
   Folder,
   Link2,
   Mail,
@@ -20,6 +22,7 @@ import {
   MoveRight,
   NotebookPen,
   UserRound,
+  Waves,
 } from "lucide-react"
 import { navigationLinks, resolveNavigationHref } from "../siteConfig"
 import CloudPlayer from "./CloudPlayer"
@@ -67,6 +70,10 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
   const [open, setOpen] = useState<string | null>(null)
   const [draggingMusic, setDraggingMusic] = useState(false)
   const navigation = useHomeProjectState()
+  const interact = (target: "water" | "bird") =>
+    document
+      .getElementById("app-scroll-root")
+      ?.dispatchEvent(new CustomEvent("home-interact", { detail: target }))
   const controls = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (controls.current)
@@ -297,19 +304,44 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
             </nav>
           ))}
           <div className={styles.windowSill} data-home-sill>
-            {navigation.enabled &&
-              (navigation.sceneStatus === "idle" || navigation.sceneStatus === "loading") && (
-                <button
-                  type="button"
-                  className={styles.enterScene}
-                  data-enter-scene
-                  onClick={navigation.requestScene}
-                  disabled={navigation.sceneStatus === "loading"}
-                  aria-live="polite"
-                >
-                  {navigation.sceneStatus === "loading" ? "正在加载 3D…" : "开启 3D"}
-                </button>
-              )}
+            {navigation.enabled && navigation.sceneStatus !== "error" && (
+              <div className={styles.sceneActions}>
+                {navigation.sceneStatus === "ready" ? (
+                  <>
+                    <span className={styles.forecast} title="每天北京时间零点更新">
+                      今日 · <output data-home-weather />
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => interact("water")}
+                      title="也可以直接点击或拖过水面"
+                    >
+                      <Waves size={18} aria-hidden />
+                      拨动湖水
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => interact("bird")}
+                      title="试试把鼠标移近小鸟，再点点它"
+                    >
+                      <Feather size={17} aria-hidden />
+                      逗逗小鸟
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    data-enter-scene
+                    onClick={navigation.requestScene}
+                    disabled={navigation.sceneStatus === "loading"}
+                    aria-live="polite"
+                  >
+                    <Box size={17} aria-hidden />
+                    {navigation.sceneStatus === "loading" ? "正在加载 3D…" : "开启 3D"}
+                  </button>
+                )}
+              </div>
+            )}
             <p className={styles.signature} data-home-ink="signature" aria-hidden="true">
               阿の宝藏之地
             </p>

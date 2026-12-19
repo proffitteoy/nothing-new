@@ -1,6 +1,17 @@
 "use client"
 
-import { memo, useEffect, useLayoutEffect, useRef } from "react"
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
+import Link from "next/link"
+import {
+  BookOpen,
+  Coffee,
+  Eraser,
+  Frame,
+  LampDesk,
+  PencilLine,
+  RotateCcw,
+  RotateCw,
+} from "lucide-react"
 import * as THREE from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
 import { Reflector } from "three/addons/objects/Reflector.js"
@@ -10,11 +21,15 @@ import { MeshBVH } from "three-mesh-bvh"
 import { compileScene, preloadRoomAssets, preloadRoomLight } from "./room-preload"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { lifeObjects, projects, roomTargets, type RoomTarget } from "./projects"
+import { coffeeSteam, deskHit, findBooks, takeFromDesk, whiteboardInk } from "./desk"
+import { bookshelf, printSpines } from "./books"
 import styles from "./room.module.css"
 import { useHomeProjectState } from "../../components/HomeProjectNavigation"
 import { buildCabinWorld, clearRearWindow, floorOcclusion } from "../../lib/cabin-world"
 import { directWorldCamera, DESK_TARGET, OUTDOOR_FAR } from "../../lib/world-camera"
 import { SPECTRAL_PLAYBACK_RATE } from "../../lib/spectral-field"
+
+const frameTitle = "终将成为你"
 
 export type RoomSceneProps = {
   reduceMotion: boolean
@@ -111,10 +126,20 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
   const navigationRef = useRef(navigation)
   const hostRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [lampOn, setLampOn] = useState(true)
+  const [marked, setMarked] = useState(false)
+  const [held, setHeld] = useState("")
+  const [bookNumber, setBookNumber] = useState<number | null>(null)
+  const inspection = useRef<HTMLDialogElement>(null)
+  const drag = useRef<{ x: number; y: number } | null>(null)
   const latest = useRef(props)
   const controller = useRef<{
     update: () => void
     highlight: (id: RoomTarget | null) => void
+    activateDesk: (action: "lamp" | "coffee" | "erase") => void
+    pickUp: (item: number | "frame") => void
+    turn: (x: number, y: number) => void
+    putBack: () => void
   } | null>(null)
 
   useEffect(() => {
@@ -153,7 +178,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     let environment: THREE.WebGLRenderTarget | null = null
     let lighting: THREE.Texture | null = null
     scene.environmentIntensity = 0.36
-    const daylight = new THREE.DirectionalLight(0xffedd0, 2.85)
+    const sunIntensity = 2.85
+    const daylight = new THREE.DirectionalLight(0xffedd0, sunIntensity)
     daylight.position.set(-3.85, 3.5, -1.25)
     daylight.target.position.set(0, 0.5, -0.2)
     daylight.castShadow = true
@@ -176,10 +202,20 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     daylight.shadow.autoUpdate = !unified
     scene.add(daylight, daylight.target)
     // Cone starts just below the actual bulb in the orange reading lamp.
-    const taskLight = new THREE.SpotLight(0xffc183, 1.15, 1.32, 0.81, 0.78)
+    const lampIntensity = 1.15
+    const taskLight = new THREE.SpotLight(0xffc183, lampIntensity, 1.32, 0.81, 0.78)
     taskLight.position.set(-1.19, 1.205, -0.645)
     taskLight.target.position.set(-0.93, 0.74, -0.22)
     scene.add(taskLight, taskLight.target)
+    let bulb: THREE.MeshStandardMaterial | undefined
+    let ink: ReturnType<typeof whiteboardInk> | undefined
+    let steam: ReturnType<typeof coffeeSteam> | undefined
+    let library: THREE.Mesh | undefined
+    let books: ReturnType<typeof findBooks> = []
+    let carried: ReturnType<typeof takeFromDesk> | null = null
+    let liftProgress = 0
+    let returning = false
+    let warmedAt = -Infinity
     const camera = new THREE.PerspectiveCamera(47, 1, 0.05, unified ? 700 : 35)
     const controls = new OrbitControls(camera, canvas)
     controls.enablePan = false
@@ -309,7 +345,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     // Static local BVHs accelerate both label occlusion and pointer selection.
     // Transform each ray into the mesh's baked local space, so hover lifts stay correct.
     function closestHit() {
-      let closest: { distance: number; object: THREE.Mesh } | null = null
+      let closest: { distance: number; object: THREE.Mesh; face: number } | null = null
       for (const mesh of selectableMeshes()) {
         inverse.copy(mesh.matrixWorld).invert()
         localRay.copy(ray.ray).applyMatrix4(inverse)
@@ -320,7 +356,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         if (!hit) continue
         localHit.copy(hit.point)
         const distance = localHit.applyMatrix4(mesh.matrixWorld).distanceTo(ray.ray.origin)
-        if (!closest || distance < closest.distance) closest = { distance, object: mesh }
+        if (!closest || distance < closest.distance)
+          closest = { distance, object: mesh, face: hit.faceIndex ?? -1 }
       }
       return closest
     }
@@ -332,7 +369,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       for (const [id, anchor] of anchors) {
         const button = buttons.get(id)
         if (!button) continue
-        if (unified && navigationRef.current.progress.current !== -1) {
+        if (carried || (unified && navigationRef.current.progress.current > -0.78)) {
           button.hidden = true
           const leader = host!.querySelector<SVGLineElement>(`[data-room-leader="${id}"]`)
           if (leader) leader.style.display = "none"
@@ -433,7 +470,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const pixelRatio = targetPixelRatio()
       if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio)
       const narrative = unified && navigationRef.current.mode !== "free"
-      const moved = narrative ? false : controls.update()
+      const moved = narrative || carried ? false : controls.update()
       const before = camera.position.clone()
       if (narrative) {
         directWorldCamera(camera, navigationRef.current.progress.current, world?.route)
@@ -454,6 +491,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       if (isReduced()) visibleTime = 0
       else if (document.documentElement.dataset.startupPhase === "ready") visibleTime += elapsed
       if (worldTime && !isReduced()) worldTime.value = visibleTime * SPECTRAL_PLAYBACK_RATE
+      if (isReduced()) warmedAt = -Infinity
+      steam?.(visibleTime - warmedAt, camera)
       homeLook.lerp(homePointer, -Math.expm1(-10 * dt))
       if (narrative && !isReduced()) {
         // Pointer observation moves the actual eye. Architecture, shoreline
@@ -483,6 +522,21 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       )
       // A 180 ms hop would fit in only three or four idle frames.
       let changing = Boolean(unified && !isReduced() && pose?.hopping)
+      if (pose) {
+        daylight.intensity = sunIntensity * (1 - 0.66 * pose.shade)
+        if (canvas!.dataset.weather !== pose.weather) canvas!.dataset.weather = pose.weather
+      }
+      if (carried) {
+        const step = isReduced() ? 1 : dt / 0.36
+        liftProgress = THREE.MathUtils.clamp(liftProgress + (returning ? -step : step), 0, 1)
+        carried.place(camera, THREE.MathUtils.smootherstep(liftProgress, 0, 1))
+        changing ||= returning || liftProgress < 1
+        if (returning && liftProgress === 0) {
+          finishInspection()
+          daylight.shadow.needsUpdate = true
+          update()
+        }
+      }
       const wallCamera = camera.position
       for (const wall of walls) {
         const outside = wallCamera[wall.axis] * wall.sign > (wall.axis === "x" ? 1.95 : 1.5)
@@ -524,11 +578,13 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
               child.material instanceof THREE.MeshBasicMaterial)
           )
             child.material.color.set(
-              active
-                ? 0xc7dcff
-                : child.material instanceof THREE.MeshBasicMaterial
-                  ? 0xd3dee7
-                  : 0xffffff,
+              child.name === "framed-cover"
+                ? 0xffffff
+                : active
+                  ? 0xc7dcff
+                  : child.material instanceof THREE.MeshBasicMaterial
+                    ? 0xd3dee7
+                    : 0xffffff,
             )
         })
       }
@@ -626,7 +682,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         returnStarted = performance.now()
       }
       previousFree = free
-      controls.enabled = interactive
+      controls.enabled = interactive && !carried
       controls.enableZoom = !latest.current.wheelNavigation || latest.current.rotationEnabled
       controls.enableDamping = !isReduced()
       canvas!.style.touchAction = mobile && !latest.current.rotationEnabled ? "pan-y" : "none"
@@ -671,61 +727,223 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       update()
     }
 
-    function hitAt(event: PointerEvent) {
-      if (!model) return null
-      if (unified && navigationRef.current.progress.current !== -1) return null
+    function setPointer(event: PointerEvent) {
       const rect = canvas!.getBoundingClientRect()
       pointer.set(
         ((event.clientX - rect.left) / rect.width) * 2 - 1,
         -((event.clientY - rect.top) / rect.height) * 2 + 1,
       )
+    }
+    function roomHit() {
+      if (!ready || !model || carried) return null
+      if (unified && navigationRef.current.progress.current >= 0) return null
       ray.setFromCamera(pointer, camera)
       const hit = closestHit()
-      return hit ? targetFor(hit.object) : null
+      if (!hit) return null
+      const id = targetFor(hit.object)
+      if (hit.object === library) {
+        const book = books.find(({ start, end }) => hit.face >= start && hit.face < end)
+        if (book) return { action: "take" as const, mesh: hit.object, book, title: book.title }
+      }
+      const title = id === "anime" ? frameTitle : id === "notes" ? "研究笔记" : null
+      if (title) return { action: "take" as const, mesh: hit.object, title }
+      if (id || !unified) return id
+      const item = deskHit(hit.object, ray.ray.at(hit.distance, worldPosition), true)
+      return item?.action === "coffee" && isReduced() ? null : item
     }
-    let pointerDown: { x: number; y: number; id: number } | null = null
+    function activateDesk(action: "lamp" | "coffee" | "erase") {
+      if (latest.current.paused || carried || navigationRef.current.progress.current >= 0) return
+      if (action === "lamp") {
+        const on = taskLight.intensity === 0
+        taskLight.intensity = on ? lampIntensity : 0
+        if (bulb) bulb.emissiveIntensity = on ? 1 : 0
+        setLampOn(on)
+      } else if (action === "coffee" && !isReduced()) {
+        steam ??= coffeeSteam(scene)
+        warmedAt = visibleTime
+      } else if (action === "erase") {
+        ink?.clear()
+        setMarked(false)
+      }
+      schedule()
+    }
+    function take(mesh: THREE.Mesh, title: string, book?: (typeof books)[number]) {
+      if (latest.current.paused) return
+      const switchingBooks = !!carried && !!book
+      if (carried && !switchingBooks) return
+      carried?.putBack()
+      carried = takeFromDesk(mesh, book)
+      scene.add(carried.object, carried.shade)
+      liftProgress = switchingBooks ? 1 : 0
+      returning = false
+      daylight.shadow.needsUpdate = true
+      highlight(null)
+      setHeld(title)
+      setBookNumber(book?.number ?? null)
+      drag.current = null
+      if (!inspection.current?.open) inspection.current?.showModal()
+      update()
+    }
+    function pickUp(item: number | "frame") {
+      const frame = targets.get("anime")
+      if (item === "frame" && frame instanceof THREE.Mesh) take(frame, frameTitle)
+      const book = books.find((entry) => entry.number === item)
+      if (library && book) take(library, book.title, book)
+    }
+    function turn(x: number, y: number) {
+      if (!carried || returning) return
+      carried.rotation.y += x
+      carried.rotation.x = THREE.MathUtils.clamp(carried.rotation.x + y, -Math.PI / 2, Math.PI / 2)
+      schedule()
+    }
+    function putBack() {
+      returning = true
+      schedule()
+    }
+    function finishInspection() {
+      if (!carried) return
+      carried.putBack()
+      carried = null
+      inspection.current?.close()
+      setHeld("")
+      setBookNumber(null)
+    }
+    function playableWorld() {
+      const nav = navigationRef.current
+      return ready &&
+        !latest.current.paused &&
+        !isReduced() &&
+        nav.mode === "narrative" &&
+        nav.progress.current >= 0
+        ? world
+        : null
+    }
+    function play(event: Event) {
+      const view = playableWorld()
+      if (!view || !(event instanceof CustomEvent)) return
+      const hit = event.detail === "bird" ? "bird" : view.pick(camera)
+      if (hit) view.interact(hit)
+    }
+    let pointerDown: {
+      x: number
+      y: number
+      id: number
+      gesture: "draw" | "water" | "bird" | "select"
+      item: ReturnType<typeof roomHit>
+    } | null = null
+    let lastSplash = 0
     let dragged = false
     function down(event: PointerEvent) {
       if (pointerDown || !event.isPrimary) {
         dragged = true
         return
       }
-      pointerDown = { x: event.clientX, y: event.clientY, id: event.pointerId }
+      if (event.button !== 0 || latest.current.paused) return
+      setPointer(event)
+      const view = playableWorld()
+      const hit = view?.pick(camera, pointer)
+      const item = view ? null : roomHit()
+      const drawing = item && typeof item !== "string" && item.action === "draw"
+      if (drawing) {
+        // Whiteboard strokes take priority over OrbitControls on this surface.
+        event.stopImmediatePropagation()
+        ink ??= whiteboardInk(scene)
+        ink.draw(item.u, item.v)
+        setMarked(true)
+        canvas!.dataset.projectNavigationBlocked = "true"
+        schedule()
+      }
+      if (view && hit) {
+        view.interact(hit)
+        lastSplash = event.timeStamp
+      }
+      if (hit || item) canvas!.setPointerCapture(event.pointerId)
+      pointerDown = {
+        x: event.clientX,
+        y: event.clientY,
+        id: event.pointerId,
+        item,
+        gesture: drawing ? "draw" : hit === "bird" ? "bird" : hit ? "water" : "select",
+      }
       dragged = false
     }
     function move(event: PointerEvent) {
-      homePointer.set(
-        (event.clientX / innerWidth - 0.5) * 2,
-        (event.clientY / innerHeight - 0.5) * 2,
-      )
-      if (
-        pointerDown &&
-        Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) > 6
-      )
-        dragged = true
+      setPointer(event)
+      homePointer.set(pointer.x, -pointer.y)
+      const view = playableWorld()
+      if (pointerDown && pointerDown.id === event.pointerId) {
+        if (pointerDown.gesture === "draw") {
+          const item = roomHit()
+          if (item && typeof item !== "string" && item.action === "draw") {
+            ink?.draw(item.u, item.v)
+            schedule()
+          } else ink?.lift()
+          return
+        }
+        const distance = Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y)
+        if (distance > 6) dragged = true
+        // Limit both spacing and frequency on high-rate mice. A stroke
+        // starting on water must never trigger the bird or a room object.
+        if (
+          view &&
+          pointerDown.gesture === "water" &&
+          distance >= 22 &&
+          event.timeStamp - lastSplash >= 75
+        ) {
+          const hit = view.pick(camera, pointer)
+          if (hit && hit !== "bird") {
+            view.interact(hit, true)
+            pointerDown.x = event.clientX
+            pointerDown.y = event.clientY
+            lastSplash = event.timeStamp
+          }
+        }
+      }
       if (event.pointerType === "mouse" && !pointerDown && !latest.current.paused) {
-        const id = hitAt(event)
-        highlight(id)
-        canvas!.style.cursor = id ? "pointer" : "grab"
+        const item = roomHit()
+        highlight(typeof item === "string" ? item : null)
+        canvas!.title =
+          typeof item === "object" && item?.action === "take"
+            ? `拿起 · ${item.title}${item.book ? " · " + item.book.author : ""}`
+            : ""
+        canvas!.style.cursor =
+          typeof item === "object" && item?.action === "draw"
+            ? "crosshair"
+            : item || view?.pick(camera, pointer)
+              ? "pointer"
+              : controls.enabled
+                ? "grab"
+                : "default"
       }
     }
     function up(event: PointerEvent) {
-      if (pointerDown?.id === event.pointerId && !dragged && !latest.current.paused) {
-        const id = hitAt(event)
-        if (id) latest.current.onChoose(id)
+      if (pointerDown?.id !== event.pointerId) return
+      if (pointerDown.gesture === "select" && !dragged && !latest.current.paused) {
+        // Resolve the object on press. The camera may have moved by release.
+        const item = pointerDown.item
+        if (typeof item === "string") latest.current.onChoose(item)
+        else if (item?.action === "take") take(item.mesh, item.title, item.book)
+        else if (item && item.action !== "draw") activateDesk(item.action)
       }
-      pointerDown = null
+      finishGesture()
       animateUntil = isReduced() ? 0 : performance.now() + 700
       schedule()
     }
-    function cancel() {
+    function finishGesture() {
+      if (pointerDown?.gesture === "draw") {
+        ink?.lift()
+        delete canvas!.dataset.projectNavigationBlocked
+      }
       pointerDown = null
+    }
+    function cancel() {
+      finishGesture()
       dragged = true
       highlight(null)
     }
     function leave() {
       homePointer.set(0, 0)
-      highlight(null)
+      cancel()
     }
     function visibility() {
       lastFrame = performance.now()
@@ -766,25 +984,28 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       clearTimeout(idleTimer)
       cancelAnimationFrame(frame)
       frame = 0
+      finishInspection()
       world?.dispose()
       latest.current.onError()
     }
     function change() {
       schedule()
     }
-    controller.current = { update, highlight }
+    controller.current = { update, highlight, activateDesk, pickUp, turn, putBack }
     controls.addEventListener("change", change)
     const scrollRoot = document.getElementById("app-scroll-root")
     scrollRoot?.addEventListener("home-project-frame", schedule)
+    scrollRoot?.addEventListener("home-interact", play)
     scrollRoot?.addEventListener("home-river-request", startRiver)
     window.addEventListener("online", retryRiver)
     window.addEventListener("site-startup-phase", schedule)
     reduceMedia.addEventListener("change", update)
-    canvas.addEventListener("pointerdown", down)
+    canvas.addEventListener("pointerdown", down, true)
     canvas.addEventListener("pointermove", move)
     canvas.addEventListener("pointerup", up)
     canvas.addEventListener("pointercancel", cancel)
     canvas.addEventListener("pointerleave", leave)
+    window.addEventListener("blur", leave)
     canvas.addEventListener("webglcontextlost", lost)
     document.addEventListener("visibilitychange", visibility)
     const observer = new ResizeObserver(resize)
@@ -841,6 +1062,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             mat.side = THREE.DoubleSide
             mat.toneMapped = mat instanceof THREE.MeshStandardMaterial
             if (mat instanceof THREE.MeshStandardMaterial) {
+              if (mat.name === "desk_lamp_arm_01_light") bulb = mat
               if (mat.aoMap) mat.aoMapIntensity = 1.35
               if (mat.emissiveMap) mat.emissiveIntensity = 0.42
               if (mat.name === "Pale oak floor") {
@@ -866,8 +1088,12 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
                     )
                   }
               }
-              if (mat.name === "Interior PBR surfaces" && object.parent?.name === "room")
+              if (mat.name === "Interior PBR surfaces" && object.parent?.name === "room") {
                 mat.color.set(0xead5ba)
+                library = object
+                books = findBooks(object.geometry)
+                bakedTextures.add(printSpines(mat))
+              }
             }
             for (const texture of Object.values(mat)) {
               if (!(texture instanceof THREE.Texture)) continue
@@ -907,6 +1133,25 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           basePositions.set(object, object.position.clone())
           anchors.set(id, anchor)
         }
+        // Keep the original wooden frame, mat and folding easel. Leave the
+        // inset landscape visible if the new print cannot be loaded.
+        const print = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.176, (0.176 * 765) / 540),
+          new THREE.MeshBasicMaterial({ toneMapped: false }),
+        )
+        print.name = "framed-cover"
+        print.position.set(0.108, 0, 0.024)
+        // The copy in hand shares this material, even if picked up before the JPEG loads.
+        print.material.visible = false
+        targets.get("anime")!.add(print)
+        print.material.map = new THREE.TextureLoader().load(
+          "/projects-room/243981-a9995ad20c29.jpg",
+          () => {
+            print.material.visible = true
+            schedule()
+          },
+        )
+        print.material.map.colorSpace = THREE.SRGBColorSpace
         // Give input and route changes a turn between geometry, shaders and uploads.
         await yieldToBrowser()
         if (disposed) return
@@ -950,14 +1195,17 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       controls.removeEventListener("change", change)
       controls.dispose()
       controller.current = null
-      canvas.removeEventListener("pointerdown", down)
+      carried?.putBack()
+      canvas.removeEventListener("pointerdown", down, true)
       canvas.removeEventListener("pointermove", move)
       canvas.removeEventListener("pointerup", up)
       canvas.removeEventListener("pointercancel", cancel)
       canvas.removeEventListener("pointerleave", leave)
+      window.removeEventListener("blur", leave)
       canvas.removeEventListener("webglcontextlost", lost)
       document.removeEventListener("visibilitychange", visibility)
       scrollRoot?.removeEventListener("home-project-frame", schedule)
+      scrollRoot?.removeEventListener("home-interact", play)
       scrollRoot?.removeEventListener("home-river-request", startRiver)
       window.removeEventListener("online", retryRiver)
       window.removeEventListener("site-startup-phase", schedule)
@@ -1000,6 +1248,138 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         data-home-artwork={navigation.enabled ? "loading" : undefined}
         aria-hidden="true"
       />
+      <dialog
+        className={styles.inspect}
+        ref={inspection}
+        aria-label={held || "查看物件"}
+        onCancel={(event) => {
+          event.preventDefault()
+          controller.current?.putBack()
+        }}
+        onKeyDown={(event) => {
+          event.stopPropagation()
+          if (event.target instanceof HTMLSelectElement) return
+          if (event.key.startsWith("Arrow")) {
+            event.preventDefault()
+            controller.current?.turn(
+              event.key === "ArrowLeft" ? -0.22 : event.key === "ArrowRight" ? 0.22 : 0,
+              event.key === "ArrowUp" ? -0.22 : event.key === "ArrowDown" ? 0.22 : 0,
+            )
+          }
+        }}
+        onPointerDown={(event) => {
+          if (event.target !== event.currentTarget || !event.isPrimary || event.button !== 0) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          drag.current = { x: event.clientX, y: event.clientY }
+        }}
+        onPointerMove={(event) => {
+          if (!drag.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+          controller.current?.turn(
+            (event.clientX - drag.current.x) * 0.012,
+            (event.clientY - drag.current.y) * 0.012,
+          )
+          drag.current = { x: event.clientX, y: event.clientY }
+        }}
+        onLostPointerCapture={() => {
+          drag.current = null
+        }}
+      >
+        <div data-home-project-controls>
+          {bookNumber !== null ? (
+            <select
+              aria-label="选择书架上的书"
+              value={bookNumber}
+              onChange={(event) => controller.current?.pickUp(Number(event.target.value))}
+            >
+              {bookshelf.map(([title, author], i) => (
+                <option key={i} value={i}>
+                  {String(i + 1).padStart(2, "0")}　{title} · {author}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <strong>{held}</strong>
+          )}
+          <span>拖动或用方向键旋转</span>
+          <button
+            type="button"
+            aria-label="向左转"
+            onClick={() => controller.current?.turn(-Math.PI / 4, 0)}
+          >
+            <RotateCcw size={17} aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="向右转"
+            onClick={() => controller.current?.turn(Math.PI / 4, 0)}
+          >
+            <RotateCw size={17} aria-hidden />
+          </button>
+          {held === frameTitle && <Link href="/anime">看番剧</Link>}
+          {held === "研究笔记" && <Link href="/blog">读笔记</Link>}
+          <button type="button" onClick={() => controller.current?.putBack()} title="Esc">
+            放回
+          </button>
+        </div>
+      </dialog>
+      {navigation.enabled && navigation.sceneStatus === "ready" && !held && (
+        <div
+          className={styles.deskTools}
+          role="group"
+          aria-label="书房互动"
+          data-home-project-controls
+        >
+          <button
+            type="button"
+            aria-pressed={lampOn}
+            onClick={() => controller.current?.activateDesk("lamp")}
+            title="也可以点击橙色台灯"
+          >
+            <LampDesk size={17} aria-hidden />
+            台灯
+          </button>
+          <button
+            type="button"
+            className={styles.coffee}
+            onClick={() => controller.current?.activateDesk("coffee")}
+            title="也可以点击桌上的咖啡杯"
+          >
+            <Coffee size={17} aria-hidden />
+            热咖啡
+          </button>
+          <button
+            type="button"
+            title="也可以直接点击书架上的任意一本书"
+            onClick={() => controller.current?.pickUp(0)}
+          >
+            <BookOpen size={17} aria-hidden />
+            拿本书
+          </button>
+          <button
+            type="button"
+            title="拿起书架上的相框"
+            onClick={() => controller.current?.pickUp("frame")}
+          >
+            <Frame size={17} aria-hidden />
+            相框
+          </button>
+          {marked ? (
+            <button
+              type="button"
+              onClick={() => controller.current?.activateDesk("erase")}
+              title="也可以点击白板下沿的板擦"
+            >
+              <Eraser size={17} aria-hidden />
+              擦除笔迹
+            </button>
+          ) : (
+            <span>
+              <PencilLine size={16} aria-hidden />
+              在白板上拖动书写
+            </span>
+          )}
+        </div>
+      )}
       <svg className={styles.leaders} aria-hidden="true">
         {roomTargets.map((id) => (
           <line key={id} data-room-leader={id} />

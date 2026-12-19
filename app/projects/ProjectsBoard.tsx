@@ -23,7 +23,7 @@ import {
   useHomeProjectNavigation,
   useHomeProjectState,
 } from "../../components/HomeProjectNavigation"
-import { projects, type Project, type RoomTarget } from "./projects"
+import { projects, type RoomTarget } from "./projects"
 import { sampleSpectralFamily, spectralParameterAt } from "../../lib/spectral-field"
 import styles from "./room.module.css"
 
@@ -38,8 +38,6 @@ const archiveCurves = Array.from({ length: 3 }, (_, index) =>
 const RoomScene = dynamic(() => import("./RoomScene"), { ssr: false })
 
 export default function ProjectsBoard() {
-  const { currentSong, isPlaying, togglePlay, musicStatus, retryMusic, initializeMusic } =
-    useMusic()
   const reducedMotion = useReducedMotion()
   const linkedNavigation = useHomeProjectNavigation()
   const { setFreeView, returnWindow, retryScene, sceneStatus } = useHomeProjectState()
@@ -52,14 +50,12 @@ export default function ProjectsBoard() {
   const [showLabels, setShowLabels] = useState(false)
   const [rotationEnabled, setRotationEnabled] = useState(false)
   const [resetKey, setResetKey] = useState(0)
-  const [selected, setSelected] = useState<Project | null>(null)
-  const [musicOpen, setMusicOpen] = useState(false)
+  const [detail, setDetail] = useState<RoomTarget | null>(null)
   const directory = useRef<HTMLDetailsElement>(null)
-  const panel = useRef<HTMLElement>(null)
   const returnFocus = useRef<HTMLElement | null>(null)
   const directoryToggle = useRef<HTMLElement>(null)
   const sceneActive = !staticView && status === "ready"
-  const panelOpen = selected !== null || musicOpen
+  const panelOpen = detail !== null
   const finishFreeView = useCallback(() => {
     setRotationEnabled(false)
     setResetKey((key) => key + 1)
@@ -88,8 +84,7 @@ export default function ProjectsBoard() {
     if ((staticView || status === "error") && directory.current) directory.current.open = true
   }, [staticView, status])
   const closePanel = useCallback(() => {
-    setSelected(null)
-    setMusicOpen(false)
+    setDetail(null)
     requestAnimationFrame(() => {
       const target = returnFocus.current
       if (target?.isConnected && !target.hidden && !target.closest("details:not([open])"))
@@ -97,18 +92,6 @@ export default function ProjectsBoard() {
       else directoryToggle.current?.focus({ preventScroll: true })
     })
   }, [])
-  useEffect(() => {
-    if (!panelOpen) return
-    panel.current?.focus({ preventScroll: true })
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault()
-        closePanel()
-      }
-    }
-    window.addEventListener("keydown", escape)
-    return () => window.removeEventListener("keydown", escape)
-  }, [panelOpen, closePanel])
   const choose = useCallback(
     (target: RoomTarget) => {
       if (target === "notes" || target === "anime") {
@@ -117,12 +100,10 @@ export default function ProjectsBoard() {
       }
       returnFocus.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null
-      setMusicOpen(target === "headphones")
-      if (target === "headphones") initializeMusic()
-      setSelected(projects.find((project) => project.id === target) ?? null)
+      setDetail(target)
       if (directory.current) directory.current.open = false
     },
-    [router, initializeMusic],
+    [router],
   )
   const ready = useCallback(() => setStatus("ready"), [])
   const failed = useCallback(() => {
@@ -327,92 +308,108 @@ export default function ProjectsBoard() {
             </>
           )}
         </p>
-        {panelOpen && (
-          <aside
-            ref={panel}
-            className={styles.panel}
-            role="dialog"
-            aria-modal="false"
-            aria-labelledby="room-detail-title"
-            tabIndex={-1}
-          >
-            <button
-              type="button"
-              className={styles.close}
-              onClick={closePanel}
-              aria-label="关闭详情"
-            >
-              <X size={20} />
-            </button>
-            {selected ? (
-              <>
-                <p className={styles.eyebrow}>{selected.contribution ? "开源协作" : "项目"}</p>
-                <div className={styles.detailIllustration} aria-hidden="true">
-                  <svg className={styles.archiveMotif} viewBox="0 0 320 168" fill="none">
-                    {archiveCurves.map((path, index) => (
-                      <path key={index} d={path} />
-                    ))}
-                  </svg>
-                  <span>{String(projects.indexOf(selected) + 1).padStart(2, "0")}</span>
-                  <small>{selected.object}</small>
-                </div>
-                <p className={styles.category}>{selected.category}</p>
-                <h2 id="room-detail-title">{selected.name}</h2>
-                <p className={styles.description}>{selected.description}</p>
-                <ul className={styles.tags} aria-label="技术标签">
-                  {selected.tags.map((tag) => (
-                    <li key={tag}>{tag}</li>
-                  ))}
-                </ul>
-                {selected.contribution && (
-                  <p className={styles.contributionNote}>
-                    这里记录我参与的工作，完整项目由上游社区维护。
-                  </p>
-                )}
-                <a
-                  className={styles.primaryLink}
-                  href={selected.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {selected.contribution ? "查看上游仓库" : "打开项目仓库"}
-                  <ArrowUpRight size={17} />
-                </a>
-                <p className={styles.panelFoot}>窗边的一项工作 · 持续记录中</p>
-              </>
-            ) : (
-              <>
-                <p className={styles.eyebrow}>日常</p>
-                <div className={styles.detailIllustration} aria-hidden="true">
-                  <Headphones size={58} strokeWidth={1} />
-                </div>
-                <h2 id="room-detail-title">桌边的音乐</h2>
-                <p className={styles.description}>
-                  {musicStatus === "loading"
-                    ? "正在加载音乐…"
-                    : musicStatus === "error"
-                      ? "音乐暂时无法加载"
-                      : currentSong?.name || currentSong?.title || "暂无可播放音乐"}
-                </p>
-                {musicStatus === "ready" && (currentSong?.artist || currentSong?.author) && (
-                  <p className={styles.category}>{currentSong?.artist || currentSong?.author}</p>
-                )}
-                {musicStatus === "ready" && (
-                  <button type="button" className={styles.primaryLink} onClick={togglePlay}>
-                    {isPlaying ? <Pause size={17} /> : <Play size={17} />}
-                    {isPlaying ? "暂停播放" : "继续播放"}
-                  </button>
-                )}
-                {(musicStatus === "error" || musicStatus === "empty") && (
-                  <button type="button" className={styles.primaryLink} onClick={retryMusic}>
-                    <RotateCcw size={17} /> 重试
-                  </button>
-                )}
-              </>
-            )}
-          </aside>
-        )}
+        {detail && <RoomDetail target={detail} closePanel={closePanel} />}
       </section>
     </main>
+  )
+}
+
+// The same panel can open while the camera is turning, before /projects mounts.
+export function RoomDetail({ target, closePanel }: { target: RoomTarget; closePanel: () => void }) {
+  const { currentSong, isPlaying, togglePlay, musicStatus, retryMusic, initializeMusic } =
+    useMusic()
+  const selected = projects.find((project) => project.id === target)
+  const panel = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (target === "headphones") initializeMusic()
+    panel.current?.focus({ preventScroll: true })
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault()
+        closePanel()
+      }
+    }
+    window.addEventListener("keydown", escape)
+    return () => window.removeEventListener("keydown", escape)
+  }, [target, initializeMusic, closePanel])
+  return (
+    <aside
+      ref={panel}
+      className={styles.panel}
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby="room-detail-title"
+      tabIndex={-1}
+    >
+      <button type="button" className={styles.close} onClick={closePanel} aria-label="关闭详情">
+        <X size={20} />
+      </button>
+      {selected ? (
+        <>
+          <p className={styles.eyebrow}>{selected.contribution ? "开源协作" : "项目"}</p>
+          <div className={styles.detailIllustration} aria-hidden="true">
+            <svg className={styles.archiveMotif} viewBox="0 0 320 168" fill="none">
+              {archiveCurves.map((path, index) => (
+                <path key={index} d={path} />
+              ))}
+            </svg>
+            <span>{String(projects.indexOf(selected) + 1).padStart(2, "0")}</span>
+            <small>{selected.object}</small>
+          </div>
+          <p className={styles.category}>{selected.category}</p>
+          <h2 id="room-detail-title">{selected.name}</h2>
+          <p className={styles.description}>{selected.description}</p>
+          <ul className={styles.tags} aria-label="技术标签">
+            {selected.tags.map((tag) => (
+              <li key={tag}>{tag}</li>
+            ))}
+          </ul>
+          {selected.contribution && (
+            <p className={styles.contributionNote}>
+              这里记录我参与的工作，完整项目由上游社区维护。
+            </p>
+          )}
+          <a
+            className={styles.primaryLink}
+            href={selected.href}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {selected.contribution ? "查看上游仓库" : "打开项目仓库"}
+            <ArrowUpRight size={17} />
+          </a>
+          <p className={styles.panelFoot}>窗边的一项工作 · 持续记录中</p>
+        </>
+      ) : (
+        <>
+          <p className={styles.eyebrow}>日常</p>
+          <div className={styles.detailIllustration} aria-hidden="true">
+            <Headphones size={58} strokeWidth={1} />
+          </div>
+          <h2 id="room-detail-title">桌边的音乐</h2>
+          <p className={styles.description}>
+            {musicStatus === "loading"
+              ? "正在加载音乐…"
+              : musicStatus === "error"
+                ? "音乐暂时无法加载"
+                : currentSong?.name || currentSong?.title || "暂无可播放音乐"}
+          </p>
+          {musicStatus === "ready" && (currentSong?.artist || currentSong?.author) && (
+            <p className={styles.category}>{currentSong?.artist || currentSong?.author}</p>
+          )}
+          {musicStatus === "ready" && (
+            <button type="button" className={styles.primaryLink} onClick={togglePlay}>
+              {isPlaying ? <Pause size={17} /> : <Play size={17} />}
+              {isPlaying ? "暂停播放" : "继续播放"}
+            </button>
+          )}
+          {(musicStatus === "error" || musicStatus === "empty") && (
+            <button type="button" className={styles.primaryLink} onClick={retryMusic}>
+              <RotateCcw size={17} /> 重试
+            </button>
+          )}
+        </>
+      )}
+    </aside>
   )
 }
