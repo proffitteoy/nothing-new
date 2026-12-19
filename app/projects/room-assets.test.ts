@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import sharp from "sharp"
 import { projects, roomTargets } from "./projects"
+import { coffeeSteam, deskHit, findBooks, takeFromDesk } from "./desk"
+import { bookshelf } from "./books"
 import { directWorldCamera } from "../../lib/world-camera"
 import { decodeProjectRoom } from "../../scripts/project-room-test-utils"
 
@@ -128,6 +130,38 @@ test("resting assemblies keep surface contact and distinct orientations in the s
       `${name} keeps its authored resting angle`,
     )
   }
+})
+
+test("desk interactions stay on the lamp, cup and writing surface and leave orbit drags alone", () => {
+  const group = new THREE.Group()
+  group.name = "room"
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial())
+  group.add(mesh)
+  const point = new THREE.Vector3(-1.0843, 0.82, -0.3987)
+  assert.equal(deskHit(mesh, point, false)?.action, "coffee")
+  assert.equal(deskHit(mesh, point.setY(0.74), true), null)
+  const lamp = asset.materials.find((m: { name: string }) => m.name === "desk_lamp_arm_01")
+  mesh.material.name = lamp.name
+  assert.equal(deskHit(mesh, point, false)?.action, "lamp")
+  group.remove(mesh)
+  mesh.material.name = "Interior PBR surfaces"
+  mesh.name = "wall_back"
+  point.set(1.12, 1.88, -1.5385)
+  assert.deepEqual(deskHit(mesh, point, true), { action: "draw", u: 0.5, v: 0.5 })
+  assert.equal(deskHit(mesh, point, false), null)
+  assert.equal(deskHit(mesh, point.setX(0.38), true), null)
+  assert.equal(deskHit(mesh, point.set(1.52, 1.45, -1.49), true)?.action, "erase")
+
+  const scene = new THREE.Scene()
+  const update = coffeeSteam(scene)
+  const camera = new THREE.PerspectiveCamera()
+  directWorldCamera(camera, -1)
+  update(0.6, camera)
+  const steam = scene.getObjectByName("coffee-steam") as THREE.Mesh
+  assert.ok(steam.visible)
+  assert.ok(steam.position.distanceTo(new THREE.Vector3(-1.0843, 0.851, -0.3987)) < 0.001)
+  update(5, camera)
+  assert.ok(!steam.visible)
 })
 
 test("phone framing includes the paper area and side cabinet entrances", () => {
@@ -359,29 +393,84 @@ test("the authored keyboard uses an ANSI layout with a populated reference libra
   assert.ok(details.books.every((book) => book.title.length > 0))
 })
 
-test("BVH selection agrees with independent triangle raycasts on the shipped room", () => {
-  function attribute(index: number, size: number) {
-    const accessor = asset.accessors[index]
-    const view = asset.bufferViews[accessor.bufferView]
-    const data = new Float32Array(accessor.count * size)
-    const elementBytes = accessor.componentType === 5123 ? 2 : 4
-    for (let i = 0; i < accessor.count; i++) {
-      for (let axis = 0; axis < size; axis++) {
-        const offset =
-          (view.byteOffset ?? 0) +
-          (accessor.byteOffset ?? 0) +
-          i * (view.byteStride ?? size * elementBytes) +
-          axis * elementBytes
-        data[i * size + axis] =
-          accessor.componentType === 5126
-            ? binary.readFloatLE(offset)
-            : accessor.componentType === 5123
-              ? binary.readUInt16LE(offset)
-              : binary.readUInt32LE(offset)
-      }
+function attribute(index: number, size: number) {
+  const accessor = asset.accessors[index]
+  const view = asset.bufferViews[accessor.bufferView]
+  const data = new Float32Array(accessor.count * size)
+  const elementBytes = accessor.componentType === 5123 ? 2 : 4
+  for (let i = 0; i < accessor.count; i++) {
+    for (let axis = 0; axis < size; axis++) {
+      const offset =
+        (view.byteOffset ?? 0) +
+        (accessor.byteOffset ?? 0) +
+        i * (view.byteStride ?? size * elementBytes) +
+        axis * elementBytes
+      data[i * size + axis] =
+        accessor.componentType === 5126
+          ? binary.readFloatLE(offset)
+          : accessor.componentType === 5123
+            ? binary.readUInt16LE(offset)
+            : binary.readUInt32LE(offset)
     }
-    return data
   }
+  return data
+}
+
+test("each printed spine identifies one complete, removable volume in the shipped study", () => {
+  const room = asset.nodes.find((node: { name: string }) => node.name === "room")
+  const primitive = asset.meshes[room.mesh].primitives.find(
+    (part: { material: number }) => asset.materials[part.material].name === "Interior PBR surfaces",
+  )
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute(
+    "position",
+    new THREE.BufferAttribute(attribute(primitive.attributes.POSITION, 3), 3),
+  )
+  geometry.setAttribute(
+    "uv",
+    new THREE.BufferAttribute(attribute(primitive.attributes.TEXCOORD_0, 2), 2),
+  )
+  geometry.setIndex(Array.from(attribute(primitive.indices, 1)))
+  const library = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial())
+  library.position.fromArray(room.translation)
+  const original = geometry.index!.array.slice()
+  const books = findBooks(geometry)
+  assert.equal(books.length, 36)
+  assert.equal(new Set(bookshelf.map((item) => item.join("/"))).size, books.length)
+  assert.deepEqual(
+    books.map((book) => book.number),
+    bookshelf.map((_, i) => i),
+  )
+  const camera = new THREE.PerspectiveCamera()
+  for (const [i, book] of books.entries()) {
+    assert.ok(!i || books[i - 1].end <= book.start)
+    const held = takeFromDesk(library, book)
+    const mesh = held.object.children[0] as THREE.Mesh
+    const size = mesh.geometry.boundingBox!.getSize(new THREE.Vector3())
+    assert.ok(size.x > 0.024 && size.x < 0.056, book.title)
+    assert.ok(size.y > 0.21 && size.y < 0.31, book.title)
+    assert.ok(size.z > 0.229 && size.z < 0.256, book.title)
+    assert.equal(new Set(geometry.index!.array.slice(book.start * 3, book.end * 3)).size, 1)
+    held.place(camera, 0)
+    held.object.updateMatrixWorld()
+    const vertex = new THREE.Vector3()
+    for (let j = 0; j < mesh.geometry.attributes.position.count; j++) {
+      const before = vertex
+        .fromBufferAttribute(geometry.attributes.position, original[book.start * 3 + j])
+        .applyMatrix4(library.matrixWorld)
+      const back = new THREE.Vector3()
+        .fromBufferAttribute(mesh.geometry.attributes.position, j)
+        .applyMatrix4(mesh.matrixWorld)
+      assert.ok(back.distanceTo(before) < 1e-5, book.title)
+    }
+    held.putBack()
+    assert.deepEqual(geometry.index!.array, original, book.title)
+  }
+  geometry.dispose()
+  library.material.dispose()
+})
+
+test("BVH selection agrees with independent triangle raycasts on the shipped room", () => {
   let hits = 0
   for (const primitive of asset.meshes.flatMap(
     (mesh: { primitives: { indices?: number; attributes: { POSITION: number } }[] }) =>

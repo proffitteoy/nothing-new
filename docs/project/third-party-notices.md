@@ -6,6 +6,11 @@ title: 第三方代码与授权说明
 
 本仓库整体采用 GPL-3.0-only。下列第三方代码继续保留其原始版权声明与许可证文本。
 
+## 研究小屋的相框和书架（2026-12-19）
+
+- 相框复用[本站番剧库中《终将成为你》的封面](https://nothing-new.cn/anime/blob/covers/243981-a9995ad20c29.jpg)，对应 [Bangumi 条目 243981](https://bgm.tv/subject/243981)。[本地副本](../../public/projects-room/243981-a9995ad20c29.jpg) 沿用 540 × 765 的原始 JPEG，保留完整画幅和片名。原作及动画图像权利归原权利人所有，参见[动画官网](https://yagakimi.com/)。此图片不适用仓库代码许可证。
+- 书脊和封面的版式及曲线由 [books.ts](../../app/projects/books.ts) 绘制。36 个书位按书名与作者对应，书目手工整理自站主提供的教材清单及 21 条 Zotero 图书记录。书架不附原书封面、正文、读书批注或阅读状态。
+
 ## 河谷与书房插画（2026-12-15）
 
 - `public/journal-river.webp` 和 `public/journal-sketches.webp` 由内置 imagegen 根据本站河谷、书房及栏目主题生成，转码为 WebP 后随站点提供。
