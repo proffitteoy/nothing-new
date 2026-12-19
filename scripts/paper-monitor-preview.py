@@ -1,59 +1,73 @@
-"""Capture the real TDA weekly cover, contents and reader before/after renewal.
+"""Check the paper library with locally compiled weekly reports, or capture both layouts.
 
-Optional Python Playwright and Pillow.
-Raw captures and check results stay in the ignored .sync/tmp-paper-monitor/.
+Requires Python Playwright. Only --compare needs Pillow.
+Captures stay in the ignored .sync/tmp-paper-monitor/.
 """
 
 import argparse
 import json
 import subprocess
+from datetime import date, timedelta
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
+from playwright.sync_api import expect, sync_playwright
 
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--url", default="http://127.0.0.1:3110")
 parser.add_argument("--stage", choices=["before", "after"], required=True)
 parser.add_argument("--browser", help="Optional Chromium executable")
-parser.add_argument("--check-only", action="store_true")
-parser.add_argument("--check-updates", action="store_true", help="Check delayed updates in the desktop sidebar")
+parser.add_argument("--check-only", action="store_true", help="Run checks without writing files")
+parser.add_argument("--check-updates", action="store_true", help="Run only delayed archive and failure checks")
 parser.add_argument("--compare", action="store_true", help="Build two compact review sheets from both stages")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 output = root / ".sync/tmp-paper-monitor" / args.stage
-output.mkdir(parents=True, exist_ok=True)
 observed_errors = []
+motions = ["no-preference", "reduce"]
+entry_selector = 'ol button[aria-controls="paper-library-preview"]'
+issues = 'nav[aria-label="周报期数"]'
+issue = '[aria-label="本期周报"]'
+reader_id = "#paper-library-preview"
 
 
-def visit(browser, width, theme, reduced="reduce", intercept=None):
+def local_reports():
+    return json.loads(subprocess.check_output([
+        "node", "--import", "tsx", "--input-type=module", "-e", """
+        import {readFileSync} from 'node:fs'
+        import {compilePaperReports} from './lib/papers.ts'
+        const source = JSON.parse(readFileSync('./data/tda-reports.json', 'utf8'))
+        process.stdout.write(JSON.stringify(await compilePaperReports(source)))
+        """,
+    ], cwd=root, encoding="utf-8"))
+
+
+def check_dates(page, snapshot, current):
+    expect(page.locator(issues + " time")).to_have_text([report["date"] for report in snapshot])
+    expect(page.locator(issues + ' [aria-pressed="true"] time')).to_have_text(current)
+
+
+def visit(browser, width, motion="reduce", intercept=None):
     context = browser.new_context(
         viewport={"width": width, "height": 900 if width >= 768 else 844},
-        device_scale_factor=1, reduced_motion=reduced,
+        device_scale_factor=1, reduced_motion=motion,
         is_mobile=width < 768, has_touch=width < 768,
     )
-    context.add_init_script(f"""
-        localStorage.setItem('blog-theme', '{theme}');
-        localStorage.setItem('blog-theme-override-until', String(Date.now() + 86400000));
-    """)
-    if intercept:
-        context.route("**/api/papers", intercept)
+    context.route("**/api/music?*", lambda r: r.fulfill(json=[]))
+    context.route("**/anime/latest.json", lambda r: r.fulfill(json={"snapshot": "/__anime.json"}))
+    context.route("**/__anime.json", lambda r: r.fulfill(json={"version": 1, "username": "test", "items": []}))
+    context.route("**/api/papers?latest=1", lambda r: r.fulfill(json={"reports": reports[:1]}))
+    context.route("**/api/papers", intercept or (lambda r: r.fulfill(json={"reports": reports})))
     page = context.new_page()
     page.on("pageerror", lambda error: observed_errors.append(str(error)))
-    response = page.goto(args.url, wait_until="domcontentloaded", timeout=60000)
-    assert response and response.ok, "Home did not load"
+    with page.expect_request("**/api/papers", timeout=60000):
+        response = page.goto(args.url.rstrip("/") + "/papers", wait_until="domcontentloaded", timeout=60000)
+        assert response and response.ok, "Paper library did not load"
     page.wait_for_function("document.documentElement.classList.contains('splash-seen')")
-    try:
-        page.wait_for_load_state("networkidle", timeout=10000)
-    except PlaywrightTimeoutError:
-        pass  # Other home components can still be fetching live music/images.
-    entry = page.get_by_role("button", name="打开 TDA 论文周报", exact=True)
-    entry.scroll_into_view_if_needed()
-    page.wait_for_function("""() => {
-        const image = document.querySelector('img[src*="profile-studio"]');
-        return image?.complete && image.naturalWidth > 0;
-    }""")
-    return context, page, entry
+    expect(page.get_by_role("button", name="TDA 周报", exact=True)).to_have_attribute("aria-pressed", "true")
+    if intercept is None:
+        check_dates(page, reports, reports[0]["date"])
+    return context, page, page.locator(reader_id)
 
 
 def fits(page, container):
@@ -61,137 +75,175 @@ def fits(page, container):
     assert container.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), "Reading column overflow"
 
 
-def check(browser):
-    # Real reports: no request interception in the viewport matrix or content checks.
-    for theme in ["light", "dark"]:
-        context, page, entry = visit(browser, 1440, theme, reduced="no-preference")
-        issue, reader = page.locator("#tda-issue-dialog"), page.locator("#tda-paper-dialog")
-        buttons = issue.locator('button[aria-controls="tda-paper-dialog"]')
+def same_html(locator, html):
+    return locator.evaluate("""(el, html) => {
+        const expected = document.createElement('div'); expected.innerHTML = html;
+        if (el.closest('dialog')) {
+            expected.querySelectorAll('a[href]:not([href^="#"])').forEach(a => {
+                a.target = '_blank'; a.rel = 'noopener noreferrer';
+            });
+        }
+        return el.innerHTML === expected.innerHTML;
+    }""", html)
+
+
+def check_contents(page, reader):
+    buttons = page.locator(entry_selector)
+    overview = page.locator(issue)
+    for report in reports:
+        day, papers = report["date"], report["papers"]
+        page.locator(issues).get_by_text(day, exact=True).click()
+        expect(overview).to_contain_text(f"{day} · {len(papers)} 篇选读")
+        sections = list(filter(None, [report["introduction"], report["conclusion"]]))
+        expect(overview.locator("details")).to_have_count(int(bool(sections)))
+        if sections:
+            assert overview.locator("details").get_attribute("open") is None
+            overview.locator("summary").click()
+            actual = overview.locator("details > div > div")
+            expect(actual).to_have_count(len(sections))
+            for index, html in enumerate(sections):
+                assert same_html(actual.nth(index), html), "Overview content changed"
+            overview.locator("summary").click()
+        for index, paper in enumerate(papers):
+            if index == buttons.count():
+                page.get_by_role("button", name="再看 30 篇").click()
+            button = buttons.nth(index)
+            expect(button.get_by_text(paper["title"], exact=True)).to_be_visible()
+            button.click()
+            expect(reader.locator("#library-paper-title")).to_have_text(paper["title"])
+            priority = f" · 阅读优先级 {paper['priority']}" if paper["priority"] else ""
+            expect(reader.locator("details[open] summary")).to_have_text(day + priority)
+            assert same_html(reader.locator("details[open] > div > div"), paper["html"]), "Paper HTML changed"
+            source = reader.get_by_role("link", name="阅读原文", exact=True)
+            if paper["url"]:
+                expect(source).to_have_attribute("href", paper["url"])
+                expect(source).to_have_attribute("target", "_blank")
+                expect(source).to_have_attribute("rel", "noopener noreferrer")
+            else:
+                expect(source).to_have_count(0)
+            reader.get_by_role("button", name="关闭论文预览").click()
+            expect(button).to_be_focused()
+            check_dates(page, reports, day)
+        expect(buttons).to_have_count(len(papers))
+        print(f"PASS {day}: {len(papers)} titles, priorities, HTML, sources, overview and return context", flush=True)
+    search = page.get_by_role("searchbox", name="搜索论文")
+    title = reports[-1]["papers"][0]["title"]
+    search.fill("___unmatched_weekly_paper___")
+    expect(buttons).to_have_count(0)
+    expect(page.get_by_text("没有找到论文", exact=True)).to_be_visible()
+    search.fill(title)
+    expect(buttons.first.get_by_text(title, exact=True)).to_be_visible()
+    search.clear()
+    expect(page.get_by_text("没有找到论文", exact=True)).to_have_count(0)
+
+
+def check_layout(browser):
+    for motion in motions:
+        context, page, reader = visit(browser, 1440, motion)
+        buttons = page.locator(entry_selector)
+        close = reader.get_by_role("button", name="关闭论文预览")
+        scroll_root = page.locator("#app-scroll-root")
         for width in [1440, 1280, 768, 390, 320]:
             page.set_viewport_size({"width": width, "height": 900 if width >= 768 else 844})
-            entry.scroll_into_view_if_needed()
-            height = entry.bounding_box()["height"]
-            assert height == (340 if width >= 1024 else 320 if width >= 640 else 300), height
-            page.keyboard.press("Tab")  # Establish keyboard modality before checking :focus-visible.
-            entry.focus()
-            assert entry.evaluate("el => getComputedStyle(el).outlineStyle") != "none"
-            page.keyboard.press("Enter")
-            issue.wait_for(state="visible")
-            fits(page, issue.locator('[class*="reading"]'))
-            assert issue.get_by_role("button", name="关闭周报").evaluate("el => el === document.activeElement")
+            fits(page, page.locator('[aria-label="论文目录"]'))
             bounds = [b.bounding_box() for b in buttons.all()]
             assert len({round(b["x"]) for b in bounds}) == 1, "Contents must be one column"
-            assert all(bounds[i]["y"] < bounds[i + 1]["y"] for i in range(len(bounds) - 1))
-            assert buttons.first.get_by_text("A minimising principle for interval covers of zigzag persistence modules", exact=True).is_visible()
-            buttons.first.click()
-            reader.wait_for(state="visible")
-            article = reader.locator("article")
-            fits(page, article)
-            assert page.locator("dialog[open]").count() == 2
-            assert reader.get_by_role("button", name="返回本期论文").evaluate("el => el === document.activeElement")
+            assert all(a["y"] < b["y"] for a, b in zip(bounds, bounds[1:]))
+            expect(buttons.first.get_by_text(reports[0]["papers"][0]["title"], exact=True)).to_be_visible()
+            page.keyboard.press("Tab")
+            buttons.first.focus()
+            assert buttons.first.evaluate("el => getComputedStyle(el).outlineStyle") != "none"
+            page.keyboard.press("Enter")
+            expect(close).to_be_focused()
+            fits(page, reader.locator("article"))
+            expect(page.locator("dialog[open]")).to_have_count(1)
+            expect(scroll_root).to_have_css("overflow-y", "hidden")
+            if motion == "reduce":
+                expect(close).to_have_css("transition-property", "none")
+                expect(buttons.first).to_have_css("transition-property", "none")
             page.keyboard.press("Shift+Tab")
             # Native dialogs may traverse browser chrome (activeElement becomes body).
-            # The invariant is that neither the lower dialog nor the page can take focus.
             assert reader.evaluate("el => el.contains(document.activeElement) || document.activeElement === document.body")
-            assert buttons.first.evaluate("el => { el.focus(); return el !== document.activeElement; }"), "Lower dialog took focus"
-            reader.get_by_role("button", name="返回本期论文").focus()
+            assert buttons.first.evaluate("el => { el.focus(); return el !== document.activeElement; }")
+            close.focus()
             page.keyboard.press("Escape")
-            reader.wait_for(state="hidden")
-            assert issue.is_visible() and buttons.first.evaluate("el => el === document.activeElement")
-            page.screenshot(path=str(output / f"matrix-{width}-{theme}-contents.jpg"), quality=80)
-            issue.get_by_role("button", name="关闭周报").click()
-            issue.wait_for(state="hidden")
-            assert entry.evaluate("el => el === document.activeElement")
-            assert page.locator("#app-scroll-root").evaluate("el => el.style.overflowY") != "hidden"
-            print(f"PASS {width}/{theme}: cover height, full titles, single column, reader bounds, focus, Escape", flush=True)
-        if theme == "light":
-            response = page.request.get(args.url + "/api/papers")
-            assert response.ok
-            reports = response.json()["reports"]
-            assert [(r["date"], len(r["papers"])) for r in reports] == [("2026-11-02", 6), ("2026-10-30", 3)]
-            entry.click()
-            assert issue.get_by_role("combobox").locator("option").evaluate_all("els => els.map(el => el.value)") == [r["date"] for r in reports]
-            for report in reports:
-                issue.get_by_role("combobox").select_option(report["date"])
-                assert buttons.count() == len(report["papers"])
-                assert issue.get_by_text(f"本期 {len(report['papers'])} 篇选读", exact=True).count() == 1
-                assert issue.locator("details").get_attribute("open") is None
-                issue.locator("summary").click()
-                actual_overview = issue.locator('[class*="prose"]')
-                for index, html in enumerate(filter(None, [report["introduction"], report["conclusion"]])):
-                    assert same_html(actual_overview.nth(index), html), "Overview content changed"
-                issue.locator("summary").click()
-                for index, paper in enumerate(report["papers"]):
-                    assert buttons.nth(index).get_by_text(paper["title"], exact=True).count() == 1
-                    if paper["priority"]:
-                        assert buttons.nth(index).get_by_text(f"阅读优先级 · {paper['priority']}", exact=True).count() == 1
-                    buttons.nth(index).click()
-                    reader.wait_for(state="visible")
-                    assert reader.locator("#tda-paper-title").inner_text() == paper["title"]
-                    assert same_html(reader.locator('[class*="prose"]'), paper["html"]), "Paper HTML changed"
-                    source = reader.get_by_role("link", name="阅读原文")
-                    if paper["url"]:
-                        assert source.get_attribute("href") == paper["url"]
-                        assert source.get_attribute("target") == "_blank"
-                        source.scroll_into_view_if_needed()
-                    reader.get_by_role("button", name="返回本期论文").click()
-                    reader.wait_for(state="hidden")
-                    assert issue.get_by_role("combobox").input_value() == report["date"]
-                print(f"PASS {report['date']}: every title, priority, HTML, source URL, overview and return context", flush=True)
-            issue.get_by_role("button", name="关闭周报").click()
+            expect(reader).to_be_hidden()
+            expect(buttons.first).to_be_focused()
+            expect(scroll_root).not_to_have_css("overflow-y", "hidden")
+            print(f"PASS {width}/{motion}: single column, reader bounds, focus, scroll lock and Escape", flush=True)
+        if motion == motions[0]:
+            check_contents(page, reader)
         context.close()
 
-    # Explicit failure, delayed-update and rich-text fixtures are separate from screenshots.
-    context, page, entry = visit(browser, 390, "dark", intercept=lambda route: route.fulfill(status=503, body="Unavailable"))
-    entry.tap()
-    issue, reader = page.locator("#tda-issue-dialog"), page.locator("#tda-paper-dialog")
-    assert "暂时无法检查更新" in issue.get_by_role("status").inner_text()
-    assert issue.locator('button[aria-controls="tda-paper-dialog"]').count() == 6
-    issue.locator('button[aria-controls="tda-paper-dialog"]').first.tap()
-    page.touchscreen.tap(2, 2)
-    reader.wait_for(state="hidden")
-    assert issue.is_visible()
-    page.touchscreen.tap(2, 2)
-    issue.wait_for(state="hidden")
-    entry.focus()
-    page.keyboard.press("Space")
-    issue.wait_for(state="visible")
-    page.keyboard.press("Escape")
-    issue.wait_for(state="hidden")
-    context.close()
-    print("PASS failed request: saved reports, honest status; touch/backdrop/Space close only top dialog", flush=True)
 
-    pending = []
-    context, page, entry = visit(browser, 320, "light", intercept=lambda route: pending.append(route))
-    issue, reader = page.locator("#tda-issue-dialog"), page.locator("#tda-paper-dialog")
-    entry.click()
-    issue.locator('button[aria-controls="tda-paper-dialog"]').first.click()
-    assert pending, "Update request not intercepted"
-    fixture = json.loads(json.dumps(reports[0]))
-    fixture.update(date="2026-11-03", introduction="", conclusion="")
-    fixture["papers"] = [dict(reports[0]["papers"][0], priority="", url=None)]
-    with page.expect_response("**/api/papers"):
-        pending[0].fulfill(json={"reports": [fixture]})
-    # Wait for fetch's state update without relying on an arbitrary timer.
-    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-    assert "2026.11.02" in reader.inner_text(), "An update interrupted reading"
-    page.keyboard.press("Escape")
-    reader.wait_for(state="hidden")
-    assert issue.get_by_role("combobox").input_value() == "2026-11-02"
-    issue.get_by_role("button", name="关闭周报").click()
-    page.wait_for_function("document.querySelector('button[aria-controls=\"tda-issue-dialog\"]').innerText.includes('2026.11.03')")
-    entry.click()
-    assert issue.locator("details").count() == 0
-    assert issue.locator('[class*="priority"]').count() == 0
-    issue.locator('button[aria-controls="tda-paper-dialog"]').first.click()
-    assert reader.get_by_role("link", name="阅读原文").count() == 0
+def check_updates(browser):
+    latest = reports[0]
+    next_day = (date.fromisoformat(latest["date"]) + timedelta(days=7)).isoformat()
+    next_issue = dict(latest, date=next_day, introduction="", conclusion="",
+                      papers=[dict(latest["papers"][0], priority="", url=None, html="<p>Sample</p>")])
+    # Change the selected paper in the archive to catch accidental replacement mid-read.
+    updated = dict(latest, papers=[dict(latest["papers"][0], html="<p>Updated</p>"), *latest["papers"][1:]])
+    snapshot = [next_issue, updated, *reports[1:]]
+    for close in [None, "button", "Escape", "backdrop"]:
+        pending = []
+        context, page, reader = visit(browser, 320 if close is None else 1440, intercept=pending.append)
+        check_dates(page, reports[:1], latest["date"])
+        button = page.locator(entry_selector).first
+        if close:
+            button.click()
+            article = reader.locator("article").inner_html()
+        pending.pop().fulfill(json={"reports": snapshot})
+        check_dates(page, snapshot, latest["date"] if close else next_day)
+        if close:
+            assert reader.locator("article").inner_html() == article, "Update interrupted an article"
+            if close == "button":
+                reader.get_by_role("button", name="关闭论文预览").click()
+            elif close == "Escape":
+                page.keyboard.press("Escape")
+            else:
+                page.mouse.click(2, 2)
+            expect(reader).to_be_hidden()
+            expect(button).to_be_focused()
+            check_dates(page, snapshot, latest["date"])
+            button.press("Space")
+            expect(reader.locator("details[open] > div > div")).to_have_text("Updated")
+        else:
+            expect(page.locator(issue + " details")).to_have_count(0)
+            expect(page.locator(entry_selector)).to_have_count(1)
+            button.tap()
+            expect(reader.locator("details[open] summary")).to_have_text(next_day)
+            expect(reader.get_by_role("link", name="阅读原文")).to_have_count(0)
+            check_rich_text(page, reader)
+            page.touchscreen.tap(2, 2)
+            expect(reader).to_be_hidden()
+        context.close()
+        print(f"PASS delayed archive / {close or 'catalogue'}: issue selection, preview and updates", flush=True)
+
+    context, page, reader = visit(browser, 390, intercept=lambda r: r.fulfill(status=503, body="Unavailable"))
+    status = page.locator('[aria-label="论文目录"] [role="status"]')
+    expect(status).to_contain_text("往期周报暂不可用")
+    check_dates(page, reports[:1], latest["date"])
+    page.locator(entry_selector).first.tap()
+    expect(reader.locator("#library-paper-title")).to_have_text(latest["papers"][0]["title"])
+    page.touchscreen.tap(2, 2)
+    expect(reader).to_be_hidden()
+    page.route("**/api/papers", lambda r: r.fulfill(json={"reports": snapshot}))
+    page.reload(wait_until="domcontentloaded")
+    check_dates(page, snapshot, next_day)
+    expect(status).to_have_count(0)
+    context.close()
+    print("PASS failed archive: latest readable, status shown and reload recovers", flush=True)
+
+
+def check_rich_text(page, reader):
+    prose = reader.locator("details[open] > div > div")
     # Synthetic DOM additions stress CSS only; no report/parser/source file is edited.
     formula = r"\sum_{i=1}^{N}\frac{\rho_i(V)+\varepsilon_i(\Sigma)}{1+\dim H_i(X)}"
     math_html = subprocess.check_output([
         "node", "-e", "process.stdout.write(require('katex').renderToString(process.argv[1], {displayMode:true,throwOnError:true}))",
         " + ".join([formula] * 8),
     ], cwd=root, encoding="utf-8")
-    reader.locator('[class*="prose"]').evaluate("""(el, math) => {
+    prose.evaluate("""(el, math) => {
         el.insertAdjacentHTML('afterbegin', math);
         el.insertAdjacentHTML('beforeend', '<h2>Level two</h2><h3>Level three</h3><h4>Level four</h4>' +
             '<pre><code>' + 'wide_code_'.repeat(100) + '</code></pre>' +
@@ -199,122 +251,33 @@ def check(browser):
             '<p><a href="https://example.com/">https://example.com/' + 'longurl'.repeat(100) + '</a></p>');
     }""", math_html)
     for selector in [".katex-display", "pre", "table"]:
-        scroller = reader.locator(selector)
+        scroller = prose.locator(selector).first
         assert scroller.evaluate("el => el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX === 'auto'"), selector
         assert scroller.evaluate("el => { el.scrollLeft = 500; return el.scrollLeft > 0; }"), selector
     fits(page, reader.locator("article"))
-    sizes = reader.locator('[class*="prose"]').evaluate("el => ['h2','h3','h4'].map(s => parseFloat(getComputedStyle(el.querySelector(s)).fontSize))")
+    sizes = prose.evaluate("el => ['h2','h3','h4'].map(s => parseFloat(getComputedStyle(el.querySelector(s)).fontSize))")
     assert sizes[0] > sizes[1] > sizes[2], sizes
-    assert entry.locator("img").evaluate("el => getComputedStyle(el).transitionProperty") == "none"
-    page.screenshot(path=str(output / "rich-text-stress-320.jpg"), quality=85)
-    context.close()
-    print("PASS delayed update, empty optional fields, reduced motion, wide formula/code/table local scroll, heading hierarchy", flush=True)
-    (output / "checks.json").write_text(json.dumps({"url": args.url, "matrix": "5 widths x 2 themes", "real_reports": "6 + 3 papers, exact HTML", "errors": observed_errors}, ensure_ascii=False, indent=2), encoding="utf-8")
-    assert not observed_errors, observed_errors
-
-
-def check_updates(browser):
-    response = browser.new_context()
-    reports = response.request.get(args.url + "/api/papers").json()["reports"]
-    response.close()
-    # Extra dates are response fixtures, never additions to the seed/source reports.
-    snapshot = [dict(reports[0], date="2099-01-12"), dict(reports[0], date="2099-01-05"), *reports]
-    expected_dates = [report["date"] for report in snapshot]
-
-    def open_pending():
-        context = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
-        pending = []
-        context.route("**/api/papers", lambda route: pending.append(route))
-        page = context.new_page()
-        page.goto(args.url, wait_until="domcontentloaded", timeout=60000)
-        try:
-            page.wait_for_load_state("networkidle", timeout=10000)
-        except PlaywrightTimeoutError:
-            pass  # Unrelated music/anime requests can outlive sidebar hydration.
-        trigger = page.locator('[data-edge-trigger="papers"]')
-        trigger.click()
-        page.get_by_role("button", name="打开 TDA 论文周报", exact=True).click()
-        issue = page.locator("#tda-issue-dialog")
-        issue.wait_for(state="visible")
-        assert pending, "Sidebar did not check for updates"
-        return context, page, issue, pending
-
-    context, page, issue, pending = open_pending()
-    assert issue.get_by_role("combobox").locator("option").count() == len(reports)
-    with page.expect_response("**/api/papers"):
-        pending.pop(0).fulfill(json={"reports": snapshot})
-    page.wait_for_function("count => document.querySelector('#tda-issue-dialog select').options.length === count", arg=len(snapshot))
-    assert issue.get_by_role("combobox").input_value() == snapshot[0]["date"]
-    assert issue.get_by_role("combobox").locator("option").evaluate_all("els => els.map(el => el.value)") == expected_dates
-    for report in snapshot:
-        issue.get_by_role("combobox").select_option(report["date"])
-        assert issue.locator('button[aria-controls="tda-paper-dialog"]').count() == len(report["papers"])
-    context.close()
-    print("PASS delayed response with contents open: all dates appear without closing; latest selected", flush=True)
-
-    for close in ["return", "Escape", "backdrop"]:
-        context, page, issue, pending = open_pending()
-        issue.locator('button[aria-controls="tda-paper-dialog"]').first.click()
-        reader = page.locator("#tda-paper-dialog")
-        reader.wait_for(state="visible")
-        article = reader.locator("article").inner_html()
-        original_date = issue.get_by_role("combobox").input_value()
-        with page.expect_response("**/api/papers"):
-            pending.pop(0).fulfill(json={"reports": snapshot})
-        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-        assert reader.locator("article").inner_html() == article, "Update interrupted an article"
-        if close == "return":
-            reader.get_by_role("button", name="返回本期论文").click()
-        elif close == "Escape":
-            page.keyboard.press("Escape")
-        else:
-            page.mouse.click(2, 2)
-        reader.wait_for(state="hidden")
-        page.wait_for_function("count => document.querySelector('#tda-issue-dialog select').options.length === count", arg=len(snapshot))
-        assert issue.is_visible()
-        assert issue.get_by_role("combobox").input_value() == original_date
-        assert issue.get_by_role("combobox").locator("option").evaluate_all("els => els.map(el => el.value)") == expected_dates
-        context.close()
-        print(f"PASS delayed response while reading / {close}: article unchanged; return applies dates and preserves issue", flush=True)
-
-    context, page, issue, pending = open_pending()
-    pending.pop(0).fulfill(status=503, body="Unavailable")
-    page.wait_for_function("document.querySelector('#tda-issue-dialog [role=status]').textContent.includes('暂时无法检查更新')")
-    issue.get_by_role("button", name="关闭周报").click()
-    page.mouse.move(720, 450)
-    page.wait_for_function("document.querySelector('[data-home-edge=papers]').dataset.open === 'false'")
-    page.locator('[data-edge-trigger="papers"]').click()
-    page.get_by_role("button", name="打开 TDA 论文周报", exact=True).click()
-    assert pending
-    pending.pop(0).fulfill(json={"reports": snapshot})
-    page.wait_for_function("count => document.querySelector('#tda-issue-dialog select').options.length === count", arg=len(snapshot))
-    assert "暂时无法检查更新" not in issue.get_by_role("status").inner_text()
-    context.close()
-    print("PASS failed check followed by successful retry: saved reports recover and error status clears", flush=True)
-
-
-def same_html(locator, html):
-    return locator.evaluate("""(el, html) => {
-        const expected = document.createElement('div'); expected.innerHTML = html;
-        return el.innerHTML === expected.innerHTML;
-    }""", html)
+    print("PASS 320px: wide formula/code/table local scroll, heading hierarchy", flush=True)
 
 
 def capture(browser):
+    output.mkdir(parents=True, exist_ok=True)
     for label, width in [("desktop", 1440), ("mobile", 390)]:
-        for theme in ["light", "dark"]:
-            context, page, entry = visit(browser, width, theme)
-            prefix = f"{label}-{theme}"
-            page.screenshot(path=str(output / f"{prefix}-cover.jpg"), quality=85)
-            entry.click()
-            issue = page.locator("#tda-issue-dialog")
-            issue.wait_for(state="visible")
-            page.screenshot(path=str(output / f"{prefix}-contents.jpg"), quality=85)
-            issue.locator('button[aria-controls="tda-paper-dialog"]').first.click()
-            page.locator("#tda-paper-dialog").wait_for(state="visible")
+        for motion in motions:
+            context, page, reader = visit(browser, width, motion)
+            prefix = f"{label}-{motion}"
+            page.screenshot(path=str(output / f"{prefix}-catalogue.jpg"), quality=85)
+            summary = page.locator(issue + " summary")
+            if summary.count():
+                summary.click()
+            page.screenshot(path=str(output / f"{prefix}-overview.jpg"), quality=85)
+            if summary.count():
+                summary.click()
+            page.locator(entry_selector).first.click()
+            reader.wait_for(state="visible")
             page.screenshot(path=str(output / f"{prefix}-reader.jpg"), quality=85)
             context.close()
-            print(f"Captured {args.stage}/{prefix}: cover, contents, reader", flush=True)
+            print(f"Captured {args.stage}/{prefix}: catalogue, overview, reader", flush=True)
 
 
 def compare():
@@ -327,26 +290,29 @@ def compare():
         gap, caption = 16, 36
         sheet = Image.new("RGB", (width * 2 + gap * 3, (height + caption + gap) * 6 + gap), "#e8e7e3")
         draw = ImageDraw.Draw(sheet)
-        for row, (theme, scene) in enumerate((t, s) for t in ["light", "dark"] for s in ["cover", "contents", "reader"]):
+        for row, (motion, scene) in enumerate((t, s) for t in motions for s in ["catalogue", "overview", "reader"]):
             for column, stage in enumerate(["before", "after"]):
                 x, y = gap + column * (width + gap), gap + row * (height + caption + gap)
-                draw.text((x, y + 5), f"{stage.upper()} / {theme.upper()} / {scene.upper()}", font=font, fill="#252936")
-                source = root / ".sync/tmp-paper-monitor" / stage / f"{label}-{theme}-{scene}.jpg"
+                draw.text((x, y + 5), f"{stage.upper()} / {motion.upper()} / {scene.upper()}", font=font, fill="#252936")
+                source = root / ".sync/tmp-paper-monitor" / stage / f"{label}-{motion}-{scene}.jpg"
                 with Image.open(source) as screenshot:
                     sheet.paste(screenshot.resize((width, height), Image.Resampling.LANCZOS), (x, y + caption))
         sheet.save(destination / f"{label}-comparison.jpg", quality=85, optimize=True)
         print(f"Review sheet: docs/images/paper-monitor/{label}-comparison.jpg", flush=True)
 
 
-with sync_playwright() as p:
-    if not args.compare:
+if args.compare:
+    compare()
+else:
+    reports = local_reports()
+    with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, executable_path=args.browser)
+        if not args.check_only and not args.check_updates:
+            capture(browser)
         if args.check_updates:
             check_updates(browser)
-        elif not args.check_only:
-            capture(browser)
-        if args.stage == "after" and not args.check_updates:
-            check(browser)
+        elif args.check_only or args.stage == "after":
+            check_layout(browser)
+            check_updates(browser)
         browser.close()
-    if args.compare:
-        compare()
+    assert not observed_errors, observed_errors
