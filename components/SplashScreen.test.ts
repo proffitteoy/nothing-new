@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm"
 import { test } from "node:test"
 import ts from "typescript"
 import { navigationLinks, resolveNavigationHref } from "../siteConfig"
-import { HOME_ROOM, homeOpeningRevealPath, homeWindowProjection } from "../lib/home-scene"
+import { HOME_LAKE, HOME_ROOM, homeOpeningRevealPath, homeWindowProjection } from "../lib/home-scene"
 
 const layout = readFileSync(new URL("../app/layout.tsx", import.meta.url), "utf8")
 const splash = readFileSync(new URL("./SplashScreen.tsx", import.meta.url), "utf8")
@@ -555,7 +555,7 @@ test("poster readiness requires both decoded images, or an actually drawn 3D sce
             ]
           },
         }
-      if (name.endsWith("/home-scene")) return { HOME_ROOM }
+      if (name.endsWith("/home-scene")) return { HOME_LAKE, HOME_ROOM }
       if (name.endsWith("HomeProjectNavigation"))
         return { useHomeProjectState: () => ({ enabled: true, sceneStatus }) }
       if (name.endsWith(".webp")) return { __esModule: true, default: { src: "/image.webp" } }

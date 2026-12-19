@@ -43,7 +43,7 @@
 }
 .poster {
   z-index: 0;
-  background: #d2e1e4;
+  background: #bcd2e7;
 }
 .scene[data-unified="true"] {
   z-index: 2;
@@ -54,13 +54,17 @@
   display: none;
 }
 .roomImage {
-  filter: saturate(0.55) brightness(1.06);
   position: absolute;
   left: var(--room-x, 0px);
   top: var(--room-y, 0px);
   width: var(--room-width, 100%);
   height: var(--room-height, 100%);
   max-width: none;
+  /* Extend the plaster into the margins when a short viewport limits the frame. */
+  mask-image:
+    linear-gradient(to right, transparent, black 5%, black 95%, transparent),
+    linear-gradient(transparent, black 3.5%, black 83%, transparent);
+  mask-composite: intersect;
 }
 .windowViewport {
   position: absolute;
@@ -72,13 +76,23 @@
   background: #bad3e3;
 }
 .landscapeImage {
-  filter: saturate(0.72) brightness(1.08);
   position: absolute;
-  left: var(--lake-x, -32px);
-  top: var(--lake-y, -32px);
-  width: var(--lake-width, calc(100% + 64px));
-  height: var(--lake-height, calc(100% + 64px));
+  left: var(--lake-x, -69%);
+  top: var(--lake-y, -20%);
+  width: var(--lake-width, 238%);
+  height: var(--lake-height, 132%);
   max-width: none;
+}
+/* The static view keeps the bird without starting the WebGL renderer. */
+.poster::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--view-x, 12.4vw) + var(--view-width, 75.3vw) * 0.785);
+  bottom: calc(100% - var(--view-y, 12.7dvh) - var(--view-height, 61.6dvh) * 1.018);
+  width: calc(var(--view-width, 75.3vw) * 0.156);
+  aspect-ratio: 1.98;
+  background: url("/journal-xuanlingque.webp") center / contain no-repeat;
+  filter: drop-shadow(2px 3px 1px rgb(62 45 62 / 22%));
 }
 .sceneSurface {
   z-index: 1;
@@ -307,12 +321,38 @@
   pointer-events: none;
   z-index: 5;
 }
+.photo {
+  position: absolute;
+  left: var(--view-x, 12.4vw);
+  bottom: calc(100% - var(--view-y, 12.7dvh) - var(--view-height, 61.6dvh) * 1.024);
+  width: calc(var(--view-width, 75.3vw) * 0.15);
+  transform-origin: 0 0;
+  pointer-events: auto;
+}
+.photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  rotate: -4deg;
+  filter: drop-shadow(2px 4px 2px rgb(55 38 45 / 29%));
+  transform-origin: 20% 90%;
+  transition:
+    scale 220ms ease,
+    rotate 220ms ease;
+}
+.photo:is(:hover, :focus-visible) img {
+  scale: 1.28;
+  rotate: -2deg;
+}
+.scene[data-home-surface="material"] .photo[data-printed]:not(:hover, :focus-visible) {
+  opacity: 0;
+}
 .musicDock {
   position: absolute;
   right: max(64px, calc(100% - var(--view-x, 12.4vw) - var(--view-width, 75.3vw)));
   top: var(--music-y, 78.1dvh);
   translate: 0 -50%;
-  width: min(560px, calc(100% - 144px));
+  width: min(560px, calc(var(--view-width, 75.3vw) - 214px));
   pointer-events: auto;
 }
 .signature {
@@ -452,9 +492,6 @@
     --tab-height: clamp(56px, 10dvh, 80px);
     --edge-gap: 6px;
   }
-  .signature {
-    display: none;
-  }
   .tab {
     font-size: 13px;
     gap: 8px;
@@ -463,7 +500,7 @@
 }
 @media (max-height: 600px) {
   .scene {
-    --tab-height: 48px;
+    --tab-height: clamp(42px, calc((var(--view-height, 220px) - 15px) / 4), 58px);
     --edge-gap: 5px;
   }
   .tab {
@@ -474,9 +511,25 @@
     font-size: 12px;
   }
 }
+@media (max-width: 900px), (max-height: 550px) {
+  .musicDock .sillPlayer {
+    gap: 8px;
+  }
+  .sillPlayer h2,
+  .sillPlayer p {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+}
 /* The projected rails must fit on the wood even when the window is
    width-limited. Keep the full touch width and the original two-character labels. */
 @media (max-width: 900px), (max-height: 450px) {
+  .signature {
+    display: none;
+  }
+  .musicDock {
+    width: min(560px, calc(100% - 144px), var(--view-width, 75.3vw) * 0.94);
+  }
   .scene {
     --edge-gap: 2px;
     --tab-height: clamp(30px, calc((var(--view-height, 180px) - 6px) / 4), 64px);

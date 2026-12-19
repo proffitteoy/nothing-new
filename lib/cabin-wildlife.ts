@@ -133,6 +133,105 @@ function animalParts() {
   return { parts, part, joint, profile, feather, surface, p, paint, tex }
 }
 
+// A single painted resin figure on the bookcase, in millimetres like the birds.
+export function konataFigurine() {
+  const { part, joint } = animalParts()
+  const ink = 0x1e1a39,
+    hair = 0x3753c4,
+    red = 0xd2384f,
+    ivory = 0xfffcf4
+  const skin = 0xffd2b9,
+    gold = 0xffce50
+  const disk = (color: number, y: number, radius: number, height: number, top = radius) =>
+    part(color, 0, y, 0, 1, 1, 1, 0, new THREE.CylinderGeometry(top, radius, height, 32))
+  disk(hair, 6, 78, 12)
+  disk(gold, 13, 74, 2)
+  disk(ivory, 16, 72, 4)
+  // Shoes, socks, flared hem, blouse and sailor collar.
+  for (const side of [-1, 1]) {
+    part(ink, side * 19, 26, 6, 14, 9, 20)
+    part(ink, side * 19, 47, 0, 10, 22, 10)
+    part(ivory, side * 32, 116, 5, 12, 24, 13, side * 0.36)
+    part(skin, side * 39, 95, 9, 9, 11, 10)
+  }
+  disk(red, 77, 52, 42, 26)
+  disk(ivory, 61, 50, 3, 48)
+  disk(ivory, 114, 26, 38, 31)
+  disk(red, 132, 30, 15, 37)
+  part(hair, 0, 164, -27, 72, 101, 45)
+  part(skin, 0, 186, 13, 62, 57, 54)
+  part(hair, 0, 222, 2, 70, 46, 61)
+  // Taper each lock towards its tip and sweep the roots back into the crown.
+  function lock(x: number, y: number, z: number, width: number, length: number, lean: number) {
+    const strand = new THREE.SphereGeometry(1, 16, 12)
+    const p = strand.getAttribute("position")
+    for (let i = 0; i < p.count; i++) {
+      const t = p.getY(i)
+      const taper = 0.82 + 0.53 * t
+      p.setX(i, p.getX(i) * taper)
+      p.setZ(i, p.getZ(i) * taper - (t + 0.35) ** 2)
+    }
+    strand.computeVertexNormals()
+    part(hair, x, y, z, width, length, 12, lean, strand)
+  }
+  for (const side of [-1, 1]) {
+    part(gold, side * 6, 111, 30, 5, 17, 4, side * 0.31)
+    part(hair, side * 55, 148, -17, 20, 95, 28, side * 0.18)
+    part(0x5571ea, side * 64, 132, 1, 8, 59, 8, side * 0.18)
+    lock(side * 55, 177, 38, 13, 63, side * 0.13)
+    part(ink, side * 25, 181, 61, 10, 15, 5)
+    part(0x29ac81, side * 25, 179, 64, 8, 11, 3)
+    part(ink, side * 25, 182, 66, 4.8, 8.5, 2)
+    part(ink, side * 25, 192, 62, 15, 2.5, 4, side * 0.06)
+    part(0xffffff, side * 25 - 3, 187, 68, 3.6, 4, 2)
+    part(0xd6ffd6, side * 25 + 3, 172, 66, 2, 1.5, 1)
+    part(0xff9684, side * 37, 167, 52, 8, 3, 3)
+    part(ink, side * 4, 164, 63, 4.7, 1.3, 1.6, side * 0.17)
+  }
+  part(ink, 35, 170, 55, 1.8, 1.8, 1.8)
+  lock(-42, 216, 48, 20, 34, 0.38)
+  lock(-24, 230, 56, 21, 31, 0.36)
+  lock(-7, 220, 62, 16, 38, 0.05)
+  lock(12, 224, 59, 16, 31, -0.19)
+  lock(28, 226, 53, 19, 27, -0.47)
+  lock(46, 218, 42, 17, 35, -0.47)
+  const curl = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(-8, 254, 6),
+    new THREE.Vector3(-28, 323, 7),
+    new THREE.Vector3(47, 282, 11),
+  )
+  part(hair, 0, 0, 0, 1, 1, 1, 0, new THREE.TubeGeometry(curl, 16, 3.5, 6))
+  const figure = joint()
+  figure.name = "konata-figurine"
+  figure.userData.title = "幸运星 · 泉此方"
+  figure.scale.setScalar(0.001)
+  figure.position.set(1.285, 1.149, -1.235)
+  figure.rotation.y = -0.26
+  figure.castShadow = figure.receiveShadow = true
+  return figure
+}
+
+export function dangoFamily() {
+  const { part, joint } = animalParts()
+  for (const [x, radius, color] of [
+    [-152, 66, 0xff9aaa],
+    [0, 86, 0xffdb77],
+    [153, 67, 0x98dba7],
+  ]) {
+    const y = radius * 0.68
+    part(color, x, y, 0, radius, y, radius * 0.76)
+    for (const side of [-1, 1])
+      part(0x412d39, x + side * radius * 0.18, y, radius * 0.735, 3.6, radius * 0.24, 4)
+  }
+  const plush = joint()
+  plush.name = "dango-family"
+  plush.userData.title = "CLANNAD · 团子大家族"
+  plush.scale.setScalar(0.001)
+  plush.position.set(-1.326, 1.28, -1.549)
+  plush.castShadow = plush.receiveShadow = true
+  return plush
+}
+
 function contactShade() {
   const shade = new THREE.Mesh(
     new THREE.PlaneGeometry(186, 100),
@@ -628,8 +727,8 @@ export function perchMotion(bird: THREE.Group, index = 0) {
         float nap=.31*fibre(w*2.4+y*.26)+.65*fibre(w*5.21-y*.04)+.39*fibre(w*10.68);
         float barb=.5+.5*sin(w*1.24+y*.45+sin(flow*.6-y*.1));
         float tuft=(.3+.7*barb)*nap;
-        diffuseColor.rgb*=1.+.19*tuft;
-        diffuseColor.rgb+=vec3(.016,.026,.05)*max(0.,tuft);
+        diffuseColor.rgb*=1.+.105*tuft;
+        diffuseColor.rgb+=vec3(.01,.02,.04)*max(0.,tuft);
       }else if(plume.x>1.5){
         float u=plume.x-2.,v=plume.y;
         float stripes=1.1*u-.18*abs(v)-.095*v*v;
@@ -643,7 +742,13 @@ export function perchMotion(bird: THREE.Group, index = 0) {
           "#include <opaque_fragment>",
           `
       float rim=1.-abs(dot(normal,normalize(vViewPosition)));
-      outgoingLight+=diffuseColor.rgb*(.36+.14*normal.y)+vec3(.035,.075,.12)*pow(rim,3.);
+      // Two soft-edged cel bands and a cool edge light, keeping the eye glints.
+      float sun=dot(normal,vec3(-.56,.77,.31));
+      float lit=smoothstep(-.14,-.055,sun);
+      float tip=smoothstep(.68,.76,sun);
+      vec3 shade=mix(vec3(.48,.55,.78),vec3(1.12,1.11,1.18),lit)+.27*tip;
+      outgoingLight=.48*outgoingLight+diffuseColor.rgb*shade;
+      outgoingLight+=vec3(.065,.16,.29)*smoothstep(.59,.88,rim)*(.4+.6*lit);
       #include <opaque_fragment>`,
         )
   }

@@ -337,6 +337,12 @@ export function woodland(
             vec3 skylight=mix(leafColor,exposure*vec3(.37,.84,.62),.64);
             col=pigment*(skylight*bounce+mix(skylight,leafColor,.68)*direct*(.12+.88*gap))
               +vec3(.004,.012,.014);
+            ${
+              islandRadius > 0
+                ? `// Match the painted shore's cool shadows and sunlit yellow-green canopies.
+            col+=vec3(.003,.027,.051)+vec3(.126,.24,.017)*smoothstep(.31,.68,light*sun)*gap;`
+                : ""
+            }
           }
           float haze=.57*(1.-exp(-d*${cabin ? ".005" : ".0006"}));
           return mix(col,vec3(.17,.32,.43),haze);

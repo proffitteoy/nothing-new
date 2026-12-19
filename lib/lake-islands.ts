@@ -71,10 +71,10 @@ export const lakeWaves = `
           // Two-way light attenuation above the submerged shelves.
           float bottom=exp(-.58*islandScale*10.*(1.-shelf));
           float haze=.5+.27*sin(p.x*.061+p.y*.029+1.6*sin(.042*p.y))+.23*cos(.033*p.x-.08*p.y);
-          vec3 deep=mix(vec3(.012,.053,.105),vec3(.028,.145,.186),haze);
-          vec3 edge=mix(vec3(.039,.248,.243),vec3(.184,.32,.251),bottom);
+          vec3 deep=mix(vec3(.015,.105,.256),vec3(.036,.27,.49),haze);
+          vec3 edge=mix(vec3(.04,.35,.38),vec3(.19,.44,.335),bottom);
           float light=dot(waves,vec2(-.62,.78));
-          return (mix(deep,edge,bottom)*clamp(.98+3.1*light,.6,1.47)+.14*smoothstep(.067,.12,light))*(1.-.35*uWeather.x);
+          return (mix(deep,edge,bottom)*clamp(.98+3.1*light,.6,1.47)+.48*smoothstep(.062,.094,light))*(1.-.35*uWeather.x);
         }`
 
 // Small rocky skerries in front of the photographed range. Build them with
@@ -160,7 +160,8 @@ export async function lakeIslands(
           duff=mix(duff,vec3(.183,.24,.055),smoothstep(.54,1.,understory));
           vec3 scree=mix(lichen,vec3(.87,.79,.63)*debris,.42+.31*patchy);
           vec3 ground=mix(scree,duff*(.4+3.45*lichen),soil);
-          rgb=ground*(vec3(.34,.54,.63)+vec3(1.14,.89,.54)*sun)*(.48+.76*tint.g*3.3+.39*grain);
+          rgb=ground*(vec3(.34,.57,.81)+vec3(1.29,1.18,.54)*sun)*(.48+.76*tint.g*3.3+.39*grain);
+          rgb+=vec3(.15,.25,.025)*soil*smoothstep(.38,.76,sun+.17*patchy);
         }
         rgb*=mix(vec3(.26,.43,.55),vec3(1.),smoothstep(.04,.62,level+.18*grain));
         float air=.57*(1.-exp(-.0006*range));

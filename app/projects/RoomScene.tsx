@@ -177,10 +177,10 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     const scene = new THREE.Scene()
     let environment: THREE.WebGLRenderTarget | null = null
     let lighting: THREE.Texture | null = null
-    scene.environmentIntensity = 0.36
-    const sunIntensity = 2.85
-    const daylight = new THREE.DirectionalLight(0xffedd0, sunIntensity)
-    daylight.position.set(-3.85, 3.5, -1.25)
+    scene.environmentIntensity = 0.42
+    const sunIntensity = 3.3
+    const daylight = new THREE.DirectionalLight(0xffdda5, sunIntensity)
+    daylight.position.set(-3.85, 3.5, 0.78)
     daylight.target.position.set(0, 0.5, -0.2)
     daylight.castShadow = true
     daylight.shadow.mapSize.set(2048, 2048)
@@ -202,8 +202,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     daylight.shadow.autoUpdate = !unified
     scene.add(daylight, daylight.target)
     // Cone starts just below the actual bulb in the orange reading lamp.
-    const lampIntensity = 1.15
-    const taskLight = new THREE.SpotLight(0xffc183, lampIntensity, 1.32, 0.81, 0.78)
+    const lampIntensity = 2.35
+    const taskLight = new THREE.SpotLight(0xffb768, lampIntensity, 1.32, 0.81, 0.78)
     taskLight.position.set(-1.19, 1.205, -0.645)
     taskLight.target.position.set(-0.93, 0.74, -0.22)
     scene.add(taskLight, taskLight.target)
@@ -740,12 +740,20 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       ray.setFromCamera(pointer, camera)
       const hit = closestHit()
       if (!hit) return null
+      const scroll = hit.object.parent
+      if (scroll instanceof THREE.Mesh && scroll.name === "wall-scroll")
+        return { action: "take" as const, mesh: scroll, title: scroll.userData.title as string }
       const id = targetFor(hit.object)
       if (hit.object === library) {
         const book = books.find(({ start, end }) => hit.face >= start && hit.face < end)
         if (book) return { action: "take" as const, mesh: hit.object, book, title: book.title }
       }
-      const title = id === "anime" ? frameTitle : id === "notes" ? "研究笔记" : null
+      const title =
+        id === "anime"
+          ? frameTitle
+          : id === "notes"
+            ? "研究笔记"
+            : (hit.object.userData.title as string | undefined)
       if (title) return { action: "take" as const, mesh: hit.object, title }
       if (id || !unified) return id
       const item = deskHit(hit.object, ray.ray.at(hit.distance, worldPosition), true)
@@ -1116,13 +1124,15 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           }
         })
         if (unified) {
-          scene.getObjectByName("rear-floor-window")?.traverse((object) => {
+          const register = (object: THREE.Object3D) => {
             if (!(object instanceof THREE.Mesh)) return
             meshes.push(object)
             object.geometry.computeBoundingBox()
             occluders.set(object, object.geometry.boundingBox!.clone())
             hitTrees.set(object, new MeshBVH(object.geometry, { indirect: true }))
-          })
+          }
+          for (const name of ["anime-collection", "rear-floor-window"])
+            scene.getObjectByName(name)?.traverse(register)
         }
         for (const material of sourceMaterials) material.dispose()
         for (const id of roomTargets) {
