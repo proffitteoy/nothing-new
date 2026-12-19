@@ -1,17 +1,12 @@
 "use client"
 
-import dynamic from "next/dynamic"
 import Link from "next/link"
-import { useCallback, useEffect, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
-import { useReducedMotion } from "framer-motion"
+import { useEffect, useRef } from "react"
 import {
   ArrowUpRight,
-  ArrowLeft,
   Headphones,
   List,
   LoaderCircle,
-  Maximize2,
   Pause,
   Play,
   RotateCcw,
@@ -19,10 +14,7 @@ import {
   X,
 } from "lucide-react"
 import { useMusic } from "../../components/MusicProvider"
-import {
-  useHomeProjectNavigation,
-  useHomeProjectState,
-} from "../../components/HomeProjectNavigation"
+import { useHomeProjectState } from "../../components/HomeProjectNavigation"
 import { projects, type RoomTarget } from "./projects"
 import { sampleSpectralFamily, spectralParameterAt } from "../../lib/spectral-field"
 import styles from "./room.module.css"
@@ -35,121 +27,29 @@ const archiveCurves = Array.from({ length: 3 }, (_, index) =>
   }).join(" "),
 )
 
-const RoomScene = dynamic(() => import("./RoomScene"), { ssr: false })
-
 export default function ProjectsBoard() {
-  const reducedMotion = useReducedMotion()
-  const linkedNavigation = useHomeProjectNavigation()
-  const { setFreeView, returnWindow, retryScene, sceneStatus } = useHomeProjectState()
-  const router = useRouter()
-  const [status, setStatus] = useState<"loading" | "ready" | "error">(
-    linkedNavigation && sceneStatus !== "idle" ? sceneStatus : "loading",
-  )
-  const [staticView, setStaticView] = useState(false)
-  const [sceneVersion, setSceneVersion] = useState(0)
-  const [showLabels, setShowLabels] = useState(false)
-  const [rotationEnabled, setRotationEnabled] = useState(false)
-  const [resetKey, setResetKey] = useState(0)
-  const [detail, setDetail] = useState<RoomTarget | null>(null)
-  const directory = useRef<HTMLDetailsElement>(null)
-  const returnFocus = useRef<HTMLElement | null>(null)
-  const directoryToggle = useRef<HTMLElement>(null)
-  const sceneActive = !staticView && status === "ready"
-  const panelOpen = detail !== null
-  const finishFreeView = useCallback(() => {
-    setRotationEnabled(false)
-    setResetKey((key) => key + 1)
-    returnWindow(350)
-  }, [returnWindow])
-
+  const { sceneStatus, mode, setFreeView, returnWindow, requestScene, choose, panelOpen } =
+    useHomeProjectState()
+  const status = sceneStatus === "idle" ? "loading" : sceneStatus
+  const free = mode === "free"
   useEffect(() => {
-    if (!linkedNavigation || !rotationEnabled || panelOpen) return
+    if (!free || panelOpen) return
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
+      if (event.key !== "Escape" || event.defaultPrevented) return
       event.preventDefault()
-      finishFreeView()
+      returnWindow(350)
     }
     window.addEventListener("keydown", escape)
     return () => window.removeEventListener("keydown", escape)
-  }, [linkedNavigation, rotationEnabled, panelOpen, finishFreeView])
-
-  useEffect(() => {
-    if (!sceneActive) return
-    document.documentElement.dataset.projectRoomActive = "true"
-    return () => {
-      delete document.documentElement.dataset.projectRoomActive
-    }
-  }, [sceneActive])
-  useEffect(() => {
-    if ((staticView || status === "error") && directory.current) directory.current.open = true
-  }, [staticView, status])
-  const closePanel = useCallback(() => {
-    setDetail(null)
-    requestAnimationFrame(() => {
-      const target = returnFocus.current
-      if (target?.isConnected && !target.hidden && !target.closest("details:not([open])"))
-        target.focus({ preventScroll: true })
-      else directoryToggle.current?.focus({ preventScroll: true })
-    })
-  }, [])
-  const choose = useCallback(
-    (target: RoomTarget) => {
-      if (target === "notes" || target === "anime") {
-        router.push(target === "notes" ? "/blog" : "/anime")
-        return
-      }
-      returnFocus.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null
-      setDetail(target)
-      if (directory.current) directory.current.open = false
-    },
-    [router],
-  )
-  const ready = useCallback(() => setStatus("ready"), [])
-  const failed = useCallback(() => {
-    setStatus("error")
-    setRotationEnabled(false)
-    setFreeView(false)
-  }, [setFreeView])
-  function toggleStatic() {
-    setRotationEnabled(false)
-    setFreeView(false)
-    closePanel()
-    if (staticView || status === "error") {
-      if (linkedNavigation) retryScene()
-      setStatus("loading")
-      setSceneVersion((value) => value + 1)
-      setStaticView(false)
-      if (directory.current) directory.current.open = false
-    } else setStaticView(true)
-  }
+  }, [free, panelOpen, returnWindow])
 
   return (
-    <main
-      data-page-palette="projects"
-      className={styles.page}
-      data-unified={linkedNavigation}
-      data-project-navigation-blocked={panelOpen || (linkedNavigation && rotationEnabled)}
-    >
-      <section
-        className={styles.stage}
-        aria-labelledby="study-title"
-        data-room-status={staticView ? "static" : status}
-      >
-        <header className={styles.heading}>
-          <p className={styles.eyebrow}>
-            <span /> 阿的工作台
-          </p>
-          <h1 id="study-title">研究小屋</h1>
-          <p className={styles.subtitle}>研究、构建，也持续记录。</p>
-        </header>
-        <div className={styles.topActions}>
-          <Link href="/" className={styles.iconButton} aria-label="回到首页">
-            <ArrowLeft size={18} />
-          </Link>
-        </div>
-        {/* Posters use the same perspective and baked surfaces as the live scene. */}
-        <picture className={styles.poster} data-visible={!sceneActive}>
+    <main data-page-palette="projects" className={styles.page}>
+      <section className={styles.stage} aria-labelledby="study-title" data-room-status={status}>
+        <h1 id="study-title" className="sr-only">
+          研究小屋
+        </h1>
+        <picture className={styles.poster} data-visible={status !== "ready"}>
           <source media="(max-width: 767px)" srcSet="/projects-room/mobile.webp" />
           <img
             src="/projects-room/day.webp"
@@ -159,156 +59,77 @@ export default function ProjectsBoard() {
             fetchPriority="high"
           />
         </picture>
-        {!staticView && status !== "error" && (
-          <RoomScene
-            key={sceneVersion}
-            reduceMotion={!!reducedMotion}
-            rotationEnabled={rotationEnabled}
-            wheelNavigation={linkedNavigation}
-            paused={panelOpen}
-            resetKey={resetKey}
-            showLabels={showLabels}
-            onReady={ready}
-            onError={failed}
-            onChoose={choose}
-          />
-        )}
-        <div className={styles.caption}>
-          <span className={styles.captionLine} />
-          <p>
-            问题写在纸上，
-            <br />
-            想法在这里慢慢成形。
-          </p>
-          <small>数学研究 · 工具建设 · 开源协作</small>
-        </div>
-        <div className={styles.toolbar}>
-          <details ref={directory} className={styles.directory}>
-            <summary ref={directoryToggle} className={styles.directoryToggle}>
-              <List size={16} /> 项目目录 <span>06</span>
-            </summary>
-            <div className={styles.directoryBody}>
-              {[false, true].map((contribution) => (
-                <section
-                  key={String(contribution)}
-                  aria-label={contribution ? "开源贡献" : "代表作品"}
-                >
-                  <h2>{contribution ? "02 / 开源贡献" : "01 / 代表作品"}</h2>
-                  {projects
-                    .filter((project) => project.contribution === contribution)
-                    .map((project) => (
-                      <article className={styles.directoryRow} key={project.id}>
-                        <button type="button" onClick={() => choose(project.id)}>
-                          <strong>{project.label}</strong>
-                          <small>{project.object}</small>
-                        </button>
-                        <a
-                          href={project.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`${project.name} GitHub 仓库`}
-                        >
-                          <ArrowUpRight size={17} />
-                        </a>
-                        <p>{project.description}</p>
-                      </article>
-                    ))}
-                </section>
-              ))}
-              <div className={styles.directoryLife}>
-                <Link href="/blog">笔记</Link>
-                <button type="button" onClick={() => choose("headphones")}>
-                  音乐
-                </button>
-                <Link href="/anime">番剧</Link>
+        {status === "error" && (
+          <div className={styles.toolbar}>
+            <details open className={styles.directory}>
+              <summary className={styles.directoryToggle}>
+                <List size={16} /> 项目目录 <span>{String(projects.length).padStart(2, "0")}</span>
+              </summary>
+              <div className={styles.directoryBody}>
+                {[false, true].map((contribution) => (
+                  <section
+                    key={String(contribution)}
+                    aria-label={contribution ? "开源贡献" : "代表作品"}
+                  >
+                    <h2>{contribution ? "02 / 开源贡献" : "01 / 代表作品"}</h2>
+                    {projects
+                      .filter((project) => project.contribution === contribution)
+                      .map((project) => (
+                        <article className={styles.directoryRow} key={project.id}>
+                          <button type="button" onClick={() => choose(project.id)}>
+                            <strong>{project.label}</strong>
+                            <small>{project.object}</small>
+                          </button>
+                          <a
+                            href={project.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`${project.name} GitHub 仓库`}
+                          >
+                            <ArrowUpRight size={17} />
+                          </a>
+                          <p>{project.description}</p>
+                        </article>
+                      ))}
+                  </section>
+                ))}
+                <div className={styles.directoryLife}>
+                  <Link href="/blog">笔记</Link>
+                  <button type="button" onClick={() => choose("headphones")}>
+                    音乐
+                  </button>
+                  <Link href="/anime">番剧</Link>
+                </div>
               </div>
-            </div>
-          </details>
-          <div className={styles.sceneTools}>
-            <button
-              type="button"
-              disabled={!sceneActive || panelOpen}
-              aria-label="回到桌前"
-              onClick={() => setResetKey((key) => key + 1)}
-            >
-              <RotateCcw size={15} aria-hidden="true" />
-              <span>回到桌前</span>
-            </button>
-            <button
-              type="button"
-              disabled={!sceneActive || panelOpen}
-              aria-pressed={showLabels}
-              onClick={() => setShowLabels((value) => !value)}
-            >
-              <Maximize2 size={15} />
-              <span>{showLabels ? "收起入口" : "显示入口"}</span>
-            </button>
-            <button
-              type="button"
-              className={styles.rotateButton}
-              disabled={!sceneActive || panelOpen}
-              aria-pressed={rotationEnabled}
-              onClick={() => setRotationEnabled((value) => !value)}
-            >
-              <Rotate3D size={15} />
-              <span>{rotationEnabled ? "结束旋转" : "旋转"}</span>
-            </button>
-          </div>
-          <button type="button" className={styles.staticButton} onClick={toggleStatic}>
-            {staticView || status === "error" ? "进入 3D" : "静态浏览"}
-          </button>
-          <details className={styles.help}>
-            <summary>操作说明</summary>
-            <p>拖动环绕 · 滚轮缩放 · 点击物件</p>
-          </details>
-        </div>
-        {linkedNavigation && (
-          <div
-            className={styles.sceneTools}
-            data-home-project-controls
-            style={{ position: "fixed", right: 24, bottom: 24, zIndex: 20 }}
-          >
-            <button
-              type="button"
-              disabled={!sceneActive || panelOpen}
-              aria-pressed={rotationEnabled}
-              onClick={() => {
-                if (rotationEnabled) finishFreeView()
-                else {
-                  setRotationEnabled(true)
-                  setFreeView(true)
-                }
-              }}
-            >
-              <Rotate3D size={15} />
-              <span>{rotationEnabled ? "结束自由查看" : "自由查看"}</span>
+            </details>
+            <button type="button" className={styles.staticButton} onClick={requestScene}>
+              进入 3D
             </button>
           </div>
         )}
-        <p
-          className={styles.hint}
-          role={status === "loading" || status === "error" ? "status" : undefined}
-        >
-          {status === "loading" && !staticView ? (
-            <>
-              <LoaderCircle size={13} className={styles.spinner} />
-              正在加载小屋…
-            </>
-          ) : status === "error" ? (
-            "小屋暂未加载，项目目录仍可浏览。"
-          ) : staticView ? (
-            <span className={styles.mobileHint}>静静看看，或从项目目录展开阅读。</span>
-          ) : (
-            <>
-              <span className={styles.mobileHint}>
-                {rotationEnabled
-                  ? "单指环绕 · 双指缩放 · 结束旋转后可滚动"
-                  : "点击物件探索 · 点「旋转」环绕小屋"}
-              </span>
-            </>
-          )}
-        </p>
-        {detail && <RoomDetail target={detail} closePanel={closePanel} />}
+        {status === "ready" ? (
+          <div className={styles.sceneTools} data-home-project-controls>
+            <button
+              type="button"
+              disabled={panelOpen}
+              aria-pressed={free}
+              onClick={() => (free ? returnWindow(350) : setFreeView(true))}
+            >
+              <Rotate3D size={15} />
+              <span>{free ? "结束自由查看" : "自由查看"}</span>
+            </button>
+          </div>
+        ) : (
+          <p className={styles.hint} role="status">
+            {status === "loading" ? (
+              <>
+                <LoaderCircle size={15} className={styles.spinner} /> 正在加载小屋…
+              </>
+            ) : (
+              "小屋暂未加载，项目目录仍可浏览。"
+            )}
+          </p>
+        )}
       </section>
     </main>
   )
