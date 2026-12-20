@@ -63,18 +63,14 @@ export function normalizePaperRef(input: string): string | null {
   return null
 }
 
-export function extractPaperRefs(text: string): string[] {
+export function extractPaperRefs(text: string, declared: unknown = []): string[] {
   const candidates =
     text.match(
       /zotero:(?:personal|(?:users|groups):\d+):[A-Z0-9]{8}|zotero:\/\/select\/(?:library|groups\/\d+)\/items\/[A-Z0-9]{8}|https?:\/\/(?:www\.)?zotero\.org\/(?:users|groups)\/\d+\/items\/[A-Z0-9]{8}|(?:https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf|html)\/|arxiv:\s*)(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?|(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)10\.\d{4,9}\/[^\s<>"\]；。]+/gi,
     ) ?? []
-  return [
-    ...new Set(
-      candidates
-        .map((candidate) => normalizePaperRef(candidate.replace(/^arxiv:\s*/i, "arxiv:")))
-        .filter((ref): ref is string => !!ref),
-    ),
-  ]
+  const refs = [declared].flat().filter((ref): ref is string => typeof ref === "string")
+  for (const candidate of candidates) refs.push(candidate.replace(/^arxiv:\s*/i, "arxiv:"))
+  return [...new Set(refs.map(normalizePaperRef).filter((ref): ref is string => !!ref))]
 }
 
 // Only notes emitted by Quartz enter this function; the private Obsidian vault is never scanned.
@@ -86,13 +82,7 @@ export function publicPaperNote(note: NoteArtifact): PublicPaperNote {
     description: note.description,
     dates: note.dates,
     html: note.html,
-    refs: [
-      ...new Set(
-        [...(note.paperRefs ?? []), ...extractPaperRefs(note.html)]
-          .map(normalizePaperRef)
-          .filter((ref): ref is string => !!ref),
-      ),
-    ],
+    refs: note.paperRefs ?? [],
   }
 }
 

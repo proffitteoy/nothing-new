@@ -6,6 +6,7 @@ import { toString } from "hast-util-to-string"
 import sharp from "sharp"
 import { visit } from "unist-util-visit"
 
+import { extractPaperRefs } from "../../../lib/paper-library"
 import type {
   NoteArtifact,
   ImageDimensions,
@@ -168,6 +169,7 @@ async function readImageDimensions(
 async function rewriteTree(
   tree: Root,
   fileData: QuartzPluginData,
+  routeFor: (slug: string) => string,
   dimensionCache: Map<string, Promise<ImageDimensions | undefined>>,
 ) {
   const copy = structuredClone(tree)
@@ -193,7 +195,7 @@ async function rewriteTree(
           const section = getNoteSection(fileData.slug!)
           node.properties.href = `/${section}?tag=${encodeURIComponent(dataSlug.slice(5))}`
         } else {
-          node.properties.href = `${getNoteRoute(dataSlug)}${anchor}`
+          node.properties.href = `${routeFor(dataSlug)}${anchor}`
         }
       }
     }
@@ -248,20 +250,31 @@ function createReference(fileData: QuartzPluginData): NoteReference {
   }
 }
 
-function referencesFor(
-  fileData: QuartzPluginData,
-  allFiles: QuartzPluginData[],
-): { backlinks: NoteReference[]; links: NoteReference[] } {
-  const simpleSlug = simplifySlug(fileData.slug!)
-  const outgoing = new Set(fileData.links ?? [])
-  const links = allFiles
-    .filter((candidate) => outgoing.has(simplifySlug(candidate.slug!)))
-    .map(createReference)
-  const backlinks = allFiles
-    .filter((candidate) => candidate.links?.includes(simpleSlug))
-    .map(createReference)
-
-  return { backlinks, links }
+function indexNoteLinks(content: ProcessedContent[]) {
+  const targets = new Map<string, string>()
+  for (const [, { data }] of content) {
+    const route = getNoteRoute(data.slug!)
+    for (const alias of data.aliases ?? []) {
+      const key = simplifySlug(alias)
+      if (targets.has(key) && targets.get(key) !== route) {
+        throw new Error(`Ambiguous note alias: ${alias}`)
+      }
+      targets.set(key, route)
+    }
+  }
+  const routeFor = (slug: string) =>
+    targets.get(simplifySlug(slug as FullSlug)) ?? getNoteRoute(slug)
+  const backlinks = new Map<string, NoteReference[]>()
+  for (const [, file] of content) {
+    if (!file.data.links?.length) continue
+    const reference = createReference(file.data)
+    for (const target of new Set(file.data.links.map(routeFor))) {
+      const entries = backlinks.get(target)
+      if (entries) entries.push(reference)
+      else backlinks.set(target, [reference])
+    }
+  }
+  return { routeFor, backlinks }
 }
 
 function insertTreeNode(tree: NoteTreeNode[], artifact: NoteArtifact) {
@@ -271,9 +284,10 @@ function insertTreeNode(tree: NoteTreeNode[], artifact: NoteArtifact) {
   let nodes = tree
   let currentPath = `/${artifact.section}`
   const folderSegments = artifact.slug.endsWith("/index") ? segments : segments.slice(0, -1)
+  let folder: NoteTreeNode | undefined
   for (const segment of folderSegments) {
     currentPath += `/${segment}`
-    let folder = nodes.find((node) => node.type === "folder" && node.name === segment)
+    folder = nodes.find((node) => node.type === "folder" && node.name === segment)
     if (!folder) {
       folder = {
         name: segment,
@@ -288,11 +302,6 @@ function insertTreeNode(tree: NoteTreeNode[], artifact: NoteArtifact) {
   }
 
   if (artifact.slug.endsWith("/index")) {
-    const folder = tree
-      .flatMap(function flatten(node): NoteTreeNode[] {
-        return [node, ...(node.children?.flatMap(flatten) ?? [])]
-      })
-      .find((node) => node.type === "folder" && node.path === artifact.route)
     if (folder) folder.title = artifact.title
     return
   }
@@ -337,7 +346,7 @@ async function copyContentAssets(ctx: BuildCtx) {
 export const NextContentArtifacts: QuartzEmitterPlugin = () => ({
   name: "NextContentArtifacts",
   async *emit(ctx, content) {
-    const allFiles = content.map(([, file]) => file.data)
+    const links = indexNoteLinks(content)
     const dimensionCache = new Map<string, Promise<ImageDimensions | undefined>>()
     const trees: Record<NoteSection, NoteTreeNode[]> = { blog: [], chatter: [] }
     const folderSets: Record<NoteSection, Set<string>> = {
@@ -345,43 +354,41 @@ export const NextContentArtifacts: QuartzEmitterPlugin = () => ({
       chatter: new Set(),
     }
     const manifest: NoteManifest = {
-      version: 1,
+      version: 2,
       generatedAt: new Date().toISOString(),
       artifacts: {},
-      slugs: {},
       aliases: {},
       folders: { blog: [], chatter: [] },
       trees,
-      search: {
-        blog: "search/blog.json",
-        chatter: "search/chatter.json",
-      },
     }
 
-    await Promise.all([
-      fs.promises.rm(artifactRoot, { recursive: true, force: true }),
-      fs.promises.rm(publicAssetRoot, { recursive: true, force: true }),
-    ])
-    await Promise.all([
-      copyContentAssets(ctx),
-      fs.promises.mkdir(artifactRoot, { recursive: true }),
-    ])
-    const artifacts = (
-      await Promise.all(content.map((entry) => buildArtifact(entry, allFiles, dimensionCache)))
-    ).filter((artifact): artifact is NoteArtifact => artifact !== null)
+    await fs.promises.rm(artifactRoot, { recursive: true, force: true })
+    await copyContentAssets(ctx)
+    const artifacts = await Promise.all(
+      content.map((entry) => buildArtifact(entry, links, dimensionCache)),
+    )
 
     const searchRecords: Record<NoteSection, NoteSearchRecord[]> = {
       blog: [],
       chatter: [],
     }
 
-    for (const artifact of artifacts) {
+    for (const [index, artifact] of artifacts.entries()) {
+      if (!artifact) continue
+      const fileData = content[index][1].data
       const relativeArtifactPath = artifactPathFor(artifact.route).replaceAll("\\", "/")
+      if (Object.hasOwn(manifest.artifacts, artifact.route)) {
+        throw new Error(
+          `Duplicate note route ${artifact.route}: ${manifest.artifacts[artifact.route].sourcePath} and ${artifact.sourcePath}`,
+        )
+      }
       const destination = path.join(artifactRoot, relativeArtifactPath)
       await writeJson(destination, artifact)
-      manifest.artifacts[artifact.route] = relativeArtifactPath
-      manifest.slugs[artifact.slug] = artifact.route
-      manifest.slugs[artifact.simpleSlug] = artifact.route
+      manifest.artifacts[artifact.route] = {
+        file: relativeArtifactPath,
+        sourcePath: artifact.sourcePath,
+        hasPaperRefs: !!artifact.paperRefs?.length,
+      }
       collectFolders(artifact.route, folderSets[artifact.section])
       insertTreeNode(trees[artifact.section], artifact)
       searchRecords[artifact.section].push({
@@ -389,32 +396,31 @@ export const NextContentArtifacts: QuartzEmitterPlugin = () => ({
         route: artifact.route,
         section: artifact.section,
         title: artifact.title,
-        text: artifact.text,
+        text: fileData.text ?? "",
         tags: artifact.tags,
       })
       for (const [legacyRoute, targetRoute] of getLegacyBlogAliases(artifact.slug)) {
         manifest.aliases[legacyRoute] = targetRoute
       }
 
-      const fileData = allFiles.find((file) => file.slug === artifact.slug)
-      for (const alias of fileData?.aliases ?? []) {
-        manifest.aliases[getNoteRoute(alias, artifact.section)] = artifact.route
+      for (const alias of fileData.aliases ?? []) {
+        const route = getNoteRoute(alias, artifact.section)
+        if (route !== artifact.route) manifest.aliases[route] = artifact.route
       }
 
       yield destination as FilePath
     }
 
+    for (const alias of Object.keys(manifest.aliases)) {
+      if (Object.hasOwn(manifest.artifacts, alias)) throw new Error(`Alias hides a note: ${alias}`)
+    }
     for (const section of ["blog", "chatter"] as const) {
       sortTree(trees[section])
       manifest.folders[section] = [...folderSets[section]].sort((left, right) =>
         left.localeCompare(right, "zh-CN"),
       )
-      const searchPath = path.join(artifactRoot, manifest.search[section])
+      const searchPath = path.join("public", "quartz-assets", "search", `${section}.json`)
       await writeJson(searchPath, searchRecords[section])
-      await writeJson(
-        path.join("public", "quartz-assets", "search", `${section}.json`),
-        searchRecords[section],
-      )
       yield searchPath as FilePath
     }
 
@@ -525,7 +531,7 @@ function collectFolders(route: string, folders: Set<string>) {
 
 async function buildArtifact(
   content: ProcessedContent,
-  allFiles: QuartzPluginData[],
+  links: ReturnType<typeof indexNoteLinks>,
   dimensionCache: Map<string, Promise<ImageDimensions | undefined>>,
 ): Promise<NoteArtifact | null> {
   const [tree, file] = content
@@ -535,14 +541,13 @@ async function buildArtifact(
 
   const cover = resolveNoteCover(fileData.slug!, fileData.frontmatter?.socialImage)
   const [rewritten, coverDimensions] = await Promise.all([
-    rewriteTree(tree, fileData, dimensionCache),
+    rewriteTree(tree, fileData, links.routeFor, dimensionCache),
     cover ? readImageDimensions(cover, dimensionCache) : undefined,
   ])
-  const references = referencesFor(fileData, allFiles)
+  const html = toHtml(rewritten.tree, { allowDangerousHtml: true })
   return {
     version: 1,
     slug: fileData.slug!,
-    simpleSlug: simplifySlug(fileData.slug!),
     section: getNoteSection(fileData.slug!),
     route,
     sourcePath: fileData.relativePath!,
@@ -557,19 +562,11 @@ async function buildArtifact(
       published: toIsoString(fileData.dates?.published),
     },
     tags: fileData.frontmatter?.tags ?? [],
-    paperRefs: [fileData.frontmatter?.paper_refs ?? []]
-      .flat()
-      .filter((ref): ref is string => typeof ref === "string"),
+    paperRefs: extractPaperRefs(html, fileData.frontmatter?.paper_refs),
     toc: getNoteToc(rewritten.tree, fileData.toc ?? []),
-    backlinks: references.backlinks,
-    links: references.links,
-    html: toHtml(rewritten.tree, { allowDangerousHtml: true }),
-    text: fileData.text ?? "",
+    backlinks: links.backlinks.get(route) ?? [],
+    html,
+    textLength: fileData.text?.trim().length ?? 0,
     assets: rewritten.assets,
-    features: {
-      // Enabled Next client capabilities, not Markdown syntax detection.
-      mermaid: false,
-      popovers: false,
-    },
   }
 }

@@ -2,7 +2,7 @@ import esbuild from "esbuild"
 import remarkParse from "remark-parse"
 import remarkRehype from "remark-rehype"
 import { Processor, unified } from "unified"
-import { Root as MDRoot } from "remark-parse/lib"
+import type { Root as MDRoot } from "mdast"
 import { Root as HTMLRoot } from "hast"
 import { MarkdownContent, ProcessedContent } from "../plugins/vfile"
 import { PerfTimer } from "../util/perf"
@@ -141,6 +141,15 @@ export function createMarkdownParser(ctx: BuildCtx, mdContent: MarkdownContent[]
 const clamp = (num: number, min: number, max: number) =>
   Math.min(Math.max(Math.round(num), min), max)
 
+// HTML link resolution must see aliases from every Markdown chunk, including other workers.
+function collectAliases(ctx: WorkerSerializableBuildCtx, files: MarkdownContent[]) {
+  const slugs = new Set(ctx.allSlugs)
+  for (const [, file] of files) {
+    for (const alias of file.data.aliases ?? []) slugs.add(alias)
+  }
+  ctx.allSlugs = [...slugs]
+}
+
 export async function parseMarkdown(ctx: BuildCtx, fps: FilePath[]): Promise<ProcessedContent[]> {
   const { argv } = ctx
   const perf = new PerfTimer()
@@ -155,6 +164,7 @@ export async function parseMarkdown(ctx: BuildCtx, fps: FilePath[]): Promise<Pro
   if (concurrency === 1) {
     try {
       const mdRes = await createFileParser(ctx, fps)(createMdProcessor(ctx))
+      collectAliases(ctx, mdRes)
       res = await createMarkdownParser(ctx, mdRes)(createHtmlProcessor(ctx))
     } catch (error) {
       log.end()
@@ -173,11 +183,8 @@ export async function parseMarkdown(ctx: BuildCtx, fps: FilePath[]): Promise<Pro
     }
 
     const serializableCtx: WorkerSerializableBuildCtx = {
-      buildId: ctx.buildId,
       argv: ctx.argv,
       allSlugs: ctx.allSlugs,
-      allFiles: ctx.allFiles,
-      incremental: ctx.incremental,
     }
 
     const textToMarkdownPromises: WorkerPromise<MarkdownContent[]>[] = []
@@ -195,6 +202,7 @@ export async function parseMarkdown(ctx: BuildCtx, fps: FilePath[]): Promise<Pro
       }),
     ).catch(errorHandler)
 
+    collectAliases(serializableCtx, mdResults.flat())
     const markdownToHtmlPromises: WorkerPromise<ProcessedContent[]>[] = []
     processedFiles = 0
     for (const mdChunk of mdResults) {

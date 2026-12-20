@@ -43,7 +43,6 @@ const reports: PaperReport[] = [
 const note = (overrides: Partial<NoteArtifact> = {}): NoteArtifact => ({
   version: 1,
   slug: "math/note",
-  simpleSlug: "math/note",
   section: "blog",
   route: "/blog/math/note",
   sourcePath: "math/note.md",
@@ -53,12 +52,11 @@ const note = (overrides: Partial<NoteArtifact> = {}): NoteArtifact => ({
   tags: [],
   toc: [],
   backlinks: [],
-  links: [],
   html: "",
-  text: "",
+  textLength: 0,
   assets: [],
-  features: { mermaid: false, popovers: false },
   ...overrides,
+  paperRefs: extractPaperRefs(overrides.html ?? "", overrides.paperRefs),
 })
 
 test("canonical IDs normalize DOI case, arXiv versions and library-scoped Zotero links", () => {
@@ -82,6 +80,10 @@ test("canonical IDs normalize DOI case, arXiv versions and library-scoped Zotero
     extractPaperRefs('<a href="https://arxiv.org/abs/2401.12345v2">Paper</a> DOI:10.1234/ABC。'),
     ["arxiv:2401.12345", "doi:10.1234/abc"],
   )
+  assert.deepEqual(extractPaperRefs("doi:10.1234/abc", ["doi:10.1234/ABC", "invalid", null]), [
+    "doi:10.1234/abc",
+  ])
+  assert.deepEqual(extractPaperRefs("", "arxiv:2401.12345v2"), ["arxiv:2401.12345"])
 })
 
 test("Zotero and weekly identities merge without inferring read state; identical titles alone never merge", () => {

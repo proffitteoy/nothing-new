@@ -9,7 +9,6 @@ import NoteCollectionPage from "./NoteCollectionPage"
 const note: NoteArtifact = {
   version: 1,
   slug: "math/example",
-  simpleSlug: "math/example",
   section: "blog",
   route: "/blog/math/example",
   sourcePath: "math/example.md",
@@ -19,11 +18,9 @@ const note: NoteArtifact = {
   tags: [],
   toc: [],
   backlinks: [],
-  links: [],
   html: "",
-  text: "",
+  textLength: 0,
   assets: [],
-  features: { mermaid: false, popovers: false },
 }
 
 test("legacy artifacts keep their original plain-text summary and link", () => {

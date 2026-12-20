@@ -19,7 +19,6 @@ function note(route: string, text = "", modified = "2026-01-01"): NoteArtifact {
     version: 1,
     route,
     slug: route.slice(6),
-    simpleSlug: route.slice(6),
     section: "blog",
     sourcePath: `${route}.md`,
     title: route,
@@ -28,11 +27,9 @@ function note(route: string, text = "", modified = "2026-01-01"): NoteArtifact {
     tags: [],
     toc: [],
     backlinks: [],
-    links: [],
     html: "",
-    text,
+    textLength: text.trim().length,
     assets: [],
-    features: { mermaid: false, popovers: false },
   }
 }
 
@@ -43,7 +40,10 @@ function reader(notes: NoteArtifact[], aliases: Record<string, string> = {}) {
     notes.map((item, i) => {
       const file = `artifacts/${i}.json`
       files.set(path.join(root, file), item)
-      return [item.route, file]
+      return [
+        item.route,
+        { file, sourcePath: item.sourcePath, hasPaperRefs: !!item.paperRefs?.length },
+      ]
     }),
   )
   files.set(path.join(root, "manifest.json"), {
@@ -76,6 +76,22 @@ function reader(notes: NoteArtifact[], aliases: Record<string, string> = {}) {
     artifactReads: () => reads.filter((file) => !file.endsWith("manifest.json")),
   }
 }
+
+test("the paper library only loads linked notes, preserving section and date order", async () => {
+  const linked = { ...note("/blog/linked"), paperRefs: ["doi:10.1234/abc"] }
+  const mapped = note("/blog/mapped", "", "2026-02-01")
+  const chatter = { ...note("/chatter/news", "", "2026-03-01"), section: "chatter" as const }
+  const api = reader([chatter, note("/blog/unrelated"), linked, mapped])
+  const notes = await api.getPaperNotes(
+    new Set([mapped.sourcePath, chatter.sourcePath, "missing.md"]),
+  )
+  assert.deepEqual(
+    [...notes].map((item) => item.route),
+    [mapped.route, linked.route, chatter.route],
+  )
+  assert.equal(api.artifactReads().length, 3)
+  assert.ok(!api.artifactReads().some((file) => file.endsWith("1.json")))
+})
 
 test("preferred blog entry reads only its artifact, even when it is short", async () => {
   const preferred = "/blog/math/Fubini-Tonelli定理"

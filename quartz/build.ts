@@ -12,14 +12,6 @@ import { trace } from "./util/trace"
 import type { Argv, BuildCtx } from "./util/ctx"
 
 async function buildNotes(argv: Argv) {
-  const ctx: BuildCtx = {
-    buildId: crypto.randomUUID(),
-    argv,
-    cfg: config,
-    allSlugs: [],
-    allFiles: [],
-    incremental: false,
-  }
   const perf = new PerfTimer()
 
   perf.addEvent("glob")
@@ -29,8 +21,11 @@ async function buildNotes(argv: Argv) {
     `Found ${markdownPaths.length} input files from \`${argv.directory}\` in ${perf.timeSince("glob")}`,
   )
 
-  ctx.allFiles = allFiles
-  ctx.allSlugs = allFiles.map((file) => slugifyFilePath(file as FilePath))
+  const ctx: BuildCtx = {
+    argv,
+    cfg: config,
+    allSlugs: allFiles.map((file) => slugifyFilePath(file)),
+  }
   const paths = markdownPaths.map((file) => joinSegments(argv.directory, file) as FilePath)
   const parsed = await parseMarkdown(ctx, paths)
   const filtered = filterContent(ctx, parsed)

@@ -11,6 +11,7 @@ import { VFile } from "vfile"
 import type { BuildCtx } from "../../util/ctx"
 import type { FullSlug } from "../../util/path"
 import { attachBlockReference } from "./blockReferences"
+import { FrontMatter } from "./frontmatter"
 import { ObsidianFlavoredMarkdown } from "./ofm"
 
 async function renderObsidianMarkdown(source: string) {
@@ -30,6 +31,15 @@ async function renderObsidianMarkdown(source: string) {
 }
 
 describe("Next static content capabilities", () => {
+  test("aliases with and without a Markdown extension resolve to the same slug", async () => {
+    const file = new VFile({ value: "---\naliases: [旧名.md, 旧名]\n---\n正文" })
+    const ctx = { allSlugs: [] } as unknown as BuildCtx
+    const processor = unified().use(remarkParse).use(FrontMatter().markdownPlugins!(ctx))
+    await processor.run(processor.parse(file), file)
+    assert.deepEqual([...new Set(file.data.aliases)], ["旧名"])
+    assert.equal(file.data.frontmatter?.title, "无题")
+  })
+
   test("keeps Mermaid source readable without expansion controls or dialogs", async () => {
     const html = await renderObsidianMarkdown("```mermaid\ngraph TD; A-->B\n```")
     assert.match(html, /graph TD; A(?:-->|--&#x3E;|--&gt;)B/)
@@ -42,7 +52,10 @@ describe("Next static content capabilities", () => {
       assert.match(html, /callout-title/)
       assert.match(html, /正文/)
       assert.match(html, /第二段/)
-      assert.doesNotMatch(html, /is-collapsed|is-collapsible|fold-callout-icon|data-callout-fold|<button/)
+      assert.doesNotMatch(
+        html,
+        /is-collapsed|is-collapsible|fold-callout-icon|data-callout-fold|<button/,
+      )
     }
   })
 })

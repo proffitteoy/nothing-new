@@ -14,7 +14,6 @@ import { TableOfContents } from "./quartz/plugins/transformers/toc"
 
 const config: QuartzConfig = {
   configuration: {
-    locale: "zh-CN",
     ignorePatterns: ["private", "templates", ".obsidian"],
     theme: {
       typography: {

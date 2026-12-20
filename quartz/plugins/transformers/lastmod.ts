@@ -95,7 +95,7 @@ export const CreatedModifiedDate: QuartzTransformerPlugin<Partial<Options>> = (u
             file.data.dates = {
               created: coerceDate(fp, created),
               modified: coerceDate(fp, modified),
-              published: coerceDate(fp, published),
+              published: published == null ? undefined : coerceDate(fp, published),
             }
           }
         },
@@ -109,7 +109,7 @@ declare module "vfile" {
     dates: {
       created: Date
       modified: Date
-      published: Date
+      published?: Date
     }
   }
 }

@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises"
 import { styleText } from "node:util"
 
 import type { ProcessedContent } from "../plugins/vfile"
@@ -12,6 +13,9 @@ export async function emitContent(ctx: BuildCtx, content: ProcessedContent[]) {
 
   log.start("Emitting files")
   let emittedFiles = 0
+
+  // Both emitters own files under this generated root. Clean it once before they run in parallel.
+  await rm("public/quartz-assets", { recursive: true, force: true })
 
   await Promise.all(
     ctx.cfg.plugins.emitters.map(async (emitter) => {

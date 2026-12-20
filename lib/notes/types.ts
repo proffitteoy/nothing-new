@@ -13,11 +13,6 @@ export type NoteReference = {
   title: string
 }
 
-export type NoteFeatures = {
-  mermaid: false
-  popovers: false
-}
-
 export type ImageDimensions = {
   width: number
   height: number
@@ -26,7 +21,6 @@ export type ImageDimensions = {
 export type NoteArtifact = {
   version: 1
   slug: string
-  simpleSlug: string
   section: NoteSection
   route: string
   sourcePath: string
@@ -45,11 +39,9 @@ export type NoteArtifact = {
   paperRefs?: string[]
   toc: NoteTocEntry[]
   backlinks: NoteReference[]
-  links: NoteReference[]
   html: string
-  text: string
+  textLength: number
   assets: string[]
-  features: NoteFeatures
 }
 
 export type NoteSearchRecord = {
@@ -70,12 +62,10 @@ export type NoteTreeNode = {
 }
 
 export type NoteManifest = {
-  version: 1
+  version: 2
   generatedAt: string
-  artifacts: Record<string, string>
-  slugs: Record<string, string>
+  artifacts: Record<string, { file: string; sourcePath: string; hasPaperRefs: boolean }>
   aliases: Record<string, string>
   folders: Record<NoteSection, string[]>
   trees: Record<NoteSection, NoteTreeNode[]>
-  search: Record<NoteSection, string>
 }

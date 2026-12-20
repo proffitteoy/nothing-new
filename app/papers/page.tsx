@@ -5,7 +5,7 @@ import noteLinks from "@/data/paper-note-links.json"
 import { renderPaperMarkdown } from "@/lib/papers"
 import { getInitialPaperReports } from "@/lib/paper-reports-server"
 import { publicPaperNote, type ZoteroPaper } from "@/lib/paper-library"
-import { getSectionNotes } from "@/lib/notes/server"
+import { getPaperNotes } from "@/lib/notes/server"
 import { siteConfig } from "@/siteConfig"
 
 export const metadata: Metadata = {
@@ -17,10 +17,10 @@ export const metadata: Metadata = {
 export const revalidate = 60
 
 export default async function PapersPage() {
-  const [initial, blog, chatter, papers] = await Promise.all([
+  const mappedPaths = new Set(Object.values(noteLinks as Record<string, string[]>).flat())
+  const [initial, notes, papers] = await Promise.all([
     getInitialPaperReports(),
-    getSectionNotes("blog"),
-    getSectionNotes("chatter"),
+    getPaperNotes(mappedPaths),
     Promise.all(
       snapshot.papers.map(async (paper) => ({
         ...paper,
@@ -28,17 +28,13 @@ export default async function PapersPage() {
       })),
     ),
   ])
-  const mappedPaths = new Set(Object.values(noteLinks as Record<string, string[]>).flat())
-  const linkedNotes = [...blog, ...chatter]
-    .map(publicPaperNote)
-    .filter((note) => note.refs.length > 0 || mappedPaths.has(note.sourcePath))
   return (
     <PaperLibrary
       papers={papers as ZoteroPaper[]}
       collections={snapshot.collections}
       initialReports={initial.reports}
       initialReportsUpdatedAt={initial.updatedAt}
-      notes={linkedNotes}
+      notes={notes.map(publicPaperNote)}
       noteLinks={noteLinks}
     />
   )
