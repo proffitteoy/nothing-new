@@ -1,4 +1,4 @@
-export default {
+const config = {
   sourceRoot: "E:/math",
   targetRoot: "content",
   includeFile: ".sync/obsidian-sync.include.txt",
@@ -18,3 +18,5 @@ export default {
     // "glob: **/未命名*.md",
   ],
 }
+
+export default config

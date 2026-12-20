@@ -36,11 +36,13 @@ if (shouldReview) {
     reviewOnly,
   })
 
-  state = reviewResult.state
   if (reviewOnly) {
+    if (reviewResult.state !== state) await writeState(config.stateFile, reviewResult.state)
     process.exitCode = reviewResult.exitCode
     process.exit()
   }
+  // A normal sync persists the review and managed files together after source checks.
+  state = reviewResult.state
 }
 
 await runSync(config, { dryRun, check, state })
@@ -152,8 +154,6 @@ async function reviewUndecidedNotes(config, state, options) {
       version: 3,
       discoveredNotes: buildDiscoveredSnapshot(notes),
     }
-    await writeState(config.stateFile, nextState)
-
     console.log(
       `[obsidian-sync] 首次建立笔记扫描基线：${notes.length} 篇。以后只会询问新建或改动过的未决笔记`,
     )
@@ -184,7 +184,6 @@ async function reviewUndecidedNotes(config, state, options) {
       version: 3,
       discoveredNotes: buildDiscoveredSnapshot(notes),
     }
-    await writeState(config.stateFile, nextState)
     return { state: nextState, exitCode: 0 }
   }
 
@@ -256,8 +255,6 @@ async function reviewUndecidedNotes(config, state, options) {
           version: 3,
           discoveredNotes: mergeKnownNotes(state.discoveredNotes, nextDiscoveredNotes),
         }
-        await writeState(config.stateFile, nextState)
-
         console.log("")
         console.log(
           `[obsidian-sync] 已结束本轮审阅：加入 ${includeCount}，忽略 ${excludeCount}，跳过 ${skipCount}`,
@@ -277,8 +274,6 @@ async function reviewUndecidedNotes(config, state, options) {
     version: 3,
     discoveredNotes: mergeKnownNotes(state.discoveredNotes, nextDiscoveredNotes),
   }
-  await writeState(config.stateFile, nextState)
-
   console.log("")
   console.log(
     `[obsidian-sync] 审阅完成：加入 ${includeCount}，忽略 ${excludeCount}，跳过 ${skipCount}`,
@@ -331,9 +326,14 @@ async function runSync(config, options) {
     await registerDesiredFile(config, desiredFiles, toPosix(relativePath))
   }
 
-  const includedNotes = Array.from(desiredFiles.keys()).filter((relativePath) =>
-    relativePath.toLowerCase().endsWith(".md"),
-  )
+  const isNote = (relativePath) => relativePath.toLowerCase().endsWith(".md")
+  const includedNotes = Array.from(desiredFiles.keys()).filter(isNote)
+  if (
+    (matchedFiles.length === 0 && options.state.managedFiles.length > 0) ||
+    (includedNotes.length === 0 && options.state.managedFiles.some(isNote))
+  ) {
+    throw new Error("未匹配到任何源文件或原有笔记，已停止同步。请检查笔记库和同步规则。")
+  }
   for (const relativePath of includedNotes) {
     const sourcePath = path.resolve(config.sourceRoot, relativePath)
     const assets = await collectReferencedAssets(
@@ -406,16 +406,23 @@ async function runSync(config, options) {
       continue
     }
 
-    if (previousProtectedFiles.has(relativePath) || isChatterPath(config, relativePath)) {
+    const targetPath = path.resolve(config.targetRoot, relativePath)
+    assertInside(config.targetRoot, targetPath, "target")
+    if (!(await fileExists(targetPath))) continue
+    if (
+      !isUnapprovedPdf(config, relativePath) &&
+      (previousProtectedFiles.has(relativePath) || isChatterPath(config, relativePath))
+    ) {
+      // Keep a retained PDF under management so later revocation still takes effect.
+      if (relativePath.toLowerCase().endsWith(".pdf")) {
+        nextManagedFiles.add(relativePath)
+        nextProtectedFiles.add(relativePath)
+      }
       protectedDeleteCount += 1
       continue
     }
 
-    const targetPath = path.resolve(config.targetRoot, relativePath)
-    assertInside(config.targetRoot, targetPath, "target")
-    if (await fileExists(targetPath)) {
-      deleteOps.push({ relativePath, targetPath })
-    }
+    deleteOps.push({ relativePath, targetPath })
   }
 
   const changedCount = createOps.length + updateOps.length + deleteOps.length
@@ -606,9 +613,15 @@ function matchesRule(relativePath, entry) {
   return minimatch(relativePath, entry.value, { dot: true })
 }
 
+function isUnapprovedPdf(config, relativePath) {
+  return (
+    relativePath.toLowerCase().endsWith(".pdf") && !config.publicPdfFiles.includes(relativePath)
+  )
+}
+
 async function registerDesiredFile(config, desiredFiles, relativePath, options = {}) {
   const normalized = toPosix(relativePath)
-  if (normalized.toLowerCase().endsWith(".pdf") && !config.publicPdfFiles.includes(normalized)) {
+  if (isUnapprovedPdf(config, normalized)) {
     console.log(`[obsidian-sync] PDF 未获单独公开批准，跳过：${normalized}`)
     return
   }
