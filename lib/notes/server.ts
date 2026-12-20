@@ -33,8 +33,8 @@ const readArtifact = cache(async (relativePath: string) =>
 export async function getNoteByRoute(route: string): Promise<NoteArtifact | null> {
   const manifest = await getNoteManifest()
   const canonicalRoute = manifest.aliases[route] ?? route
-  const artifactPath = manifest.artifacts[canonicalRoute]
-  return artifactPath ? readArtifact(artifactPath) : null
+  const entry = manifest.artifacts[canonicalRoute]
+  return entry ? readArtifact(entry.file) : null
 }
 
 export async function getSectionNotes(
@@ -45,12 +45,24 @@ export async function getSectionNotes(
   const entries = Object.entries(manifest.artifacts).filter(
     ([route]) => route.startsWith(`/${section}/`) && route.startsWith(prefix),
   )
-  const notes = await Promise.all(entries.map(([, artifactPath]) => readArtifact(artifactPath)))
-  return notes.sort((left, right) => {
-    const leftDate = left.dates.modified ?? left.dates.created ?? ""
-    const rightDate = right.dates.modified ?? right.dates.created ?? ""
-    return rightDate.localeCompare(leftDate) || left.title.localeCompare(right.title, "zh-CN")
-  })
+  const notes = await Promise.all(entries.map(([, entry]) => readArtifact(entry.file)))
+  return notes.sort(compareNotes)
+}
+
+function compareNotes(left: NoteArtifact, right: NoteArtifact) {
+  const leftDate = left.dates.modified ?? left.dates.created ?? ""
+  const rightDate = right.dates.modified ?? right.dates.created ?? ""
+  return rightDate.localeCompare(leftDate) || left.title.localeCompare(right.title, "zh-CN")
+}
+
+export async function getPaperNotes(mappedPaths: ReadonlySet<string>) {
+  const manifest = await getNoteManifest()
+  const entries = Object.values(manifest.artifacts).filter(
+    (entry) => entry.hasPaperRefs || mappedPaths.has(entry.sourcePath),
+  )
+  const notes = await Promise.all(entries.map((entry) => readArtifact(entry.file)))
+  // Keep the original blog-then-chatter order for papers with multiple reading notes.
+  return notes.sort((a, b) => a.section.localeCompare(b.section) || compareNotes(a, b))
 }
 
 export async function getFolderNotes(section: NoteSection, route: string): Promise<NoteArtifact[]> {
@@ -84,6 +96,6 @@ export const getBlogEntryRoute = cache(async () => {
   const preferred = await getNoteByRoute("/blog/math/Fubini-Tonelli定理")
   if (preferred?.section === "blog") return encodeURI(preferred.route)
   const notes = await getSectionNotes("blog")
-  const first = notes.find((note) => note.text.trim().length >= 300)
+  const first = notes.find((note) => note.textLength >= 300)
   return first ? encodeURI(first.route) : "/blog"
 })

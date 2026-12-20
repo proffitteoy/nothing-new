@@ -8,7 +8,6 @@ function note(route: string, section: NoteSection, modified?: string): NoteArtif
   return {
     version: 1,
     slug: route,
-    simpleSlug: route,
     section,
     route,
     sourcePath: `${route}.md`,
@@ -18,11 +17,9 @@ function note(route: string, section: NoteSection, modified?: string): NoteArtif
     tags: [],
     toc: [],
     backlinks: [],
-    links: [],
     html: "",
-    text: "",
+    textLength: 0,
     assets: [],
-    features: { mermaid: false, popovers: false },
   }
 }
 

@@ -35,19 +35,19 @@ export async function checkContracts(root = repository) {
   const evaluatedText = new Map([
     ["AGENTS.md", "d715b1dee0b3df45b7bdb06ae5fd0b7a1c20524b5ed80b43c0d673b45f62a941"],
   ])
-  const excluded = new Set([
-    ".git",
+  const generatedPaths = [
     "node_modules",
     ".next",
     ".open-next",
     ".wrangler",
     ".quartz-cache",
+    "quartz/.quartz-cache",
+    "public/quartz-assets",
+    "tsconfig.tsbuildinfo",
     ".audit",
     ".worktrees",
-    ".sync",
-    "public/quartz-assets",
-    ".codex/mineradio-main",
-  ])
+  ]
+  const excluded = new Set([...generatedPaths, ".git", ".sync", ".codex/mineradio-main"])
   async function guidance(directory = "") {
     for (const entry of await fs.readdir(path.join(root, directory), { withFileTypes: true })) {
       const name = directory ? `${directory}/${entry.name}` : entry.name
@@ -300,20 +300,11 @@ export async function checkContracts(root = repository) {
   }
   try {
     await fs.access(path.join(root, ".git"))
-    const generated = execFileSync(
-      "git",
-      [
-        "ls-files",
-        "-z",
-        "--",
-        ".next",
-        ".open-next",
-        ".wrangler",
-        ".quartz-cache",
-        "public/quartz-assets",
-      ],
-      { cwd: root, encoding: "utf8", windowsHide: true },
-    )
+    const generated = execFileSync("git", ["ls-files", "-z", "--", ...generatedPaths], {
+      cwd: root,
+      encoding: "utf8",
+      windowsHide: true,
+    })
       .split("\0")
       .filter(Boolean)
     for (const file of generated) report(file, "generated output must not be tracked")

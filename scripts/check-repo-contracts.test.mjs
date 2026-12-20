@@ -151,20 +151,25 @@ test("build checks reject deploy hooks, cycles, missing assets and tracked priva
   )
 })
 
-test("Workers output is not source guidance and must not be tracked", async (t) => {
+test("generated caches and audit output are not source guidance and must not be tracked", async (t) => {
   const { root, write } = await fixture(t)
-  for (const directory of [".open-next", ".wrangler"]) {
-    await write(`${directory}/README.md`, "Generated dependency documentation")
+  const files = [
+    ".open-next/README.md",
+    ".wrangler/README.md",
+    "quartz/.quartz-cache/README.md",
+    "public/quartz-assets/README.md",
+    ".audit/README.md",
+    "tsconfig.tsbuildinfo",
+  ]
+  for (const file of files) {
+    await write(file, "Generated output")
   }
   assert.deepEqual(await checkContracts(root), [])
   execFileSync("git", ["init", "--quiet"], { cwd: root, windowsHide: true })
-  for (const directory of [".open-next", ".wrangler"]) {
-    execFileSync("git", ["add", "--force", directory], { cwd: root, windowsHide: true })
-    assert.ok(
-      (await checkContracts(root)).includes(
-        `${directory}/README.md: generated output must not be tracked`,
-      ),
-    )
+  execFileSync("git", ["add", "--force", "--", ...files], { cwd: root, windowsHide: true })
+  const errors = await checkContracts(root)
+  for (const file of files) {
+    assert.ok(errors.includes(`${file}: generated output must not be tracked`))
   }
 })
 

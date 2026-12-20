@@ -63,6 +63,10 @@ def setup(browser, width=1440, motion="no-preference", state="ready", tracks=Non
             route.fulfill(json=[] if transport["state"] == "empty" else [dict(song, cover="/avatar.jpg") for song in playlist])
 
     def audio_route(route):
+        # Switching away before the media arrives aborts the old play() promise.
+        if transport.get("delay_third") and route.request.url.endswith("?third"):
+            transport["pending"].append(route)
+            return
         data = audio.getvalue()
         byte_range = route.request.headers.get("range")
         headers = {"Accept-Ranges": "bytes"}
@@ -88,7 +92,9 @@ def setup(browser, width=1440, motion="no-preference", state="ready", tracks=Non
         page.get_by_role("button", name="展开音乐控制", exact=True).click()
     else:
         expect(page.locator("[data-home-music]")).to_be_visible()
-        expect(page.locator("[data-world-canvas]")).to_have_count(0)
+        # Desktop navigation now preloads one shared scene. Static clients keep the poster.
+        scene_enabled = page.locator("html").get_attribute("data-home-project-navigation") == "true"
+        expect(page.locator("[data-world-canvas]")).to_have_count(int(scene_enabled), timeout=30000)
     if state == "ready":
         expect(player(page).get_by_role("button", name="播放", exact=True)).to_be_enabled()
     return context, page, transport
@@ -115,7 +121,10 @@ try:
                 context, page, _ = setup(browser, width, motion)
                 controls = player(page)
                 assert controls.locator("audio").count() == 0
-                assert controls.locator("img").count() <= 1
+                cover = controls.locator("img")
+                expect(cover).to_have_count(1)
+                expect(cover).to_have_attribute("src", "/avatar.jpg")
+                cover.evaluate("image => image.decode()")
                 assert page.locator('a[href="/music"]').count() == 0
                 assert page.locator("audio").count() == 1
                 for button in controls.get_by_role("button").all():
@@ -171,7 +180,8 @@ try:
                                         ("; Escape/focus, inert, blur and continued playback" if args.preview else ""))
                 context.close()
 
-        context, page, _ = setup(browser)
+        context, page, transport = setup(browser)
+        transport["delay_third"] = True
         controls = player(page)
         controls.get_by_role("button", name="播放", exact=True).click()
         page.wait_for_function("document.querySelector('audio').currentTime > 2.1")
@@ -197,8 +207,12 @@ try:
         controls.get_by_role("button", name="下一首", exact=True).click()
         expect(controls).to_contain_text("Nocturne")
         expect(lyrics(page)).to_have_count(0)
+        expect(controls.get_by_role("button", name="暂停", exact=True)).to_be_visible()
+        assert transport["pending"], "the third track should still be loading"
         capture(page, "instrumental")
         controls.get_by_role("button", name="上一首", exact=True).click()
+        for pending in transport["pending"]:
+            pending.abort()
         expect(lyrics(page)).to_contain_text("新的旋律已经开始")
         page.wait_for_function("!document.querySelector('audio').paused && document.querySelector('audio').currentTime > 1")
         before_route = page.locator("audio").evaluate("a => { window.__homeMusicAudio = a; return {src:a.src,time:a.currentTime} }")

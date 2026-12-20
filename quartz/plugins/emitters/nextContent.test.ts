@@ -1,4 +1,7 @@
 import assert from "node:assert/strict"
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import { describe, it } from "node:test"
 import type { Root } from "hast"
 import { unified } from "unified"
@@ -6,9 +9,15 @@ import remarkParse from "remark-parse"
 import remarkMath from "remark-math"
 import remarkRehype from "remark-rehype"
 import rehypeKatex from "rehype-katex"
+import { VFile } from "vfile"
 
 import nextConfig from "../../../next.config"
+import type { BuildCtx } from "../../util/ctx"
+import type { FilePath, FullSlug, SimpleSlug } from "../../util/path"
+import type { NoteArtifact } from "../../../lib/notes/types"
+import type { ProcessedContent } from "../vfile"
 import {
+  NextContentArtifacts,
   buildNextImageUrl,
   getLegacyBlogAliases,
   getDescriptionHtml,
@@ -19,6 +28,70 @@ import {
   isOptimizableSiteImage,
   resolveNoteCover,
 } from "./nextContent"
+
+it("emits one public search index and resolves aliases, backlinks and paper links from the same notes", async () => {
+  const cwd = process.cwd()
+  const root = await mkdtemp(path.join(tmpdir(), "notes-emit-"))
+  try {
+    process.chdir(root)
+    await mkdir("content")
+    const ctx = {
+      argv: { directory: "content" },
+      cfg: { configuration: { ignorePatterns: [] } },
+    } as unknown as BuildCtx
+    const note = (slug: string): ProcessedContent => [
+      { type: "root", children: [] },
+      new VFile({
+        data: {
+          slug: slug as FullSlug,
+          relativePath: `${slug}.md` as FilePath,
+          text: " 搜索正文 ",
+        },
+      }),
+    ]
+    const target = note("math/原文")
+    target[1].data.aliases = ["旧名" as FullSlug]
+    const source = note("misc/随想")
+    source[1].data.links = ["旧名", "math/原文"] as SimpleSlug[]
+    source[0].children.push({
+      type: "element",
+      tagName: "a",
+      properties: { "data-slug": "旧名", href: "../旧名#标题" },
+      children: [{ type: "text", value: "doi:10.1234/ABC" }],
+    })
+    const emit = async () => {
+      const paths: string[] = []
+      for await (const file of await NextContentArtifacts().emit(ctx, [source, target]))
+        paths.push(file)
+      return paths
+    }
+    const paths = await emit()
+    const read = async (file: string) => JSON.parse(await readFile(file, "utf8"))
+    const manifest = await read(".quartz-cache/next/manifest.json")
+    const article = manifest.artifacts["/chatter/随想"]
+    const original = manifest.artifacts["/blog/math/原文"]
+    assert.equal(manifest.aliases["/blog/旧名"], "/blog/math/原文")
+    assert.equal(article.hasPaperRefs, true)
+    assert.equal(original.hasPaperRefs, false)
+    const body = await read(path.join(".quartz-cache/next", article.file))
+    assert.deepEqual(body.paperRefs, ["doi:10.1234/abc"])
+    assert.match(body.html, /href="\/blog\/math\/原文#标题"/)
+    assert.equal(body.textLength, 4)
+    const { backlinks }: NoteArtifact = await read(path.join(".quartz-cache/next", original.file))
+    assert.deepEqual(
+      backlinks.map((ref) => ref.route),
+      ["/chatter/随想"],
+    )
+    assert.ok(paths.includes(path.join("public", "quartz-assets", "search", "blog.json")))
+    assert.equal((await read("public/quartz-assets/search/blog.json"))[0].text, " 搜索正文 ")
+    await assert.rejects(read(".quartz-cache/next/search/blog.json"), { code: "ENOENT" })
+    source[1].data.aliases = ["旧名" as FullSlug]
+    await assert.rejects(emit(), /Ambiguous note alias/)
+  } finally {
+    process.chdir(cwd)
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 it("keeps the original TOC anchors and renders heading math without nested links", async () => {
   const pipeline = unified().use(remarkParse).use(remarkMath).use(remarkRehype).use(rehypeKatex)

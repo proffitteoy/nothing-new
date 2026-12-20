@@ -34,11 +34,9 @@ test("public notes and images sync while PDFs require their own explicit approva
     )
   await writeConfig()
   const run = () =>
-    promisify(execFile)(
-      process.execPath,
-      [path.join(root, "scripts/obsidian-sync.mjs"), "--skip-review"],
-      { cwd: directory },
-    )
+    promisify(execFile)(process.execPath, [path.join(root, "scripts/obsidian-sync.mjs")], {
+      cwd: directory,
+    })
   await run()
   assert.equal(await fs.readFile(path.join(directory, "content/image.png"), "utf8"), "image")
   await assert.rejects(fs.access(path.join(directory, "content/paper.pdf")))
@@ -49,4 +47,48 @@ test("public notes and images sync while PDFs require their own explicit approva
     await fs.readFile(path.join(directory, "content/paper.pdf"), "utf8"),
     "private paper",
   )
+
+  const statePath = path.join(directory, "state.json")
+  const before = await fs.readFile(statePath, "utf8")
+  await fs.rename(path.join(directory, "source"), path.join(directory, "offline"))
+  await fs.mkdir(path.join(directory, "source"))
+  await assert.rejects(run(), /未匹配到任何源文件/)
+  await fs.writeFile(path.join(directory, "source/paper.pdf"), "asset only")
+  await assert.rejects(run(), /未匹配到任何源文件/)
+  assert.equal(await fs.readFile(statePath, "utf8"), before)
+  assert.match(await fs.readFile(path.join(directory, "content/note.md"), "utf8"), /Public/)
+})
+
+test("revoking a managed PDF supersedes chatter preservation without removing edited notes", async (t) => {
+  const root = fileURLToPath(new URL("../", import.meta.url))
+  const directory = await fs.mkdtemp(path.join(root, ".sync", "tmp-chatter-pdf-test-"))
+  t.after(() => fs.rm(directory, { recursive: true, force: true }))
+  await fs.mkdir(path.join(directory, "source/misc"), { recursive: true })
+  await fs.mkdir(path.join(directory, "content"))
+  await fs.writeFile(path.join(directory, "source/misc/note.md"), "# Public\n\n[Paper](paper.pdf)")
+  await fs.writeFile(path.join(directory, "source/misc/paper.pdf"), "paper")
+  await fs.writeFile(path.join(directory, "include.txt"), "misc/note.md\n")
+  const run = async (publicPdfFiles) => {
+    const config = { sourceRoot: "source", includeFile: "include.txt", publicPdfFiles }
+    await fs.writeFile(
+      path.join(directory, "obsidian-sync.config.mjs"),
+      `export default ${JSON.stringify(config)}`,
+    )
+    await promisify(execFile)(
+      process.execPath,
+      [path.join(root, "scripts/obsidian-sync.mjs"), "--skip-review"],
+      { cwd: directory },
+    )
+  }
+  await run(["misc/paper.pdf"])
+  const pdf = path.join(directory, "content/misc/paper.pdf")
+  await fs.access(pdf)
+  await fs.writeFile(path.join(directory, "source/misc/note.md"), "# Public without a link")
+  await run(["misc/paper.pdf"])
+  await fs.access(pdf)
+  const note = path.join(directory, "content/misc/note.md")
+  await fs.writeFile(note, "edited")
+  await run([])
+  await assert.rejects(fs.access(pdf), { code: "ENOENT" })
+  assert.equal(await fs.readFile(note, "utf8"), "edited")
 })

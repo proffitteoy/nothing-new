@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "target": "ES2017",
+    "target": "ES2018",
     "lib": ["dom", "dom.iterable", "esnext"],
     "allowJs": true,
     "skipLibCheck": true,
@@ -29,6 +29,8 @@
     "components/**/*.ts",
     "components/**/*.tsx",
     "lib/**/*.ts",
+    "quartz/**/*.ts",
+    "quartz.config.ts",
     "data/**/*.ts",
     "siteConfig.ts",
     "next.config.ts",
@@ -36,5 +38,5 @@
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],
-  "exclude": ["node_modules", "quartz", "public"]
+  "exclude": ["node_modules", "public"]
 }

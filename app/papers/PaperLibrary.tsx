@@ -165,7 +165,7 @@ export default function PaperLibrary({
     setTab(value)
     setLimit(30)
   }
-  const close = () => dialog.current?.close()
+  const close = () => setSelected(null)
   function openPaper(paper: LibraryPaper, target: HTMLElement) {
     trigger.current = target
     if (tab === "weekly") chosenDate.current = true
@@ -333,7 +333,7 @@ export default function PaperLibrary({
         id="paper-library-preview"
         className={`${reading.dialog} ${reading.paperDialog} ${styles.preview}`}
         aria-labelledby="library-paper-title"
-        onClose={() => setSelected(null)}
+        onCancel={close}
         onClick={(event) => {
           if (event.target === event.currentTarget) close()
         }}

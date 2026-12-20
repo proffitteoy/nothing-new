@@ -3,6 +3,8 @@ node_modules
 .open-next
 .wrangler
 .quartz-cache
+quartz/.quartz-cache
+public/quartz-assets
 .git
 .github
 .worktrees
