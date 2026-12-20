@@ -86,7 +86,7 @@ export default function AboutClient({
           关于
         </h1>
         <Image
-          src={siteConfig.avatarUrl}
+          src="/avatar.jpg"
           alt={siteConfig.authorName}
           width={108}
           height={108}
