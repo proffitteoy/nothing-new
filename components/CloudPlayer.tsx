@@ -1,6 +1,7 @@
 "use client"
 
 import { Music2, Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucide-react"
+import Image from "next/image"
 import { useEffect } from "react"
 import { useMusic } from "./MusicProvider"
 import { getSizedMusicCoverUrl, isNeteaseMusicCoverUrl } from "../lib/image-loading"
@@ -29,7 +30,6 @@ export default function CloudPlayer({
     progress,
     currentTime,
     duration,
-    isLoading,
     musicStatus,
     togglePlay,
     nextSong,
@@ -41,12 +41,8 @@ export default function CloudPlayer({
   useEffect(() => {
     if (active) initializeMusic()
   }, [active, initializeMusic])
-  const loading = isLoading || musicStatus === "loading"
-  const ready = !loading && musicStatus === "ready" && Boolean(currentSong)
-  const title = currentSong?.title || currentSong?.name || "未知歌曲"
-  const artist = currentSong?.artist || currentSong?.author || "未知歌手"
-  const cover = currentSong?.cover || currentSong?.pic || ""
-  const coverUrl = cover ? getSizedMusicCoverUrl(cover, 128) : ""
+  const loading = musicStatus === "loading"
+  const coverUrl = currentSong ? getSizedMusicCoverUrl(currentSong.cover, 128) : ""
   const seekProgress = Number.isFinite(progress) ? Math.min(100, Math.max(0, progress)) : 0
 
   return (
@@ -58,12 +54,13 @@ export default function CloudPlayer({
       inert={!active}
       className={`${styles.player} ${dock ? styles.dock : ""} ${className}`}
     >
-      {ready ? (
+      {musicStatus === "ready" && currentSong ? (
         <>
           <div className={styles.track}>
             <div className={styles.coverShell} data-playing={isPlaying} aria-hidden="true">
               {coverUrl ? (
-                <img
+                <Image
+                  unoptimized
                   src={coverUrl}
                   alt=""
                   width={58}
@@ -79,11 +76,11 @@ export default function CloudPlayer({
             </div>
             <div className={styles.songInfo}>
               <span className={styles.eyebrow}>云端音乐</span>
-              <h2 className={styles.title} title={title}>
-                {title}
+              <h2 className={styles.title} title={currentSong.title}>
+                {currentSong.title}
               </h2>
-              <p className={styles.artist} title={artist}>
-                {artist}
+              <p className={styles.artist} title={currentSong.artist}>
+                {currentSong.artist}
               </p>
             </div>
           </div>
@@ -137,11 +134,9 @@ export default function CloudPlayer({
                 : "暂无可播放音乐"}
           </p>
           {!loading && (
-            <>
-              <button type="button" onClick={retryMusic} className={styles.retry}>
-                <RotateCcw size={16} aria-hidden="true" /> 重试
-              </button>
-            </>
+            <button type="button" onClick={retryMusic} className={styles.retry}>
+              <RotateCcw size={16} aria-hidden="true" /> 重试
+            </button>
           )}
         </div>
       )}

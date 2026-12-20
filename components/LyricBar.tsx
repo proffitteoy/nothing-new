@@ -11,21 +11,9 @@ export default function LyricBar({
   active?: boolean
   className?: string
 }) {
-  const { currentLyric, currentSong, isLoading, isPlaying, musicStatus } = useMusic()
+  const { currentLyric, currentSong, isPlaying } = useMusic()
   const lyric = currentLyric.trim()
-  // Only render an actual line of this song, never Provider loading/instrumental messages.
-  const hasLyric =
-    Array.isArray(currentSong?.lyrics) && currentSong.lyrics.some((line) => line.text === lyric)
-  if (
-    !active ||
-    !isPlaying ||
-    !currentSong ||
-    isLoading ||
-    musicStatus !== "ready" ||
-    !lyric ||
-    !hasLyric
-  )
-    return null
+  if (!active || !isPlaying || !currentSong || !lyric) return null
 
   return (
     <section aria-label="当前歌词" className={`${styles.lyricBar} ${className}`}>

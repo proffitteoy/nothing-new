@@ -1,390 +1,209 @@
-"use client";
+"use client"
 
-import { createContext, useCallback, useContext, useState, useRef, useEffect, type ChangeEvent, type ReactNode } from 'react';
-import { siteConfig } from '../siteConfig';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from "react"
+import type { MusicApiSong } from "../app/api/music/_mineradio"
+import { siteConfig } from "../siteConfig"
 
-// 【增强版 LRC 歌词解析】
-export type LyricLine = { time: number; text: string };
-
-export type MusicSong = {
-  id: string | number;
-  title?: string;
-  name?: string;
-  artist?: string;
-  author?: string;
-  cover?: string;
-  pic?: string;
-  album?: string;
-  src?: string;
-  url?: string;
-  lrc?: string;
-  lyric?: string;
-  lyrics?: LyricLine[];
-  duration?: number;
-  source?: string;
-  error?: unknown;
-};
-
-type ApiSong = {
-  id?: string | number;
-  name?: string;
-  artist?: string;
-  author?: string;
-  cover?: string;
-  pic?: string;
-  album?: string;
-  url?: string;
-  lrc?: string;
-  duration?: number;
-  source?: string;
-  error?: unknown;
-};
+type LyricLine = { time: number; text: string }
+type MusicSong = {
+  id: string
+  title: string
+  artist: string
+  cover: string
+  src: string
+  lyrics: LyricLine[]
+}
 
 function parseLrc(lrcText: string): LyricLine[] {
-  if (!lrcText || lrcText.length > 30000) return [];
+  if (typeof lrcText !== "string" || lrcText.length > 30000) return []
 
-  const lines = lrcText.split(/\r?\n/);
-  const result: LyricLine[] = [];
+  const lines = lrcText.split(/\r?\n/)
+  const result: LyricLine[] = []
 
   for (const line of lines) {
-    const matches = [...line.matchAll(/\[(\d{2,}):(\d{2})(?:\.(\d{2,3}))?\]/g)];
+    const matches = [...line.matchAll(/\[(\d{2,}):(\d{2})(?:\.(\d{2,3}))?\]/g)]
     if (matches.length > 0) {
-      const text = line.replace(/\[\d{2,}:\d{2}(?:\.\d{2,3})?\]/g, '').trim();
+      const text = line.replace(/\[\d{2,}:\d{2}(?:\.\d{2,3})?\]/g, "").trim()
 
       // 剔除控制字符
-      const cleanText = text.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, "");
+      const cleanText = text.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, "")
 
       if (cleanText) {
         for (const match of matches) {
-          const min = parseInt(match[1]);
-          const sec = parseInt(match[2]);
-          const ms = match[3] ? parseInt(match[3]) : 0;
-          const divisor = match[3] && match[3].length === 3 ? 1000 : 100;
-          const time = min * 60 + sec + ms / divisor;
-          result.push({ time, text: cleanText });
+          const min = parseInt(match[1])
+          const sec = parseInt(match[2])
+          const ms = match[3] ? parseInt(match[3]) : 0
+          const divisor = match[3] && match[3].length === 3 ? 1000 : 100
+          const time = min * 60 + sec + ms / divisor
+          result.push({ time, text: cleanText })
         }
       }
     }
   }
-  return result.sort((a, b) => a.time - b.time);
+  return result.sort((a, b) => a.time - b.time)
 }
 
-// Shared controls for the homepage and project room.
-type PlayMode = 'loop' | 'single' | 'random';
-type MusicStatus = 'loading' | 'ready' | 'empty' | 'error';
+type MusicStatus = "loading" | "ready" | "empty" | "error"
 
 interface MusicContextType {
-  playlist: MusicSong[];
-  currentIndex: number;
-  currentSong: MusicSong | undefined; // 扩展了 lyrics 属性
-  isPlaying: boolean;
-  progress: number;
-  currentTime: number;
-  duration: number;
-  currentLyric: string;
-  isLoading: boolean;
-  musicStatus: MusicStatus;
-  musicError: string;
-  volume: number;
-  isMuted: boolean;
-  playMode: PlayMode;
-
-  togglePlay: () => void;
-  nextSong: () => void;
-  prevSong: () => void;
-  handleSeek: (e: ChangeEvent<HTMLInputElement>) => void;
-  seekToPercent: (newProgress: number) => void;
-  setVolume: (value: number) => void;
-  toggleMute: () => void;
-  togglePlayMode: () => void;
-  retryMusic: () => void;
-  initializeMusic: () => void;
+  currentSong: MusicSong | undefined
+  isPlaying: boolean
+  progress: number
+  currentTime: number
+  duration: number
+  currentLyric: string
+  musicStatus: MusicStatus
+  togglePlay: () => void
+  nextSong: () => void
+  prevSong: () => void
+  handleSeek: (e: ChangeEvent<HTMLInputElement>) => void
+  retryMusic: () => void
+  initializeMusic: () => void
 }
 
-const MusicContext = createContext<MusicContextType | null>(null);
+const MusicContext = createContext<MusicContextType | null>(null)
 
-function normalizeApiSong(song: ApiSong): MusicSong | null {
-  if (!song || song.error || !song.url) return null;
-
-  return {
-    id: song.id || Math.random().toString(),
-    title: song.name || '未知歌曲',
-    artist: song.artist || song.author || '未知歌手',
-    album: song.album || '',
-    cover: song.cover || song.pic || 'https://bu.dusays.com/2026/03/24/69c24230a5ff8.jpg',
-    src: song.url,
-    duration: song.duration,
-    source: song.source,
-    lyrics: song.lrc ? parseLrc(song.lrc) : [],
-  };
+async function loadPlaylist(signal: AbortSignal): Promise<MusicSong[]> {
+  const ids = siteConfig.cloudMusicIds.map((id) => id.trim()).filter(Boolean)
+  if (!ids.length) return []
+  const response = await fetch(`/api/music?ids=${ids.join(",")}`, { signal })
+  if (!response.ok) throw new Error(`音乐接口返回 ${response.status}`)
+  const results = await response.json()
+  if (!Array.isArray(results)) return []
+  return results.flatMap((song: MusicApiSong) => {
+    if (!song || song.error || !song.url) return []
+    return [
+      {
+        id: song.id || song.url,
+        title: song.name || "未知歌曲",
+        artist: song.artist || song.author || "未知歌手",
+        cover: song.cover || song.pic || "https://bu.dusays.com/2026/03/24/69c24230a5ff8.jpg",
+        src: song.url,
+        lyrics: parseLrc(song.lrc ?? ""),
+      },
+    ]
+  })
 }
 
 export function MusicProvider({ children }: { children: ReactNode }) {
-  const [playlist, setPlaylist] = useState<MusicSong[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [lyrics, setLyrics] = useState<{ time: number; text: string }[]>([]);
-  const [currentLyric, setCurrentLyric] = useState("正在连接高可用神经云端...");
-  const [isLoading, setIsLoading] = useState(true);
-  const [musicStatus, setMusicStatus] = useState<MusicStatus>('loading');
-  const [musicError, setMusicError] = useState('');
-  const [retryKey, setRetryKey] = useState(0);
-  const [requested, setRequested] = useState(false);
-  const initializeMusic = useCallback(() => setRequested(true), []);
-
-  // 🌟 2. 新增音量和播放模式状态
-  const [volume, setVolumeState] = useState(1);
-  const [isMuted, setIsMuted] = useState(false);
-  const [playMode, setPlayMode] = useState<PlayMode>('loop');
-
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const currentSong = playlist[currentIndex];
-
-  const loadSongsByIds = useCallback(async (ids: Array<string | number>) => {
-    const songIds = ids.map((id) => String(id).trim()).filter(Boolean);
-
-    if (songIds.length === 0) {
-      setPlaylist([]);
-      setCurrentIndex(0);
-      setIsPlaying(false);
-      setMusicStatus('empty');
-      setMusicError('没有可调谐的歌曲');
-      setCurrentLyric("频道里暂时没有信号");
-      setIsLoading(false);
-      return;
-    }
-
-    setIsLoading(true);
-    setMusicStatus('loading');
-    setMusicError('');
-    setCurrentLyric("正在调谐频道...");
-
-    try {
-      const res = await fetch(`/api/music?ids=${songIds.join(',')}`);
-      if (!res.ok) {
-        throw new Error(`音乐接口返回 ${res.status}`);
-      }
-
-      const rawResults = await res.json();
-      const songResults = Array.isArray(rawResults) ? (rawResults as ApiSong[]) : [];
-      const mergedPlaylist = songResults
-        .map(normalizeApiSong)
-        .filter((song): song is MusicSong => Boolean(song));
-
-      if (mergedPlaylist.length === 0) {
-        setPlaylist([]);
-        setCurrentIndex(0);
-        setIsPlaying(false);
-        setMusicStatus('empty');
-        setMusicError('没有拿到可播放的音轨');
-        setCurrentLyric("云端链路受阻");
-        return;
-      }
-
-      setPlaylist(mergedPlaylist);
-      setCurrentIndex(0);
-      setProgress(0);
-      setCurrentTime(0);
-      setDuration(0);
-      setMusicStatus('ready');
-      setIsPlaying(false);
-    } catch (error) {
-      console.error('[MusicProvider] playlist load failed:', error instanceof Error ? error.message : 'unknown error');
-      setPlaylist([]);
-      setCurrentIndex(0);
-      setIsPlaying(false);
-      setMusicStatus('error');
-      setMusicError(error instanceof Error ? error.message : '音乐初始化失败');
-      setCurrentLyric("网络初始化失败");
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+  const [playlist, setPlaylist] = useState<MusicSong[]>([])
+  const [currentIndex, setCurrentIndex] = useState(0)
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [musicStatus, setMusicStatus] = useState<MusicStatus>("loading")
+  const [request, setRequest] = useState(0)
+  const initializeMusic = useCallback(() => setRequest((value) => value || 1), [])
+  const audioRef = useRef<HTMLAudioElement>(null)
+  const currentSong = playlist[currentIndex]
+  const currentLyric = currentSong?.lyrics.findLast((line) => line.time <= currentTime)?.text ?? ""
 
   useEffect(() => {
-    if (!requested) return;
-    let isMounted = true;
-    const fetchMusicData = async () => {
-      if (!siteConfig.cloudMusicIds?.length) {
-        setPlaylist([]);
-        setIsPlaying(false);
-        setMusicStatus('empty');
-        setMusicError('还没有配置播放列表');
-        setCurrentLyric("还没有配置播放列表");
-        setIsLoading(false);
-        return;
-      }
+    if (!request) return
+    const controller = new AbortController()
+    const { signal } = controller
+    loadPlaylist(signal).then(
+      (songs) => {
+        if (signal.aborted) return
+        setPlaylist(songs)
+        setMusicStatus(songs.length ? "ready" : "empty")
+      },
+      (error) => {
+        if (signal.aborted) return
+        console.error("[MusicProvider] playlist load failed:", error)
+        setMusicStatus("error")
+      },
+    )
+    return () => controller.abort()
+  }, [request])
 
-      setIsLoading(true);
-      setMusicStatus('loading');
-      setMusicError('');
-      setCurrentLyric("正在连接高可用神经云端...");
-
-      try {
-        await loadSongsByIds(siteConfig.cloudMusicIds);
-      } catch (error) {
-        if (isMounted) {
-          setPlaylist([]);
-          setIsPlaying(false);
-          setMusicStatus('error');
-          setMusicError(error instanceof Error ? error.message : '音乐初始化失败');
-          setCurrentLyric("网络初始化失败");
-          setIsLoading(false);
-        }
-      }
-    };
-
-    fetchMusicData();
-
-    return () => { isMounted = false; };
-  }, [requested, loadSongsByIds, retryKey]);
-
-  useEffect(() => {
-    if (!currentSong) return;
-    let isMounted = true;
-
-    const syncLyrics = async () => {
-      await Promise.resolve();
-      if (!isMounted) return;
-
-      setLyrics([]);
-      setCurrentLyric("♪ 正在缓冲 ♪");
-
-      if (Array.isArray(currentSong.lyrics) && currentSong.lyrics.length > 0) {
-        setLyrics(currentSong.lyrics);
-        setCurrentLyric(currentSong.lyrics[0]?.text || "\u266a \u7eaf\u4eab\u97f3\u4e50 \u266a");
-      } else {
-        setCurrentLyric("\u266a \u7eaf\u4eab\u97f3\u4e50 \u266a");
-      }
-    };
-
-    void syncLyrics();
-
-    if (isPlaying && audioRef.current) {
-      const playPromise = audioRef.current.play();
-      if (playPromise !== undefined) {
-        playPromise.catch(() => setIsPlaying(false));
-      }
+  // A source change rejects the previous play() promise. Only the current request owns playback.
+  useLayoutEffect(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    if (!isPlaying) {
+      audio.pause()
+      return
     }
-    return () => { isMounted = false; };
-  }, [currentIndex, currentSong, isPlaying]);
-
-  // 🌟 4. 同步音量到 audio 元素
-  useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.volume = isMuted ? 0 : volume;
+    let active = true
+    audio.play().catch(() => {
+      if (active) setIsPlaying(false)
+    })
+    return () => {
+      active = false
     }
-  }, [volume, isMuted]);
+  }, [currentSong, isPlaying])
 
-  const togglePlay = () => {
-    if (audioRef.current && currentSong) {
-      if (isPlaying) audioRef.current.pause();
-      else audioRef.current.play().catch(() => setIsPlaying(false));
-      setIsPlaying(!isPlaying);
-    }
-  };
+  function changeSong(offset: number) {
+    if (playlist.length < 2) return
+    setCurrentIndex((index) => (index + offset + playlist.length) % playlist.length)
+    setCurrentTime(0)
+    setDuration(0)
+  }
 
-  // 🌟 5. 重写 nextSong，加入对随机模式的处理
-  const nextSong = () => {
-    if (playlist.length === 0) return;
-    if (playMode === 'random') {
-      setCurrentIndex(Math.floor(Math.random() * playlist.length));
-    } else {
-      setCurrentIndex((prev) => (prev + 1) % playlist.length);
-    }
-  };
+  function handleTimeUpdate() {
+    const audio = audioRef.current
+    if (!audio) return
+    setCurrentTime(audio.currentTime)
+    setDuration(Number.isFinite(audio.duration) ? audio.duration : 0)
+  }
 
-  const prevSong = () => {
-    if (playlist.length === 0) return;
-    if (playMode === 'random') {
-      setCurrentIndex(Math.floor(Math.random() * playlist.length));
-    } else {
-      setCurrentIndex((prev) => (prev - 1 + playlist.length) % playlist.length);
-    }
-  };
-
-  const handleTimeUpdate = () => {
-    if (audioRef.current) {
-      const { currentTime, duration } = audioRef.current;
-      setCurrentTime(currentTime);
-      setDuration(duration || 0);
-      setProgress((currentTime / (duration || 1)) * 100);
-
-      if (lyrics.length > 0) {
-        const activeLyric = lyrics.slice().reverse().find(l => currentTime >= l.time);
-        if (activeLyric && activeLyric.text !== currentLyric) {
-          setCurrentLyric(activeLyric.text);
-        }
-      }
-    }
-  };
-
-  // 🌟 7. 处理歌曲结束
-  const handleEnded = () => {
-    if (playMode === 'single' && audioRef.current) {
-       audioRef.current.currentTime = 0;
-       audioRef.current.play();
-    } else {
-       nextSong();
-    }
-  };
-
-  const seekToPercent = (newProgress: number) => {
-    setProgress(newProgress);
-    if (audioRef.current && audioRef.current.duration) {
-      audioRef.current.currentTime = (newProgress / 100) * audioRef.current.duration;
-    }
-  };
-
-  const handleSeek = (e: ChangeEvent<HTMLInputElement>) => {
-    seekToPercent(Number(e.target.value));
-  };
-
-  const setVolume = (val: number) => {
-    setVolumeState(val);
-    if (isMuted && val > 0) setIsMuted(false);
-  };
-
-  const toggleMute = () => setIsMuted(!isMuted);
-
-  const togglePlayMode = () => {
-    setPlayMode(prev => {
-      if (prev === 'loop') return 'single';
-      if (prev === 'single') return 'random';
-      return 'loop';
-    });
-  };
-
-  const retryMusic = () => setRetryKey((key) => key + 1);
+  function handleSeek(event: ChangeEvent<HTMLInputElement>) {
+    const audio = audioRef.current
+    if (!audio || !duration) return
+    audio.currentTime = (event.target.valueAsNumber / 100) * duration
+    setCurrentTime(audio.currentTime)
+  }
 
   return (
-    <MusicContext.Provider value={{
-        playlist, currentIndex, currentSong, isPlaying, progress, currentTime, duration, currentLyric, isLoading,
-        musicStatus, musicError,
-        volume, isMuted, playMode, // 暴露新状态
-        togglePlay, nextSong, prevSong, handleSeek, seekToPercent,
-        setVolume, toggleMute, togglePlayMode, retryMusic, initializeMusic
-    }}>
+    <MusicContext.Provider
+      value={{
+        currentSong,
+        isPlaying,
+        progress: duration ? (currentTime / duration) * 100 : 0,
+        currentTime,
+        duration,
+        currentLyric,
+        musicStatus,
+        togglePlay: () => setIsPlaying((playing) => !playing),
+        nextSong: () => changeSong(1),
+        prevSong: () => changeSong(-1),
+        handleSeek,
+        retryMusic: () => {
+          setMusicStatus("loading")
+          setRequest((value) => value + 1)
+        },
+        initializeMusic,
+      }}
+    >
       {children}
       {currentSong && (
         <audio
           ref={audioRef}
           src={currentSong.src}
           preload="none"
+          loop={playlist.length === 1}
           onTimeUpdate={handleTimeUpdate}
-          onEnded={handleEnded} // 使用我们重写的结束处理
+          onEnded={() => changeSong(1)}
           onLoadedMetadata={handleTimeUpdate}
         />
       )}
     </MusicContext.Provider>
-  );
+  )
 }
 
-export const useMusic = () => {
-  const context = useContext(MusicContext);
-  if (!context) throw new Error("useMusic 必须在 MusicProvider 内部使用");
-  return context;
-};
+export function useMusic() {
+  const context = useContext(MusicContext)
+  if (!context) throw new Error("useMusic 必须在 MusicProvider 内部使用")
+  return context
+}

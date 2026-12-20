@@ -213,10 +213,10 @@ export function RoomDetail({ target, closePanel }: { target: RoomTarget; closePa
               ? "正在加载音乐…"
               : musicStatus === "error"
                 ? "音乐暂时无法加载"
-                : currentSong?.name || currentSong?.title || "暂无可播放音乐"}
+                : currentSong?.title || "暂无可播放音乐"}
           </p>
-          {musicStatus === "ready" && (currentSong?.artist || currentSong?.author) && (
-            <p className={styles.category}>{currentSong?.artist || currentSong?.author}</p>
+          {musicStatus === "ready" && currentSong?.artist && (
+            <p className={styles.category}>{currentSong.artist}</p>
           )}
           {musicStatus === "ready" && (
             <button type="button" className={styles.primaryLink} onClick={togglePlay}>
