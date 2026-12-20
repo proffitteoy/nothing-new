@@ -137,6 +137,10 @@ def check_contents(page, reader):
     expect(page.get_by_text("没有找到论文", exact=True)).to_have_count(0)
 
 
+def wait_for_paint(page):
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+
+
 def check_layout(browser):
     for motion in motions:
         context, page, reader = visit(browser, 1440, motion)
@@ -145,8 +149,13 @@ def check_layout(browser):
         scroll_root = page.locator("#app-scroll-root")
         for width in [1440, 1280, 768, 390, 320]:
             page.set_viewport_size({"width": width, "height": 900 if width >= 768 else 844})
+            wait_for_paint(page)
             fits(page, page.locator('[aria-label="论文目录"]'))
-            bounds = [b.bounding_box() for b in buttons.all()]
+            # Read every button in the same frame while the layout reacts to a resize.
+            bounds = buttons.evaluate_all("""els => els.map(el => {
+                const {x, y} = el.getBoundingClientRect()
+                return {x, y}
+            })""")
             assert len({round(b["x"]) for b in bounds}) == 1, "Contents must be one column"
             assert all(a["y"] < b["y"] for a, b in zip(bounds, bounds[1:]))
             expect(buttons.first.get_by_text(reports[0]["papers"][0]["title"], exact=True)).to_be_visible()
@@ -207,6 +216,16 @@ def check_updates(browser):
             check_dates(page, snapshot, latest["date"])
             button.press("Space")
             expect(reader.locator("details[open] > div > div")).to_have_text("Updated")
+            if close == "backdrop":
+                # Reopen before the native close event for the old preview is delivered.
+                next_index = 1 if len(latest["papers"]) > 1 else 0
+                page.locator(entry_selector).nth(next_index).evaluate("""next => {
+                    document.querySelector('#paper-library-preview').click()
+                    next.click()
+                }""")
+                wait_for_paint(page)
+                expect(reader).to_be_visible()
+                expect(reader.locator("#library-paper-title")).to_have_text(latest["papers"][next_index]["title"])
         else:
             expect(page.locator(issue + " details")).to_have_count(0)
             expect(page.locator(entry_selector)).to_have_count(1)
