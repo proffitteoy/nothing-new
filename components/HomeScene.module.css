@@ -438,9 +438,9 @@
 .sceneActions button:is(:hover, :focus-visible):not(:disabled) {
   color: var(--journal-rust);
 }
-@media (max-height: 690px), (max-width: 540px) {
+@media (max-width: 840px) {
   .sceneActions {
-    left: 18px;
+    left: 156px;
     translate: none;
     font-size: 14px;
     gap: 14px;
@@ -448,6 +448,11 @@
   .sceneActions::before,
   .sceneActions::after {
     display: none;
+  }
+}
+@media (max-width: 600px) {
+  .sceneActions {
+    left: 18px;
   }
 }
 .artCredit {
@@ -462,6 +467,22 @@
 }
 .artCredit:hover {
   text-decoration: underline;
+}
+@media (max-width: 450px) and (prefers-reduced-motion: no-preference) {
+  .sceneActions {
+    right: 18px;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .forecast {
+    flex-basis: 100%;
+    margin-inline: 122px 64px;
+    text-align: center;
+    line-height: 44px;
+  }
+  .artCredit {
+    bottom: 56px;
+  }
 }
 .scene :global(dialog) {
   color-scheme: light;

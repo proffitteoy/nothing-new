@@ -488,7 +488,11 @@ test("window picking follows the moving bird and excludes the frame, sky and isl
   const load = THREE.TextureLoader.prototype.loadAsync
   THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture()
   try {
-    const world = await buildCabinWorld(scene, new THREE.Group(), undefined, { river: true })
+    const sounds: string[] = []
+    const world = await buildCabinWorld(scene, new THREE.Group(), undefined, {
+      river: true,
+      onInteract: (target) => sounds.push(target),
+    })
     const lake = scene.getObjectByName("lake-water") as Reflector
     const splashes = (lake.material as THREE.ShaderMaterial).uniforms.splashes
       .value as THREE.Vector4[]
@@ -521,11 +525,18 @@ test("window picking follows the moving bird and excludes the frame, sky and isl
       for (let i = 0; i < 12; i++) world.interact(hit)
       assert.equal(splashes.length, MAX_SPLASHES)
       assert.deepEqual(splashes[0].toArray().slice(0, 3), [hit.point.x, hit.point.z, 1])
+      sounds.length = 0
+      world.interact(hit)
+      world.interact(hit, true)
       world.interact("bird")
       sample(1.22)
       assert.equal(pick(head), "bird")
+      world.interact("bird")
+      assert.deepEqual(sounds, ["water", "bird"])
       sample(4)
       assert.equal(pick(head), "bird")
+      world.interact("bird")
+      assert.deepEqual(sounds, ["water", "bird", "bird"])
       sample(0)
       assert.ok(splashes.every((drop) => drop.w === 0))
     }
