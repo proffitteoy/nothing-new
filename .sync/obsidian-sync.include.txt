@@ -186,3 +186,20 @@ reverse/Reversing-x64Elf-100.md
 misc/什么是好的研究.md
 misc/我们应该对未来说些什么？.md
 misc/math4ai.md
+ai/ManiMind/多agent阶段/阶段二/初次测试.md
+ai/ManiMind/多agent阶段/阶段二/链路的链接与闭环.md
+ai/ManiMind/多agent阶段/阶段二/现状分析.md
+ai/ManiMind/多agent阶段/阶段二/tts.md
+ai/ManiMind/多agent阶段/阶段零/环境配置.md
+ai/ManiMind/多agent阶段/阶段零/总目标.md
+ai/ManiMind/多agent阶段/阶段三/后端逻辑优化.md
+ai/ManiMind/多agent阶段/阶段三/角色重构与现状分析.md
+ai/ManiMind/多agent阶段/阶段三/前端设计.md
+ai/ManiMind/多agent阶段/阶段四/Harness Engineering.md
+ai/ManiMind/多agent阶段/阶段一/前端骨架的实现.md
+ai/ManiMind/多agent阶段/阶段一/总目标.md
+ai/ManiMind/多agent阶段/阶段一/leader的状态搭建.md
+ai/ManiMind/多agent阶段/阶段一/worker的POC实现.md
+ai/ManiMind/harness阶段/长期治理/从一次性修 Bug，转向可复用的工程治理机制.md
+ai/ManiMind/harness阶段/准备阶段/从多agent转向harness工程.md
+math/同调、上同调与障碍.md
