@@ -27,6 +27,47 @@ export type AnimeLatestPointer = {
 
 export const ANIME_BATCH_SIZE = 30
 
+function validCoverUrl(value: string | null) {
+  if (value === null) return true
+  if (typeof value !== "string") return false
+  if (value.startsWith("/anime/blob/covers/")) return true
+  try {
+    return new URL(value).protocol === "https:"
+  } catch {
+    return false
+  }
+}
+
+export function validateAnimeItems(items: AnimeItem[]) {
+  const ids = new Set<number>()
+  for (const item of items) {
+    if (!item || !Number.isSafeInteger(item.id) || item.id <= 0)
+      throw new Error("Anime snapshot has invalid id")
+    if (ids.has(item.id)) throw new Error(`Anime snapshot contains duplicate id ${item.id}`)
+    ids.add(item.id)
+    if (typeof item.name !== "string" || !item.name.trim())
+      throw new Error(`Anime ${item.id} has no name`)
+    if (
+      (item.nameCn !== undefined && typeof item.nameCn !== "string") ||
+      (item.airDate !== undefined && typeof item.airDate !== "string") ||
+      (item.tags !== undefined &&
+        (!Array.isArray(item.tags) || item.tags.some((tag) => typeof tag !== "string")))
+    ) {
+      throw new Error(`Anime ${item.id} has invalid metadata`)
+    }
+    if (item.status !== "watching" && item.status !== "watched") {
+      throw new Error(`Anime ${item.id} has invalid status`)
+    }
+    if (
+      item.score !== undefined &&
+      (!Number.isFinite(item.score) || item.score < 1 || item.score > 10)
+    ) {
+      throw new Error(`Anime ${item.id} has invalid score`)
+    }
+    if (!validCoverUrl(item.cover)) throw new Error(`Anime ${item.id} has invalid cover URL`)
+  }
+}
+
 export function getAnimeTitle(item: AnimeItem) {
   return item.nameCn?.trim() || item.name
 }

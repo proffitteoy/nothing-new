@@ -1,21 +1,30 @@
-import type { AnimeLatestPointer, AnimeSnapshot } from "./schema"
+import { validateAnimeItems, type AnimeLatestPointer, type AnimeSnapshot } from "./schema"
 import { ANIME_CACHE } from "./cache"
 
 function isSnapshot(value: unknown): value is AnimeSnapshot {
   if (!value || typeof value !== "object") return false
   const candidate = value as Partial<AnimeSnapshot>
-  return (
-    candidate.version === 1 &&
-    typeof candidate.username === "string" &&
-    Array.isArray(candidate.items)
+  if (
+    candidate.version !== 1 ||
+    typeof candidate.username !== "string" ||
+    !candidate.username.trim() ||
+    !Array.isArray(candidate.items)
   )
+    return false
+  validateAnimeItems(candidate.items)
+  return true
 }
 
-async function fetchSnapshot(signal: AbortSignal) {
+async function fetchSnapshot() {
+  // Leave half of the original 12 seconds for the API if the CDN stalls.
+  const signal = AbortSignal.timeout(6000)
   try {
     const latestResponse = await fetch("/anime/latest.json", { signal })
     if (!latestResponse.ok) throw new Error(`latest.json returned ${latestResponse.status}`)
     const latest = (await latestResponse.json()) as AnimeLatestPointer
+    if (typeof latest.snapshot !== "string" || !/^\/(?!\/)[^\s\\]+\.json$/.test(latest.snapshot)) {
+      throw new Error("invalid snapshot path")
+    }
     const snapshotResponse = await fetch(latest.snapshot, {
       cache: "force-cache",
       signal,
@@ -25,7 +34,6 @@ async function fetchSnapshot(signal: AbortSignal) {
     if (!isSnapshot(snapshot)) throw new Error("snapshot schema is invalid")
     return snapshot
   } catch (error) {
-    if (signal.aborted) throw error
     console.warn(
       "[AnimeShelf] snapshot load failed, falling back to the anime API:",
       error instanceof Error ? error.message : "unknown error",
@@ -34,7 +42,7 @@ async function fetchSnapshot(signal: AbortSignal) {
 
   const fallbackResponse = await fetch("/api/anime", {
     cache: "no-cache",
-    signal,
+    signal: AbortSignal.timeout(6000),
   })
   if (!fallbackResponse.ok) throw new Error(`fallback API returned ${fallbackResponse.status}`)
   const fallback = await fallbackResponse.json()
@@ -54,7 +62,7 @@ export function loadAnimeSnapshot(): Promise<AnimeSnapshot> {
   const cached = getCachedAnimeSnapshot()
   if (cached) return Promise.resolve(cached)
   if (pending) return pending
-  pending = fetchSnapshot(AbortSignal.timeout(12000))
+  pending = fetchSnapshot()
     .then((data) => {
       snapshot = data
       expiresAt = Date.now() + ANIME_CACHE.latestBrowserSeconds * 1000

@@ -2,26 +2,16 @@ import "server-only"
 
 import { createHash } from "node:crypto"
 import { ANIME_CACHE } from "./cache"
+import { getAnimePublicAssetPath, putAnimeBlob, readAnimeBlobJson, readAnimeBlobText } from "./blob"
 import {
-  getAnimePublicAssetPath,
-  putAnimeBlob,
-  readAnimeBlobJson,
-  readAnimeBlobText,
-} from "./blob"
-import type { AnimeItem, AnimeLatestPointer, AnimeSnapshot } from "./schema"
+  validateAnimeItems,
+  type AnimeItem,
+  type AnimeLatestPointer,
+  type AnimeSnapshot,
+} from "./schema"
 
 const LATEST_PATH = "anime/latest.json"
 const SNAPSHOT_VERSION = 1 as const
-
-function validCoverUrl(value: string | null) {
-  if (value === null) return true
-  if (value.startsWith("/anime/blob/covers/")) return true
-  try {
-    return new URL(value).protocol === "https:"
-  } catch {
-    return false
-  }
-}
 
 export function validateAnimeSnapshot(snapshot: AnimeSnapshot, previousCount = 0) {
   if (snapshot.version !== SNAPSHOT_VERSION) throw new Error("Unsupported anime snapshot version")
@@ -33,20 +23,7 @@ export function validateAnimeSnapshot(snapshot: AnimeSnapshot, previousCount = 0
     )
   }
 
-  const ids = new Set<number>()
-  for (const item of snapshot.items) {
-    if (!Number.isInteger(item.id) || item.id <= 0) throw new Error("Anime snapshot has invalid id")
-    if (ids.has(item.id)) throw new Error(`Anime snapshot contains duplicate id ${item.id}`)
-    ids.add(item.id)
-    if (!item.name.trim()) throw new Error(`Anime ${item.id} has no name`)
-    if (item.status !== "watching" && item.status !== "watched") {
-      throw new Error(`Anime ${item.id} has invalid status`)
-    }
-    if (item.score !== undefined && (item.score < 1 || item.score > 10)) {
-      throw new Error(`Anime ${item.id} has invalid score`)
-    }
-    if (!validCoverUrl(item.cover)) throw new Error(`Anime ${item.id} has invalid cover URL`)
-  }
+  validateAnimeItems(snapshot.items)
 }
 
 function snapshotVersion(serialized: string) {

@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ArrowDown, ChevronDown, Clapperboard, Play, RotateCcw, Star } from "lucide-react"
+import { ArrowDown, ChevronDown, Clapperboard, Play, RotateCcw, Search, Star } from "lucide-react"
 import {
   ANIME_BATCH_SIZE,
   getAnimeTitle,
@@ -12,10 +12,10 @@ import { useImageLoadingPolicy } from "../../lib/image-loading"
 import AnimeCoverImage from "./AnimeCoverImage"
 import AnimeLoading from "./loading"
 import { loadAnimeSnapshot } from "../../lib/anime/client"
-import { groupAnimeByScore, sortAnimeByScore } from "./collection"
+import { groupAnimeByScore, searchAnime, sortAnimeByScore } from "./collection"
 
 function useProgressiveCount(total: number) {
-  const [count, setCount] = useState(Math.min(ANIME_BATCH_SIZE, total))
+  const [count, setCount] = useState(ANIME_BATCH_SIZE)
   const sentinelRef = useRef<HTMLDivElement>(null)
 
   const loadMore = useCallback(() => {
@@ -41,6 +41,7 @@ function useProgressiveCount(total: number) {
     remaining: Math.max(0, total - count),
     sentinelRef,
     loadMore,
+    reset: () => setCount(ANIME_BATCH_SIZE),
   }
 }
 
@@ -93,13 +94,26 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
   const [hashTarget, setHashTarget] = useState(() =>
     typeof window === "undefined" ? "" : window.location.hash,
   )
-  const watching = useMemo(
-    () => snapshot.items.filter((item) => item.status === "watching"),
+  const input = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState("")
+  const [filter, setFilter] = useState("all")
+  const filtering = !!query.trim() || filter !== "all"
+  const scores = useMemo(
+    () => groupAnimeByScore(snapshot.items.filter((item) => item.status === "watched")),
     [snapshot.items],
   )
+  const matches = useMemo(
+    () =>
+      searchAnime(snapshot.items, query).filter((item) => {
+        if (filter === "all" || item.status === filter) return true
+        return item.status === "watched" && String(item.score ?? "unrated") === filter
+      }),
+    [snapshot.items, query, filter],
+  )
+  const watching = matches.filter((item) => item.status === "watching")
   const watched = useMemo(
-    () => sortAnimeByScore(snapshot.items.filter((item) => item.status === "watched")),
-    [snapshot.items],
+    () => sortAnimeByScore(matches.filter((item) => item.status === "watched")),
+    [matches],
   )
   const watchingBatch = useProgressiveCount(watching.length)
   const watchedBatch = useProgressiveCount(watched.length)
@@ -116,7 +130,19 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
       })),
     [watchedGroups],
   )
-  const prioritizeWatched = hashTarget === "#watched"
+  const prioritizeWatched = !watching.length || (hashTarget === "#watched" && watched.length > 0)
+
+  function update(nextQuery: string, nextFilter: string) {
+    setQuery(nextQuery)
+    setFilter(nextFilter)
+    watchingBatch.reset()
+    watchedBatch.reset()
+  }
+
+  function reset() {
+    update("", "all")
+    input.current?.focus()
+  }
 
   useEffect(() => {
     const updateHashTarget = () => setHashTarget(window.location.hash)
@@ -125,9 +151,9 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
   }, [])
 
   useEffect(() => {
-    if (hashTarget !== "#watched") return
+    if (hashTarget !== "#watched" && hashTarget !== "#watching") return
     const frame = window.requestAnimationFrame(() => {
-      document.getElementById("watched")?.scrollIntoView()
+      document.getElementById(hashTarget.slice(1))?.scrollIntoView()
     })
     return () => window.cancelAnimationFrame(frame)
   }, [hashTarget])
@@ -138,74 +164,136 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
         <div>
           <h1 className="journal-title">番剧</h1>
           <div className="journal-heading">
-            <span>{snapshot.items.length} 部</span>
-            <a href="#watched">
-              看过的 {watched.length} 部 <ArrowDown size={16} aria-hidden="true" />
-            </a>
+            <span role="status">
+              {filtering ? `找到 ${matches.length} 部` : `${snapshot.items.length} 部`}
+            </span>
+            {watched.length > 0 && (
+              <a href="#watched">
+                看过的 {watched.length} 部 <ArrowDown size={16} aria-hidden="true" />
+              </a>
+            )}
           </div>
         </div>
         <span aria-hidden="true" className="journal-sketch" />
       </header>
-      <section
-        id="watching"
-        aria-labelledby="watching-title"
-        className="scroll-mt-18 md:scroll-mt-8"
+      <div
+        role="search"
+        aria-label="番剧筛选"
+        className="mb-8 flex flex-wrap items-center gap-x-6 gap-y-2"
       >
-        <SectionHeading id="watching-title" title="正在看" icon="play" />
-        {visibleWatching.length > 0 ? (
-          <AnimeGrid
-            items={visibleWatching}
-            immediateCount={prioritizeWatched ? 0 : loadingPolicy.immediateBudget}
-            nearViewportMarginPx={loadingPolicy.nearViewportMarginPx}
+        <label className="journal-search">
+          <Search size={17} aria-hidden />
+          <input
+            ref={input}
+            type="search"
+            aria-label="搜索番剧"
+            placeholder="片名、标签、年份或条目链接"
+            value={query}
+            onChange={(event) => update(event.target.value, filter)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !event.nativeEvent.isComposing && filtering) {
+                event.preventDefault()
+                reset()
+              }
+            }}
           />
-        ) : (
-          <EmptyShelf message="这里暂时没有正在看的故事" />
+        </label>
+        <select
+          aria-label="观看状态或评分"
+          value={filter}
+          onChange={(event) => update(query, event.target.value)}
+          className="min-h-11 border-b border-[var(--site-line)] bg-transparent text-sm text-[var(--site-accent)]"
+        >
+          <option value="all">全部番剧</option>
+          <option value="watching">正在看</option>
+          <option value="watched">全部看过</option>
+          <optgroup label="看过的评分">
+            {scores.map(({ score }) => (
+              <option key={score ?? "unrated"} value={score ?? "unrated"}>
+                {score === null ? "未评分" : `${score} 分`}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+        {filtering && (
+          <button
+            type="button"
+            className="inline-flex min-h-11 items-center gap-1 text-sm text-[var(--site-accent)] hover:underline"
+            onClick={reset}
+          >
+            <RotateCcw size={15} aria-hidden />
+            重置筛选
+          </button>
         )}
-        <LoadMoreControl
-          containerRef={watchingBatch.sentinelRef}
-          remaining={watchingBatch.remaining}
-          onLoadMore={watchingBatch.loadMore}
-        />
-      </section>
+      </div>
+      {filtering && !matches.length && (
+        <EmptyShelf message="没有匹配的番剧，试试其他片名或重置筛选。" />
+      )}
+      {(!filtering || watching.length > 0) && (
+        <section
+          id="watching"
+          aria-labelledby="watching-title"
+          className="scroll-mt-18 md:scroll-mt-8"
+        >
+          <SectionHeading id="watching-title" title="正在看" icon="play" />
+          {visibleWatching.length > 0 ? (
+            <AnimeGrid
+              items={visibleWatching}
+              immediateCount={prioritizeWatched ? 0 : loadingPolicy.immediateBudget}
+              nearViewportMarginPx={loadingPolicy.nearViewportMarginPx}
+            />
+          ) : (
+            <EmptyShelf message="这里暂时没有正在看的故事" />
+          )}
+          <LoadMoreControl
+            containerRef={watchingBatch.sentinelRef}
+            remaining={watchingBatch.remaining}
+            onLoadMore={watchingBatch.loadMore}
+          />
+        </section>
+      )}
 
-      <section
-        id="watched"
-        aria-labelledby="watched-title"
-        className="mt-12 scroll-mt-18 md:scroll-mt-8"
-      >
-        <SectionHeading id="watched-title" title="看过" icon="star" />
-        {watchedGroups.length > 0 ? (
-          <div className="space-y-12">
-            {watchedGroupsWithOffsets.map(({ group, offset }) => {
-              const groupId = group.score === null ? "anime-unrated" : `anime-rating-${group.score}`
-              return (
-                <section key={groupId} aria-labelledby={groupId}>
-                  <div className="mb-4 flex items-center gap-4">
-                    <h3 id={groupId} className="text-lg font-semibold text-[var(--site-accent)]">
-                      {group.score === null ? "未评分" : `${group.score} 分`}
-                    </h3>
-                    <span aria-hidden="true" className="h-px flex-1 bg-[var(--site-accent)]/25" />
-                  </div>
-                  <AnimeGrid
-                    items={group.items}
-                    immediateCount={
-                      prioritizeWatched ? Math.max(0, loadingPolicy.immediateBudget - offset) : 0
-                    }
-                    nearViewportMarginPx={loadingPolicy.nearViewportMarginPx}
-                  />
-                </section>
-              )
-            })}
-          </div>
-        ) : (
-          <EmptyShelf message="这里暂时没有已经看过的故事" />
-        )}
-        <LoadMoreControl
-          containerRef={watchedBatch.sentinelRef}
-          remaining={watchedBatch.remaining}
-          onLoadMore={watchedBatch.loadMore}
-        />
-      </section>
+      {(!filtering || watched.length > 0) && (
+        <section
+          id="watched"
+          aria-labelledby="watched-title"
+          className="mt-12 scroll-mt-18 md:scroll-mt-8"
+        >
+          <SectionHeading id="watched-title" title="看过" icon="star" />
+          {watchedGroups.length > 0 ? (
+            <div className="space-y-12">
+              {watchedGroupsWithOffsets.map(({ group, offset }) => {
+                const groupId =
+                  group.score === null ? "anime-unrated" : `anime-rating-${group.score}`
+                return (
+                  <section key={groupId} aria-labelledby={groupId}>
+                    <div className="mb-4 flex items-center gap-4">
+                      <h3 id={groupId} className="text-lg font-semibold text-[var(--site-accent)]">
+                        {group.score === null ? "未评分" : `${group.score} 分`}
+                      </h3>
+                      <span aria-hidden="true" className="h-px flex-1 bg-[var(--site-accent)]/25" />
+                    </div>
+                    <AnimeGrid
+                      items={group.items}
+                      immediateCount={
+                        prioritizeWatched ? Math.max(0, loadingPolicy.immediateBudget - offset) : 0
+                      }
+                      nearViewportMarginPx={loadingPolicy.nearViewportMarginPx}
+                    />
+                  </section>
+                )
+              })}
+            </div>
+          ) : (
+            <EmptyShelf message="这里暂时没有已经看过的故事" />
+          )}
+          <LoadMoreControl
+            containerRef={watchedBatch.sentinelRef}
+            remaining={watchedBatch.remaining}
+            onLoadMore={watchedBatch.loadMore}
+          />
+        </section>
+      )}
     </main>
   )
 }
