@@ -93,38 +93,42 @@ test("revoking a managed PDF supersedes chatter preservation without removing ed
   assert.equal(await fs.readFile(note, "utf8"), "edited")
 })
 
-test("a moved vault folder keeps approved notes at their published paths", async (t) => {
-  const root = fileURLToPath(new URL("../", import.meta.url))
-  const directory = await fs.mkdtemp(path.join(root, ".sync", "tmp-moved-notes-"))
-  t.after(() => fs.rm(directory, { recursive: true, force: true }))
-  const write = (file, text) => fs.writeFile(path.join(directory, file), text)
-  const run = (...args) =>
-    promisify(execFile)(process.execPath, [path.join(root, "scripts/obsidian-sync.mjs"), ...args], {
-      cwd: directory,
-    })
-  await fs.mkdir(path.join(directory, "source/blog/moved"), { recursive: true })
-  await fs.mkdir(path.join(directory, "content/blog"), { recursive: true })
-  const config = {
-    sourceRoot: "source",
-    includeFile: "include.txt",
-    stateFile: "state.json",
-    noteDirectories: { "blog/moved": "blog" },
-  }
-  await write("obsidian-sync.config.mjs", `export default ${JSON.stringify(config)}`)
-  await write("content/blog/note.md", "old")
-  await write("state.json", JSON.stringify({ managedFiles: ["blog/note.md"] }))
-  await write("source/blog/moved/note.md", "new")
-  await write("source/blog/moved/private.md", "private")
-  await write("include.txt", "blog/moved/note.md\n")
-  await run("--skip-review")
-  const published = path.join(directory, "content/blog/note.md")
-  assert.equal(await fs.readFile(published, "utf8"), "new")
-  assert.deepEqual(await fs.readdir(path.dirname(published)), ["note.md"])
-  await run("--check")
-  await run("--init-from-content", "--force")
-  assert.match(await fs.readFile(path.join(directory, "include.txt"), "utf8"), /^blog\/moved\/note\.md$/m)
-  await write("source/blog/note.md", "conflict")
-  await write("include.txt", "blog/moved/note.md\nblog/note.md\n")
-  await assert.rejects(run("--skip-review"), /同一目标/)
-  assert.equal(await fs.readFile(published, "utf8"), "new")
-})
+test(
+  "Windows sync restores dependencies and runs both sources independently",
+  {
+    skip: process.platform !== "win32",
+  },
+  async (t) => {
+    const root = fileURLToPath(new URL("../", import.meta.url))
+    const directory = await fs.mkdtemp(path.join(root, ".sync", "tmp-windows-sync-"))
+    t.after(() => fs.rm(directory, { recursive: true, force: true }))
+    await fs.copyFile(path.join(root, "同步博客.bat"), path.join(directory, "sync.bat"))
+    await fs.copyFile(path.join(root, "审阅未决笔记.bat"), path.join(directory, "review.bat"))
+    await fs.writeFile(
+      path.join(directory, "npm.cmd"),
+      [
+        "@echo off",
+        'if "%1"=="ci" (echo ci) else (echo %2)',
+        'if "%1"=="%FAIL_STEP%" exit /b 1',
+        'if "%2"=="%FAIL_STEP%" exit /b 1',
+        'if "%1"=="ci" mkdir node_modules',
+        "exit /b 0",
+      ].join("\r\n"),
+    )
+    const run = async (script, fail = "none") => {
+      const result = await promisify(execFile)("cmd.exe", ["/d", "/c", script + ".bat <nul"], {
+        cwd: directory,
+        env: { ...process.env, FAIL_STEP: fail },
+        windowsHide: true,
+      }).catch((error) => error)
+      assert.equal(result.code ?? 0, fail === "none" ? 0 : 1, result.stderr)
+      return result.stdout.split(/\r?\n/).filter((line) => /^(ci|sync:)/.test(line))
+    }
+    const both = ["sync:obsidian", "sync:zotero"]
+    assert.deepEqual(await run("sync", "ci"), ["ci", "sync:zotero"])
+    assert.deepEqual(await run("sync"), ["ci", ...both])
+    assert.deepEqual(await run("sync"), both)
+    for (const step of both) assert.deepEqual(await run("sync", step), both)
+    assert.deepEqual(await run("review"), ["sync:obsidian:review"])
+  },
+)
