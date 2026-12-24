@@ -64,6 +64,7 @@ export function createRenderer(
   let theme = readTheme(surface)
   let transform = initialTransform
   let filters = initialFilters
+  let searching = !!filters.query.trim()
   let reducedMotion = false
   let dpr = 1
   /** 标签占格网格，每帧清空。用网格哈希而非矩形相交，避免 O(n²) */
@@ -93,11 +94,11 @@ export function createRenderer(
     filters.tiers[tier] && transform.k >= TIER_MIN_ZOOM[tier]
 
   const drawable = (node: SceneNode): boolean =>
-    node.filtered && node.reveal > 0.01 && tierVisible(node.tier)
+    node.filtered && node.reveal > 0.01 && (node.matched || tierVisible(node.tier))
 
   /** 聚焦时的透明度权重：选中/邻居亮，其余压到很低 */
   const focusAlpha = (node: SceneNode): number => {
-    if (filters.query.trim().length > 0) return node.matched ? 1 : 0.08
+    if (searching) return node.matched ? 1 : 0.08
     const anchor = scene.selected ?? scene.hovered
     if (!anchor) return 1
     if (node === anchor) return 1
@@ -113,7 +114,8 @@ export function createRenderer(
 
   const drawLinks = (time: number): void => {
     const view = viewport()
-    const hasFocus = Boolean(scene.selected ?? scene.hovered)
+    const anchor = scene.selected ?? scene.hovered
+    const hasFocus = searching || !!anchor
     let particles = 0
     const particlesOn = filters.particles && !reducedMotion && transform.k >= 0.9
 
@@ -136,12 +138,7 @@ export function createRenderer(
       )
         continue
 
-      const lit =
-        hasFocus &&
-        (() => {
-          const anchor = scene.selected ?? scene.hovered
-          return anchor === a || anchor === b
-        })()
+      const lit = searching ? a.matched || b.matched : anchor === a || anchor === b
       // 连线生长。脑图走「从左到右三波描绘」那条播放头；绽放期两端都是
       // 飞行中的节点，整线可见即「枝条随叶子一起伸展」；其余情况力导向
       // 逐条按自己算 —— 两端都揭示完、这条边也变成可见了，再等一段，
@@ -275,7 +272,6 @@ export function createRenderer(
     labelCells.clear()
     const view = viewport()
     const anchor = scene.selected ?? scene.hovered
-    const searching = filters.query.trim().length > 0
 
     for (const tier of LABEL_PRIORITY) {
       if (!filters.tiers[tier]) continue
@@ -291,7 +287,7 @@ export function createRenderer(
         // 直接显示（仍走下方占格防重叠）；标题 16px 密堆，放大后再显示
         const byZoom =
           scene.mode === "mindmap" ? tier !== "heading" : transform.k >= LABEL_MIN_ZOOM[tier]
-        if (!byZoom && !focused && !(searching && node.matched)) continue
+        if (searching ? !node.matched : !byZoom && !focused) continue
 
         const isCategory = tier === "category"
         const base = isCategory
@@ -302,7 +298,7 @@ export function createRenderer(
               ? 12
               : 10.5
         // 字号除以 k**0.72：放大时字不等比膨胀，观感更接近 Obsidian
-        const size = base / transform.k ** 0.72
+        const size = searching ? base / transform.k : base / transform.k ** 0.72
         const ty = isCategory ? y : y + node.radius + size * 0.9
 
         const [sx, sy] = transform.apply([x, ty])
@@ -311,13 +307,18 @@ export function createRenderer(
         context.textAlign = "center"
         context.textBaseline = "middle"
         context.lineJoin = "round"
-        const text = fitLabel(context, node.data.name, 170 / transform.k)
-        const available = claimCell(
-          sx,
-          sy,
-          context.measureText(text).width * transform.k,
-          size * transform.k,
+        const text = fitLabel(
+          context,
+          node.data.name,
+          Math.min(170, scene.width - 16) / transform.k,
         )
+        const width = context.measureText(text).width * transform.k
+        // Keep the hit label readable near the canvas edge without moving the node.
+        if (searching && (sx < 0 || sx > scene.width)) continue
+        const inset = width / 2 + 8
+        const labelX = searching ? clamp(sx, inset, scene.width - inset) : sx
+        const tx = transform.invertX(labelX)
+        const available = claimCell(labelX, sy, width, size * transform.k)
         if (node !== anchor && !available) continue
         const alpha = focused ? 1 : isCategory ? 0.95 : 0.9
         const dim = focusAlpha(node) * easeOutCubic(node.reveal)
@@ -325,11 +326,15 @@ export function createRenderer(
         context.strokeStyle = theme.surface
         context.lineWidth = (isCategory ? 5 : 4) / transform.k
         context.globalAlpha = alpha * dim * 0.75
-        context.strokeText(text, x, ty)
+        context.strokeText(text, tx, ty)
 
-        context.fillStyle = isCategory ? nodeColor(node, theme) : focused ? theme.text : theme.muted
+        context.fillStyle = isCategory
+          ? nodeColor(node, theme)
+          : focused || searching
+            ? theme.text
+            : theme.muted
         context.globalAlpha = alpha * dim
-        context.fillText(text, x, ty)
+        context.fillText(text, tx, ty)
       }
     }
     context.globalAlpha = 1
@@ -362,6 +367,7 @@ export function createRenderer(
     },
     setFilters(state) {
       filters = state
+      searching = !!state.query.trim()
     },
     setReducedMotion(value) {
       reducedMotion = value

@@ -80,21 +80,36 @@ with sync_playwright() as p:
         filters.get_by_role("button", name=label).click()
         assert entries(page) == [e for e in original if not kind or e["kind"] == kind]
     search = page.get_by_role("searchbox", name="搜索杂谈")
-    for query in [" ", "ai", " AI ", "数学", original[0]["title"], "不存在的思绪_55_no_result"]:
+    notes = page.request.get(args.url.rstrip("/") + "/quartz-assets/search/chatter.json").json()
+    for query in [" ", "ai", " AI ", "数学", "AI harness", original[0]["title"], "不存在的思绪_55_no_result"]:
         search.fill(query)
-        expected = [e for e in original if query.strip().lower() in e["title"].lower()]
+        expected, destinations = [], []
+        for entry in original:
+            terms = [term for term in query.lower().split() if term not in entry["title"].lower()]
+            children = [n for n in notes if entry["kind"] == "folder" and terms
+                        and unquote(n["route"]).startswith(unquote(entry["route"]) + "/")
+                        and all(t in n["title"].lower() for t in terms)]
+            if not terms or children:
+                expected.append(entry)
+                destinations.extend(unquote(n["route"]) for n in children)
         assert entries(page) == expected, f"Search mismatch: {query}"
+        links = page.locator("main article li a").evaluate_all("as => as.map(a => a.getAttribute('href'))")
+        assert sorted(unquote(href) for href in links) == sorted(destinations)
+        for label, kind in [("随笔", "note"), ("项目", "folder")]:
+            count = sum(e["kind"] == kind for e in expected)
+            assert filters.get_by_role("button", name=f"{label} {count}", exact=True).count() == 1
         report["searches"].append({"query": query, "count": len(expected)})
     page.get_by_text("没有找到符合当前搜索的内容。", exact=True).wait_for()
     page.screenshot(path=str(output / "empty.jpg"), type="jpeg", quality=85)
     page.get_by_role("button", name="清空搜索，查看全部记录").click()
     assert entries(page) == original
-    search.focus()
+    assert search.evaluate("el => el === document.activeElement")
     page.keyboard.type("ai")
     page.keyboard.press("Tab")
     assert page.get_by_role("button", name="清空搜索", exact=True).evaluate("el => el === document.activeElement")
     page.keyboard.press("Enter")
     assert entries(page) == original
+    assert search.evaluate("el => el === document.activeElement")
 
     for width in [1024, 1280, 1440, 1920]:
         page.set_viewport_size({"width": width, "height": 1100})

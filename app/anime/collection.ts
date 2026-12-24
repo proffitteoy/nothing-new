@@ -1,8 +1,33 @@
+import type { AnimeItem } from "../../lib/anime/schema"
+import { normalizeAnimeScore } from "../../lib/anime/normalize"
+import { foldSearchText, searchTerms } from "../../lib/search"
+
+export function searchAnime<
+  T extends Pick<AnimeItem, "name" | "id" | "nameCn" | "tags" | "airDate">,
+>(items: T[], query: string) {
+  const terms = searchTerms(query)
+  if (!terms.length) return items
+  // A bare number may be a year or part of a title. #42 is an explicit ID.
+  const subject =
+    terms.length === 1 &&
+    terms[0].match(
+      /^(?:#|(?:https?:\/\/)?(?:bgm\.tv|bangumi\.tv|chii\.in)\/subject\/)(\d+)\/?(?:[?#].*)?$/,
+    )
+  if (subject) return items.filter((item) => item.id === Number(subject[1]))
+  return items.filter((item) => {
+    const text = foldSearchText(
+      [item.name, item.nameCn, item.airDate, ...(item.tags ?? [])].join(" "),
+    )
+    return terms.every((term) => text.includes(term))
+  })
+}
+
 export function sortAnimeByScore<T extends { score?: number }>(items: readonly T[]) {
   return items
     .map((item, index) => ({ item, index }))
     .sort((left, right) => {
-      const scoreDifference = (right.item.score ?? -1) - (left.item.score ?? -1)
+      const scoreDifference =
+        (normalizeAnimeScore(right.item.score) ?? -1) - (normalizeAnimeScore(left.item.score) ?? -1)
       return scoreDifference || left.index - right.index
     })
     .map(({ item }) => item)
@@ -12,13 +37,13 @@ export function groupAnimeByScore<T extends { score?: number }>(items: readonly 
   const groups = new Map<number | null, T[]>()
 
   for (const item of items) {
-    const score = item.score ?? null
+    const score = normalizeAnimeScore(item.score) ?? null
     const group = groups.get(score)
     if (group) group.push(item)
     else groups.set(score, [item])
   }
 
-  return [...Array.from({ length: 10 }, (_, index) => 10 - index), null]
-    .map((score) => ({ score, items: groups.get(score) ?? [] }))
-    .filter((group) => group.items.length > 0)
+  return Array.from(groups, ([score, items]) => ({ score, items })).sort(
+    (a, b) => (b.score ?? 0) - (a.score ?? 0),
+  )
 }

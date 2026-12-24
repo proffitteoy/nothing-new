@@ -1,3 +1,4 @@
+import { foldSearchText, searchTerms } from "./search"
 import type { NoteArtifact } from "./notes/types"
 import type { PaperReport } from "./papers"
 
@@ -51,9 +52,18 @@ export function normalizePaperRef(input: string): string | null {
       value,
     )
   if (arxiv) return `arxiv:${arxiv[1].toLowerCase()}`
+  if (/^https?:\/\/(?:dx\.)?doi\.org\//i.test(value)) value = value.replace(/[?#].*$/, "")
   const doi = /^(?:doi:\s*|https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,9}\/[^\s<>"#?]+)$/i.exec(value)
   if (doi) {
-    const identifier = doi[1].replace(/[.,;]+$/, "").toLowerCase()
+    let identifier = doi[1].replace(/[.,;]+$/, "").toLowerCase()
+    // Markdown links add a closing bracket. Parentheses within the DOI are significant.
+    const extra = (identifier.match(/\)/g)?.length ?? 0) - (identifier.match(/\(/g)?.length ?? 0)
+    if (extra > 0) identifier = identifier.replace(/\)+$/, (end) => end.slice(extra))
+    if (
+      identifier.endsWith("/") ||
+      identifier.split("/").some((part) => part === "." || part === "..")
+    )
+      return null
     // arXiv's DOI names the same preprint, even when Zotero has no arXiv URL.
     if (identifier.startsWith("10.48550/arxiv.")) {
       return normalizePaperRef(`arxiv:${identifier.slice("10.48550/arxiv.".length)}`)
@@ -63,10 +73,80 @@ export function normalizePaperRef(input: string): string | null {
   return null
 }
 
+export function paperLinks(paper: ZoteroPaper) {
+  const ref = paper.doi && normalizePaperRef("doi:" + paper.doi)
+  const doi = ref?.startsWith("arxiv:") ? "10.48550/arXiv." + ref.slice(6) : ref?.slice(4)
+  const arxiv = paper.arxiv && normalizePaperRef("arxiv:" + paper.arxiv)
+  return {
+    doi: doi ? "https://doi.org/" + doi.split("/").map(encodeURIComponent).join("/") : null,
+    arxiv: arxiv?.startsWith("arxiv:") ? "https://arxiv.org/abs/" + arxiv.slice(6) : null,
+  }
+}
+
+export function paperCitation(paper: ZoteroPaper) {
+  const { doi, arxiv } = paperLinks(paper)
+  const link = doi ?? arxiv ?? (paper.url && /^https?:\/\//i.test(paper.url) ? paper.url : "")
+  const byline = [paper.authors.join(", "), paper.year && "(" + paper.year + ")"]
+    .filter(Boolean)
+    .join(" ")
+  return [byline, paper.title]
+    .filter(Boolean)
+    .map((text) => (/[.!?。！？]$/.test(text) ? text : text + "."))
+    .concat(link)
+    .join(" ")
+    .trim()
+}
+
+export function paperSearchText(paper: LibraryPaper) {
+  return [
+    paper.title,
+    ...paper.authors,
+    paper.year,
+    paper.doi,
+    paper.arxiv,
+    ...paper.collections.map((item) => item.name),
+    ...paper.refs.filter((ref) => ref.startsWith("doi:") || ref.startsWith("arxiv:")),
+  ].join(" ")
+}
+
+export function createPaperSearch(query: string) {
+  const input = query
+    .trim()
+    .replace(/^arxiv:\s*/i, "arxiv:")
+    .replace(/[?#].*$/, "")
+  const ref = normalizePaperRef(input) ?? normalizePaperRef(`arxiv:${input}`)
+  // Match the entire canonical identifier, even if another paper shares its prefix.
+  if (ref) return (text: string) => ` ${text} `.includes(` ${ref} `)
+  const terms = searchTerms(query)
+  return (text: string) => {
+    const folded = foldSearchText(text)
+    return terms.every((term) => folded.includes(term))
+  }
+}
+
+export function weeklyPapers(library: LibraryPaper[], query: string, date?: string) {
+  const matches = query.trim() ? createPaperSearch(query) : null
+  const counts = new Map<string, number>()
+  const entries = []
+  let total = 0
+  for (const paper of library) {
+    if (!paper.reports.length || (matches && !matches(paperSearchText(paper)))) continue
+    total++
+    for (const day of new Set(paper.reports.map((report) => report.date))) {
+      counts.set(day, (counts.get(day) ?? 0) + 1)
+    }
+    // Reports arrive newest first. Open the newest review unless a specific issue was chosen.
+    const review = date ? paper.reports.find((entry) => entry.date === date) : paper.reports[0]
+    if (review) entries.push({ paper, ...review })
+  }
+  entries.sort((a, b) => b.date.localeCompare(a.date) || a.index - b.index)
+  return { entries, counts, total }
+}
+
 export function extractPaperRefs(text: string, declared: unknown = []): string[] {
   const candidates =
     text.match(
-      /zotero:(?:personal|(?:users|groups):\d+):[A-Z0-9]{8}|zotero:\/\/select\/(?:library|groups\/\d+)\/items\/[A-Z0-9]{8}|https?:\/\/(?:www\.)?zotero\.org\/(?:users|groups)\/\d+\/items\/[A-Z0-9]{8}|(?:https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf|html)\/|arxiv:\s*)(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?|(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)10\.\d{4,9}\/[^\s<>"\]；。]+/gi,
+      /zotero:(?:personal|(?:users|groups):\d+):[A-Z0-9]{8}|zotero:\/\/select\/(?:library|groups\/\d+)\/items\/[A-Z0-9]{8}|https?:\/\/(?:www\.)?zotero\.org\/(?:users|groups)\/\d+\/items\/[A-Z0-9]{8}|(?:https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf|html)\/|arxiv:\s*)(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?|(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)10\.\d{4,9}\/[^\s<>"\]；。，）]+/gi,
     ) ?? []
   const refs = [declared].flat().filter((ref): ref is string => typeof ref === "string")
   for (const candidate of candidates) refs.push(candidate.replace(/^arxiv:\s*/i, "arxiv:"))
@@ -110,6 +190,9 @@ export function buildPaperLibrary(
     }
     if (!matches.length) papers.add(target)
     for (const entry of matches.slice(1)) {
+      target.doi ||= entry.doi
+      target.arxiv ||= entry.arxiv
+      target.url ||= entry.url
       target.refs.push(...entry.refs)
       target.collections.push(...entry.collections)
       target.reports.push(...entry.reports)
@@ -122,6 +205,7 @@ export function buildPaperLibrary(
       target.readingStatus = source.readingStatus
     target.doi ||= source.doi
     target.arxiv ||= source.arxiv
+    target.url ||= source.url
     target.collections = [
       ...new Map(
         [...target.collections, ...source.collections].map((item) => [item.id, item]),

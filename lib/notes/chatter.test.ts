@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { buildChatterItems } from "./chatter"
+import { buildChatterItems, searchChatter } from "./chatter"
 import type { NoteArtifact, NoteSection, NoteTreeNode } from "./types"
 
 function note(route: string, section: NoteSection, modified?: string): NoteArtifact {
@@ -24,6 +24,24 @@ function note(route: string, section: NoteSection, modified?: string): NoteArtif
 }
 
 describe("chatter items", () => {
+  it("searches beyond the three project teasers and links directly to matching public notes", () => {
+    const notes = ["一", "二", "三", "入口验证"].map((title) =>
+      note("/chatter/ai/sub/" + title, "chatter"),
+    )
+    const items = buildChatterItems(
+      notes,
+      [{ type: "folder", title: "AI", name: "ai", path: "/chatter/ai" }],
+      "",
+    )
+    assert.ok(!items[0].excerpt?.includes("入口验证"))
+    const hits = searchChatter(items, " ＡＩ  验证 ")
+    assert.equal(hits.length, 1)
+    assert.deepEqual(hits[0].matches, [{ title: "入口验证", route: "/chatter/ai/sub/入口验证" }])
+    assert.deepEqual(searchChatter(items, "AI")[0].matches, [])
+    assert.equal(searchChatter(items, "验证 二").length, 0)
+    assert.equal(searchChatter(items, "   ").length, 1)
+  })
+
   it("mixes misc notes with non-math project folders by latest modification time", () => {
     const chatterNotes = [
       note("/chatter/随想", "chatter", "2026-02-01T00:00:00.000Z"),

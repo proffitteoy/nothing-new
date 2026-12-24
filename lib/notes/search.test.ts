@@ -1,0 +1,62 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { loadNoteSearch, prepareNoteSearch, searchNotes } from "./search"
+import type { NoteSearchRecord } from "./types"
+
+function note(title: string, text = "", tags: string[] = []): NoteSearchRecord {
+  return { slug: title, route: "/blog/" + title, section: "blog", title, text, tags }
+}
+
+test("note search finds internal Chinese phrases and ranks exact title, title, tag, body", () => {
+  const notes = prepareNoteSearch([
+    note("正文", "一个长期迭代的系统化工程"),
+    note("标签", "", ["系统化"]),
+    note("系统化工程"),
+    note("系统化"),
+  ])
+  assert.deepEqual(
+    searchNotes(notes, "系统化").map((n) => n.title),
+    ["系统化", "系统化工程", "标签", "正文"],
+  )
+  assert.equal(searchNotes(notes, "系统化工程").length, 2)
+  assert.deepEqual(searchNotes(notes, "  "), [])
+})
+
+test("terms can span title, tags and body without losing diacritics in the result", () => {
+  const notes = prepareNoteSearch([note("Calderón–Zygmund 定理", "卷积算子", ["分析"])])
+  assert.equal(
+    searchNotes(notes, " ＣＡＬＤＥＲＯＮ  分析 算子 ")[0].title,
+    "Calderón–Zygmund 定理",
+  )
+  assert.equal(searchNotes(notes, "分析 数论").length, 0)
+})
+
+test("plain-text matches expose a short readable context and all results beyond ten", () => {
+  const expanded = prepareNoteSearch([note("试验", "ﬃ".repeat(50) + " 关键词")])
+  assert.ok(searchNotes(expanded, "关键词")[0].excerpt.includes("关键词"))
+  const items = Array.from({ length: 14 }, (_, i) =>
+    note(String(i), "开头".repeat(90) + "  1&lt;p  有界\n  算子 " + "后文".repeat(90)),
+  )
+  const results = searchNotes(prepareNoteSearch(items), "有界")
+  assert.equal(results.length, 14)
+  assert.ok(results[0].excerpt.includes("1<p 有界 算子"))
+  assert.ok(results[0].excerpt.length < 110)
+})
+
+test("section loads coalesce, reject malformed records, and retry after failure", async (t) => {
+  let calls = 0
+  t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+    assert.ok(options.signal)
+    calls++
+    if (calls === 1) return Response.json([{ title: "missing fields" }])
+    if (url.endsWith("chatter.json")) return Response.json([note("wrong section")])
+    return Response.json([note("公开笔记")])
+  })
+  const first = loadNoteSearch("blog")
+  assert.equal(first, loadNoteSearch("blog"))
+  await assert.rejects(first)
+  const again = await loadNoteSearch("blog")
+  assert.equal(await loadNoteSearch("blog"), again)
+  await assert.rejects(loadNoteSearch("chatter"))
+  assert.equal(calls, 3)
+})

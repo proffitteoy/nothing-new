@@ -147,6 +147,14 @@ def check_homepage_previews(browser):
         page = visit(context)
         assert not requests, "Homepage snapshots must not load on initial navigation"
         rows = page.locator("main ol > li")
+        search = page.get_by_role("searchbox", name="搜索友链")
+        friend = expected["friends"][0]
+        search.fill(friend["name"] + " " + urlparse(friend["url"]).hostname.upper())
+        assert rows.count() == 1 and rows.first.locator("h3").inner_text() == friend["name"]
+        search.fill("missing-friend-985032")
+        page.get_by_role("button", name="查看全部友链").click()
+        assert search.evaluate("el => el === document.activeElement")
+        assert rows.count() == len(expected["friends"])
         dialog = page.locator("#friend-homepage-preview")
         if width > 767:
             rows.first.hover()
@@ -155,6 +163,14 @@ def check_homepage_previews(browser):
             page.wait_for_timeout(300)
             assert not requests, "Passing over a friend must not start its snapshot"
             rows.first.hover()
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(320)
+            assert not requests and not dialog.count(), "Escape must cancel a pending preview"
+            rect = rows.first.bounding_box()
+            for dx in range(10):
+                page.mouse.move(rect["x"] + 48 + dx, rect["y"] + 50)
+                page.wait_for_timeout(50)
+            assert dialog.is_visible(), "Movement within a card must not restart its timer"
         else:
             rows.first.get_by_role("button").tap()
         dialog.wait_for()

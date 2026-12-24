@@ -93,6 +93,36 @@ test("the paper library only loads linked notes, preserving section and date ord
   assert.ok(!api.artifactReads().some((file) => file.endsWith("1.json")))
 })
 
+test("adjacent notes follow the public tree, skip subfolders and stop at folder boundaries", () => {
+  const api = reader([])
+  const leaf = (name: string) => ({
+    name,
+    title: name,
+    path: "/blog/math/" + name,
+    type: "note" as const,
+  })
+  const folder = { name: "math", title: "数学", path: "/blog/math", type: "folder" as const }
+  const tree = [
+    {
+      ...folder,
+      children: [
+        { ...folder, name: "sub", path: "/blog/math/sub" },
+        leaf("a"),
+        leaf("b"),
+        leaf("c"),
+      ],
+    },
+  ]
+  const { previous, next } = api.noteNeighbors(tree, "/blog/math/b")
+  assert.equal(previous?.title, "a")
+  assert.equal(next?.title, "c")
+  assert.equal(api.noteNeighbors(tree, "/blog/math/a").previous, undefined)
+  assert.equal(api.noteNeighbors(tree, "/blog/math/c").next, undefined)
+  assert.equal(api.noteNeighbors(tree, "/blog/math/missing").next, undefined)
+  assert.equal(api.noteNeighbors(tree, "/blog/math").next, undefined)
+  assert.equal(api.artifactReads().length, 0)
+})
+
 test("preferred blog entry reads only its artifact, even when it is short", async () => {
   const preferred = "/blog/math/Fubini-Tonelli定理"
   const api = reader([note("/blog/other", "x".repeat(400)), note(preferred)])

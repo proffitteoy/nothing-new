@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { LibraryPaper, ZoteroPaper } from "@/lib/paper-library"
+import { buildPaperLibrary, type LibraryPaper, type ZoteroPaper } from "@/lib/paper-library"
 import { buildPaperFolderData, folderDescendants } from "./data"
 import { buildScene, defaultFilters, applyFilters } from "./scene"
 import { computeMindmapLayout } from "./mindmap"
@@ -54,6 +54,43 @@ test("the graph keeps real nested folder and shared paper relationships without 
     scene.links.every((link) => link.visible),
     true,
   )
+})
+
+test("paper highlights accept publication links, versioned preprints and words across fields", () => {
+  const papers = buildPaperLibrary(
+    [
+      {
+        ...paper("Thin position", ["c"]),
+        authors: ["Éva Johnson"],
+        doi: "10.1234/Paper",
+        arxiv: "1206.0771",
+      },
+      { ...paper("Elsewhere", ["a"]), arxiv: "1206.07712" },
+    ],
+    [],
+  )
+  const scene = buildScene(buildPaperFolderData(papers, collections))
+  for (const query of [
+    "https://arxiv.org/pdf/1206.0771v2.pdf#page=3",
+    "arXiv: 1206.0771v3",
+    "1206.0771v2",
+    "https://doi.org/10.48550/arXiv.1206.0771",
+    "https://doi.org/10.1234/PAPER?ref=journal",
+    "DOI: 10.1234/paper",
+    "johnson  THIN  2026",
+    "eva grandchild",
+  ]) {
+    applyFilters(scene, { ...defaultFilters(scene), query })
+    assert.deepEqual(
+      scene.byTier.post.filter((node) => node.matched).map((node) => node.data.name),
+      ["Thin position"],
+      query,
+    )
+  }
+  for (const query of ["   ", "thin 2024", "https://doi.org/%ZZ"]) {
+    applyFilters(scene, { ...defaultFilters(scene), query })
+    assert.ok(!scene.nodes.some((node) => node.matched), query)
+  }
 })
 
 test("a dense folder keeps separate paper rows in the mindmap instead of squeezing them into the viewport", () => {

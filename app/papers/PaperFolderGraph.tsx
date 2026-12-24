@@ -2,7 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { ArrowUpRight, ChevronRight, Folder, FolderOpen, RotateCcw } from "lucide-react"
-import type { LibraryPaper, ZoteroPaper } from "@/lib/paper-library"
+import {
+  createPaperSearch,
+  paperSearchText,
+  type LibraryPaper,
+  type ZoteroPaper,
+} from "@/lib/paper-library"
 import { buildPaperFolderData, folderDescendants } from "./graph/data"
 import type { GraphController, KGSelection } from "./graph/types"
 import styles from "./PaperLibrary.module.css"
@@ -16,11 +21,12 @@ export default function PaperFolderGraph({
   papers: LibraryPaper[]
   collections: ZoteroPaper["collections"]
   query: string
-  onOpen: (paper: LibraryPaper, trigger: HTMLElement) => void
+  onOpen: (paper: LibraryPaper, trigger: HTMLElement, items: LibraryPaper[]) => void
 }) {
   const root = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   const controller = useRef<GraphController | null>(null)
-  const open = useRef(onOpen)
+  const open = useRef<(paper: LibraryPaper, trigger: HTMLElement) => void>(() => {})
   const queryRef = useRef(query)
   const [folder, setFolder] = useState("")
   const [expanded, setExpanded] = useState(new Set<string>())
@@ -30,22 +36,27 @@ export default function PaperFolderGraph({
     () => (folder ? folderDescendants(collections, folder) : null),
     [collections, folder],
   )
-  const search = query.trim().toLowerCase()
-  const filtered = papers.filter(
-    (paper) =>
-      (!keys || paper.collections.some((collection) => keys.has(collection.id))) &&
-      (!search ||
-        [paper.title, ...paper.authors, paper.doi, paper.arxiv, paper.year]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase()
-          .includes(search)),
+  const results = useMemo(() => {
+    if (!query.trim()) return papers
+    const matches = createPaperSearch(query)
+    return papers.filter((paper) => matches(paperSearchText(paper)))
+  }, [papers, query])
+  const filtered = useMemo(
+    () =>
+      keys
+        ? results.filter((paper) => paper.collections.some((collection) => keys.has(collection.id)))
+        : results,
+    [keys, results],
   )
   const name = collections.find((collection) => collection.id === folder)?.name ?? "全部文件夹"
 
   useEffect(() => {
-    open.current = onOpen
-  }, [onOpen])
+    if (list.current) list.current.scrollTop = 0
+  }, [query, folder])
+
+  useEffect(() => {
+    open.current = (paper, target) => onOpen(paper, target, filtered)
+  }, [onOpen, filtered])
 
   useEffect(() => {
     const element = root.current
@@ -81,12 +92,7 @@ export default function PaperFolderGraph({
             if (paper && canvas) open.current(paper, canvas)
           },
         )
-        controller.current.patchFilters({
-          particles: false,
-          showCooccurrence: true,
-          minPosts: 0,
-          query: queryRef.current,
-        })
+        if (queryRef.current) controller.current.patchFilters({ query: queryRef.current })
       })
       .catch(() => {
         if (!disposed) setFailed(true)
@@ -116,7 +122,7 @@ export default function PaperFolderGraph({
   ): React.ReactNode {
     const children = collections.filter((item) => item.parentId === collection.id)
     const descendants = folderDescendants(collections, collection.id)
-    const count = papers.filter((paper) =>
+    const count = results.filter((paper) =>
       paper.collections.some((item) => descendants.has(item.id)),
     ).length
     return (
@@ -209,7 +215,7 @@ export default function PaperFolderGraph({
               aria-pressed={!folder}
               onClick={() => selectFolder("")}
             >
-              全部文件夹 <small>{papers.length}</small>
+              全部文件夹 <small>{results.length}</small>
             </button>
             <ul>
               {collections
@@ -227,21 +233,37 @@ export default function PaperFolderGraph({
             <h2>{name}</h2>
             <span role="status">{filtered.length} 篇</span>
           </header>
-          <div className={styles.folderPaperList}>
+          <div ref={list} className={styles.folderPaperList}>
             {filtered.map((paper) => (
               <button
                 key={paper.id}
                 type="button"
                 aria-haspopup="dialog"
                 aria-controls="paper-library-preview"
-                onClick={(event) => onOpen(paper, event.currentTarget)}
+                onClick={(event) => onOpen(paper, event.currentTarget, filtered)}
               >
                 <span>{paper.title}</span>
                 <small>{[paper.authors.join(" · "), paper.year].filter(Boolean).join(" · ")}</small>
                 <ArrowUpRight size={14} aria-hidden />
               </button>
             ))}
-            {!filtered.length && <p className={styles.empty}>此文件夹暂无符合条件的已读论文。</p>}
+            {!filtered.length && (
+              <div className={styles.empty}>
+                <p>此文件夹暂无符合条件的已读论文。</p>
+                {folder && results.length > 0 && (
+                  <button
+                    className={styles.copy}
+                    type="button"
+                    onClick={() => {
+                      selectFolder("")
+                      requestAnimationFrame(() => list.current?.querySelector("button")?.focus())
+                    }}
+                  >
+                    在全部文件夹中查看 {results.length} 篇
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </section>
       </aside>

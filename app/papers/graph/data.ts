@@ -1,4 +1,4 @@
-import type { LibraryPaper, ZoteroPaper } from "@/lib/paper-library"
+import { paperSearchText, type LibraryPaper, type ZoteroPaper } from "@/lib/paper-library"
 import type { KGData, KGNode, KGLink } from "./types"
 
 export function folderDescendants(
@@ -77,9 +77,7 @@ export function buildPaperFolderData(
       value: 0,
       publishedAt: Date.parse(`${paper.year || "2000"}-01-01`) || 0,
       postId: paper.id,
-      searchText: [paper.title, ...paper.authors, paper.year, paper.doi, paper.arxiv]
-        .filter(Boolean)
-        .join(" "),
+      searchText: paperSearchText(paper),
     })
     for (const collection of memberships) {
       links.push({

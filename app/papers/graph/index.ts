@@ -132,7 +132,6 @@ export function mountKnowledgeGraph(
   let rafId = 0
   let lastTime = 0
   let inViewport = true
-  let dirty = true
   let tree: Quadtree<SceneNode> | null = null
   let treeStale = true
   let dragNode: SceneNode | null = null
@@ -145,10 +144,6 @@ export function mountKnowledgeGraph(
     starts: Map<string, Point>
     targets: Map<string, Point>
   } | null = null
-
-  const requestDraw = (): void => {
-    dirty = true
-  }
 
   /* ── 命中检测：quadtree 取代线性扫描 ── */
   const rebuildTree = (): void => {
@@ -240,7 +235,7 @@ export function mountKnowledgeGraph(
     layoutAnim = { t0: performance.now(), starts, targets }
     // 连线整体复位为未描绘，等节点滑入后从左到右逐波生长
     scene.lineProgress = 0
-    startLoop()
+    requestDraw()
   }
 
   /** RAF 里推进脑图入场：节点按层错峰滑入，连线三波描绘 */
@@ -263,7 +258,6 @@ export function mountKnowledgeGraph(
       1,
     )
     treeStale = true
-    dirty = true
     const totalNodes = (MINDMAP_TIER_ORDER.length - 1) * MINDMAP_TIER_STAGGER + MINDMAP_NODE_MS
     const total = Math.max(
       totalNodes,
@@ -299,7 +293,6 @@ export function mountKnowledgeGraph(
     }
     root.dispatchEvent(new CustomEvent("kg:layout", { detail: { mode: scene.mode } }))
     requestDraw()
-    startLoop()
   }
 
   /* ── 缩放 / 平移 ── */
@@ -552,36 +545,27 @@ export function mountKnowledgeGraph(
     const dt = lastTime === 0 ? 16 : Math.min(64, time - lastTime)
     lastTime = time
 
-    if (playback.tick(dt)) {
-      treeStale = true
-      dirty = true
-    }
+    if (playback.tick(dt)) treeStale = true
     if (layoutAnim) updateLayoutAnim(time)
-    // 连线描绘的续命：渲染器会报出「最晚一条线画完的时刻」。起笔前那
-    // 500ms 延迟里画布上什么都不会变，物理也收敛完了，不靠这个就没人来
-    // 触发第一次描线
-    if (time < scene.linesPendingUntil) dirty = true
-
-    const alpha = simulation.sim.alpha()
-    if (alpha > simulation.sim.alphaMin()) {
-      treeStale = true
-      dirty = true
-    }
-    // 粒子需要持续重绘；关掉后收敛即停，静态页面 CPU 降到约 1.5%
-    if (filters.particles && !reducedMotion) dirty = true
-
-    if (dirty) {
-      renderer.draw(time)
-      dirty = false
-    }
-    rafId = requestAnimationFrame(frame)
+    renderer.draw(time)
+    const animating =
+      scene.blooming ||
+      layoutAnim ||
+      (!reducedMotion && (filters.particles || time < scene.linesPendingUntil))
+    rafId = animating && shouldRun() ? requestAnimationFrame(frame) : 0
   }
 
-  const startLoop = (): void => {
+  function requestDraw(): void {
     if (rafId || destroyed || !shouldRun()) return
     lastTime = 0
     rafId = requestAnimationFrame(frame)
   }
+
+  // D3 already schedules ticks for dragging, resizing and settling. Sleep between changes.
+  simulation.sim.on("tick.draw", () => {
+    treeStale = true
+    requestDraw()
+  })
 
   const stopLoop = (): void => {
     cancelAnimationFrame(rafId)
@@ -614,13 +598,13 @@ export function mountKnowledgeGraph(
 
   const visibilityObserver = new IntersectionObserver((entries) => {
     inViewport = entries[0]?.isIntersecting ?? false
-    if (inViewport) startLoop()
+    if (inViewport) requestDraw()
     else stopLoop()
   })
   visibilityObserver.observe(surface)
 
   const onDocVisibility = (): void => {
-    if (shouldRun()) startLoop()
+    if (shouldRun()) requestDraw()
     else stopLoop()
   }
   document.addEventListener("visibilitychange", onDocVisibility)
@@ -650,13 +634,10 @@ export function mountKnowledgeGraph(
   emitStats()
   emitPlayback()
 
-  if (reducedMotion) {
-    requestDraw()
-  } else {
+  if (!reducedMotion) {
     // 入场绽放：节点从父节点沿弧线旋转展开（约 1.3s，1.5s 内收笔）。
     // 物理保持停摆 —— 飞行落点就是预收敛布局，此时再点火会跟补间抢坐标
     playback.restart()
-    startLoop()
   }
   // 首帧必须等播放头定下来之后再画：抢在 restart 之前画，会闪一帧完整图
   // （节点全揭示、连线也全画完）才被清空重播
@@ -683,11 +664,13 @@ export function mountKnowledgeGraph(
       canvas.removeEventListener("keydown", onKeyDown)
     },
     patchFilters(patch) {
-      // 绽放途中改筛选：先落地，新可见集直接参与物理重排
-      playback.finish()
       filters = { ...filters, ...patch }
       renderer.setFilters(filters)
       applyFilters(scene, filters)
+      requestDraw()
+      // Search only changes highlights. Preserve node positions and the current camera.
+      if (Object.keys(patch).every((key) => key === "query")) return
+      playback.finish()
       treeStale = true
       if (scene.mode === "mindmap") {
         // 脑图模式不点火物理：可见集变了直接瞬时重排四列
@@ -698,21 +681,13 @@ export function mountKnowledgeGraph(
         simulation.reheat(0.2)
       }
       emitStats()
-      requestDraw()
-      startLoop()
     },
     getFilters() {
       return filters
     },
     playback: {
-      toggle: () => {
-        playback.toggle()
-        startLoop()
-      },
-      restart: () => {
-        playback.restart()
-        startLoop()
-      },
+      toggle: () => playback.toggle(),
+      restart: () => playback.restart(),
       getState: () => playback.getState(),
     },
     resetView() {

@@ -58,6 +58,28 @@
 .entries {
   margin-top: 4px;
 }
+.matches {
+  margin: -8px 0 20px;
+  padding-left: 14px;
+  border-left: 2px solid var(--site-line);
+  list-style: none;
+}
+.matches a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  color: var(--site-accent);
+  overflow-wrap: anywhere;
+}
+.matches a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.matches svg {
+  flex-shrink: 0;
+}
 .article + .article {
   border-top: 1px dashed var(--site-line);
 }

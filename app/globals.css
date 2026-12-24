@@ -139,6 +139,18 @@ html[data-page-palette]:not([data-page-palette="projects"], [data-page-palette="
   background-position: 100% 100%;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .page-transition {
+    animation: page-enter 0.2s ease-out;
+  }
+}
+@keyframes page-enter {
+  from {
+    opacity: 0.85;
+    transform: translateY(6px);
+  }
+}
+
 .journal-plate {
   display: flex;
   align-items: center;

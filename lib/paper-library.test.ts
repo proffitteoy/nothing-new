@@ -4,7 +4,10 @@ import {
   buildPaperLibrary,
   extractPaperRefs,
   normalizePaperRef,
+  paperCitation,
+  paperLinks,
   publicPaperNote,
+  weeklyPapers,
   type ZoteroPaper,
 } from "./paper-library"
 import type { NoteArtifact } from "./notes/types"
@@ -86,6 +89,73 @@ test("canonical IDs normalize DOI case, arXiv versions and library-scoped Zotero
   assert.deepEqual(extractPaperRefs("", "arxiv:2401.12345v2"), ["arxiv:2401.12345"])
 })
 
+test("identifier links and plain citations use only present bibliographic fields", () => {
+  assert.equal(
+    paperLinks(zotero({ doi: "10.1234/abc%28d%29." })).doi,
+    "https://doi.org/10.1234/abc(d)",
+  )
+  assert.equal(
+    paperLinks(zotero({ doi: "10.48550/arXiv.2401.12345" })).doi,
+    "https://doi.org/10.48550/arXiv.2401.12345",
+  )
+  const source = zotero()
+  assert.deepEqual(paperLinks(source), {
+    doi: "https://doi.org/10.1234/paper",
+    arxiv: "https://arxiv.org/abs/2401.12345",
+  })
+  assert.equal(
+    paperCitation(source),
+    "A. Author (2024). Authoritative title. https://doi.org/10.1234/paper",
+  )
+  const sparse = zotero({
+    authors: [],
+    year: "",
+    doi: null,
+    arxiv: "math/0609021v3",
+    title: "Why?",
+  })
+  assert.equal(paperCitation(sparse), "Why? https://arxiv.org/abs/math/0609021")
+  const invalid = zotero({ doi: "bad", arxiv: "invalid", url: "javascript:alert(1)" })
+  assert.deepEqual(paperLinks(invalid), { doi: null, arxiv: null })
+  assert.equal(paperCitation(invalid), "A. Author (2024). Authoritative title.")
+})
+
+test("resolves DOI links in Markdown and Chinese prose, preserving balanced parentheses", () => {
+  assert.equal(normalizePaperRef("https://doi.org/10.1234/ABC?utm=1#part"), "doi:10.1234/abc")
+  assert.deepEqual(
+    extractPaperRefs("[link](https://doi.org/10.1234/A(4))，以及 doi:10.2345/End。"),
+    ["doi:10.1234/a(4)", "doi:10.2345/end"],
+  )
+  assert.deepEqual(extractPaperRefs("见（https://doi.org/10.1234/PAPER），续。"), [
+    "doi:10.1234/paper",
+  ])
+})
+
+test("a late bridge preserves both identifiers and the available original link", () => {
+  const entries = buildPaperLibrary(
+    [
+      zotero({ arxiv: null, aliases: [] }),
+      zotero({
+        id: "zotero:personal:WXYZ2345",
+        doi: null,
+        aliases: [],
+        url: "https://arxiv.org/abs/2401.12345",
+      }),
+      zotero({
+        id: "zotero:personal:WXYZ6789",
+        aliases: ["doi:10.1234/paper", "arxiv:2401.12345"],
+        doi: null,
+        arxiv: null,
+      }),
+    ],
+    reports,
+  )
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0].doi, "10.1234/paper")
+  assert.equal(entries[0].arxiv, "2401.12345")
+  assert.equal(entries[0].url, "https://arxiv.org/abs/2401.12345")
+})
+
 test("Zotero and weekly identities merge without inferring read state; identical titles alone never merge", () => {
   const result = buildPaperLibrary(
     [zotero(), zotero({ id: "zotero:personal:ZZZZ2345", aliases: [], doi: null, arxiv: null })],
@@ -102,6 +172,36 @@ test("Zotero and weekly identities merge without inferring read state; identical
     buildPaperLibrary([zotero({ doi: "10.48550/arXiv.2401.12345", arxiv: null })], reports).length,
     1,
   )
+})
+
+test("weekly search counts a repeated paper once and keeps each issue's original order", () => {
+  const shared = reports[0].papers[0]
+  const older = {
+    ...reports[0],
+    date: "2026-10-30",
+    papers: [{ ...shared, title: "Weekly exclusive", url: null }, shared],
+  }
+  const library = buildPaperLibrary([zotero()], [reports[0], older])
+  const all = weeklyPapers(library, "")
+  assert.deepEqual(
+    all.entries.map(({ paper }) => paper.title),
+    ["Authoritative title", "Weekly exclusive"],
+  )
+  assert.equal(all.total, 2)
+  assert.equal(all.counts.get("2026-11-02"), 1)
+  assert.equal(all.counts.get(older.date), 2)
+  const hit = weeklyPapers(library, "https://arxiv.org/pdf/2401.12345v3.pdf")
+  assert.equal(hit.entries.length, 1)
+  assert.equal(hit.entries[0].date, "2026-11-02")
+  assert.equal(hit.counts.get(older.date), 1)
+  const scoped = weeklyPapers(library, "", older.date)
+  assert.deepEqual(
+    scoped.entries.map(({ paper }) => paper.title),
+    ["Weekly exclusive", "Authoritative title"],
+  )
+  assert.equal(scoped.entries[1].date, older.date)
+  assert.equal(weeklyPapers(library, "exclusive", reports[0].date).entries.length, 0)
+  assert.equal(weeklyPapers(buildPaperLibrary([zotero()], []), "Author").entries.length, 0)
 })
 
 test("links, optional frontmatter and explicit mappings associate only actual public artifacts", () => {

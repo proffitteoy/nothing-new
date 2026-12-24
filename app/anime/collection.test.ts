@@ -1,6 +1,6 @@
 import assert from "node:assert"
 import { describe, test } from "node:test"
-import { groupAnimeByScore, sortAnimeByScore } from "./collection"
+import { groupAnimeByScore, sortAnimeByScore, searchAnime } from "./collection"
 
 type Fixture = {
   id: number
@@ -8,6 +8,41 @@ type Fixture = {
 }
 
 describe("anime collection helpers", () => {
+  const works = [
+    { id: 42, name: "みずの空", nameCn: "水之空", airDate: "2024-10-01", tags: ["冒险", "Café"] },
+    { id: 420, name: "みすの空" },
+  ]
+
+  test("combines title, original name, year and tags without losing voicing marks", () => {
+    assert.deepStrictEqual(searchAnime(works, "みず 水之 冒险 CＡＦＥ ２０２４"), [works[0]])
+    assert.deepStrictEqual(searchAnime(works, "みす"), [works[1]])
+    assert.deepStrictEqual(searchAnime(works, "  "), works)
+  })
+  test("finds exact subject links and explicit IDs, leaving years searchable", () => {
+    for (const query of [
+      "#42",
+      "https://bgm.tv/subject/42?x=3",
+      "bangumi.tv/subject/42/",
+      "https://chii.in/subject/42#info",
+    ]) {
+      assert.deepStrictEqual(searchAnime(works, query), [works[0]])
+    }
+    assert.deepStrictEqual(searchAnime(works, "other.bgm.tv/subject/42"), [])
+    assert.deepStrictEqual(searchAnime(works, "2024"), [works[0]])
+  })
+  test("keeps fractional ratings, treats invalid scores as unrated and loses no items", () => {
+    const works = [0, NaN, 8.5, 8, 11, 10].map((score) => ({ score }))
+    const groups = groupAnimeByScore(sortAnimeByScore(works))
+    assert.deepStrictEqual(
+      groups.map((group) => group.score),
+      [10, 8.5, 8, null],
+    )
+    assert.deepStrictEqual(
+      groups.flatMap((g) => g.items.map((i) => i.score)),
+      [10, 8.5, 8, 0, NaN, 11],
+    )
+  })
+
   test("sorts scores from high to low while preserving equal-score order", () => {
     const fixtures: Fixture[] = [
       { id: 1, score: 8 },

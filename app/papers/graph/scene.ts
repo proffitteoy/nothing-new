@@ -1,5 +1,6 @@
 // Adapted from MmzMing/my-blog@524fd989bd332c7480033aef6983f8423ced63cc.
 // MIT; copyright and source details: docs/licenses/MmzMing-Graph-MIT.txt.
+import { createPaperSearch } from "@/lib/paper-library"
 import type { KGData, KGNode } from "./types"
 import { GOLDEN_ANGLE, getCssVariable } from "./geometry"
 import type {
@@ -236,9 +237,9 @@ export function defaultFilters(scene: Scene): FilterState {
     tiers: { category: true, tag: true, post: true, heading: false },
     categories: new Set(scene.categoryIds),
     query: "",
-    minPosts: 1,
-    showCooccurrence: false,
-    particles: true,
+    minPosts: 0,
+    showCooccurrence: true,
+    particles: false,
   }
 }
 
@@ -250,7 +251,7 @@ export function defaultFilters(scene: Scene): FilterState {
  * 自顶向下一次 BFS，243 节点开销可忽略。
  */
 export function applyFilters(scene: Scene, state: FilterState): void {
-  const query = state.query.trim().toLowerCase()
+  const matches = state.query.trim() ? createPaperSearch(state.query) : null
   const order: GraphTier[] = ["category", "tag", "post", "heading"]
 
   for (const tier of order) {
@@ -279,8 +280,7 @@ export function applyFilters(scene: Scene, state: FilterState): void {
       }
 
       node.filtered = pass
-      node.matched =
-        query.length > 0 && (node.data.searchText ?? node.data.name).toLowerCase().includes(query)
+      node.matched = matches?.(node.data.searchText ?? node.data.name) ?? false
     }
   }
 

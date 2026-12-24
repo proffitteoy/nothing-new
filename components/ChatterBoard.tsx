@@ -2,14 +2,14 @@
 
 import Link from "next/link"
 import Image from "next/image"
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { ArrowUpRight, FolderOpen, Search, X } from "lucide-react"
 import {
   useImageLoadingPolicy,
   useNearViewport,
   type ImageLoadingPolicy,
 } from "@/lib/image-loading"
-import type { ChatterItem } from "@/lib/notes/chatter"
+import { searchChatter, type ChatterItem } from "@/lib/notes/chatter"
 import styles from "./ChatterBoard.module.css"
 
 function isSiteImage(src: string) {
@@ -31,19 +31,16 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
   const [category, setCategory] = useState<"all" | ChatterItem["kind"]>("all")
   const loadingPolicy = useImageLoadingPolicy("chatter")
 
-  const filteredItems = useMemo(() => {
-    const query = searchQuery.trim().toLocaleLowerCase("zh-CN")
-    let imageIndex = 0
-    return items
-      .filter(
-        (item) =>
-          (category === "all" || category === item.kind) &&
-          (!query || item.title.toLocaleLowerCase("zh-CN").includes(query)),
-      )
-      .map((item) => ({ item, imageIndex: item.kind === "note" ? imageIndex++ : -1 }))
-  }, [items, searchQuery, category])
+  const input = useRef<HTMLInputElement>(null)
+  const hits = useMemo(() => searchChatter(items, searchQuery), [items, searchQuery])
+  const filteredItems = hits.filter(({ item }) => category === "all" || category === item.kind)
+  const folders = hits.filter(({ item }) => item.kind === "folder").length
+  let imageIndex = 0
 
-  const folders = items.filter((item) => item.kind === "folder").length
+  function clearSearch() {
+    setSearchQuery("")
+    input.current?.focus()
+  }
 
   return (
     <main data-page-palette="chatter" className="journal-page" aria-labelledby="chatter-title">
@@ -57,8 +54,8 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
         <div className={styles.filters} role="group" aria-label="筛选杂谈">
           {(
             [
-              ["all", "全部", items.length],
-              ["note", "随笔", items.length - folders],
+              ["all", "全部", hits.length],
+              ["note", "随笔", hits.length - folders],
               ["folder", "项目", folders],
             ] as const
           ).map(([key, label, count]) => (
@@ -78,14 +75,15 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
             搜索杂谈
           </label>
           <input
+            ref={input}
             id="chatter-search"
             type="search"
-            placeholder="搜索随笔与项目"
+            placeholder="搜索随笔、项目与篇名"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
           />
           {searchQuery && (
-            <button type="button" aria-label="清空搜索" onClick={() => setSearchQuery("")}>
+            <button type="button" aria-label="清空搜索" onClick={clearSearch}>
               <X size={16} aria-hidden="true" />
             </button>
           )}
@@ -96,11 +94,12 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
       </span>
       {filteredItems.length > 0 ? (
         <div className={styles.entries}>
-          {filteredItems.map(({ item, imageIndex }) => (
+          {filteredItems.map(({ item, matches }) => (
             <ChatterCard
               key={item.route}
               item={item}
-              imageIndex={imageIndex}
+              matches={matches}
+              imageIndex={item.kind === "note" ? imageIndex++ : -1}
               loadingPolicy={loadingPolicy}
             />
           ))}
@@ -108,16 +107,28 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
       ) : (
         <div className={styles.empty}>
           <h2>没有找到符合当前搜索的内容。</h2>
-          {searchQuery && (
+          {hits.length > 0 ? (
             <button
               type="button"
               onClick={() => {
-                setSearchQuery("")
                 setCategory("all")
+                input.current?.focus()
               }}
             >
-              清空搜索，查看全部记录 <ArrowUpRight size={15} aria-hidden="true" />
+              在全部分类中查看 {hits.length} 条匹配
             </button>
+          ) : (
+            searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  clearSearch()
+                  setCategory("all")
+                }}
+              >
+                清空搜索，查看全部记录 <ArrowUpRight size={15} aria-hidden="true" />
+              </button>
+            )
           )}
         </div>
       )}
@@ -127,10 +138,12 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
 
 function ChatterCard({
   item,
+  matches,
   imageIndex,
   loadingPolicy,
 }: {
   item: ChatterItem
+  matches: { title: string; route: string }[]
   imageIndex: number
   loadingPolicy: ImageLoadingPolicy
 }) {
@@ -145,7 +158,7 @@ function ChatterCard({
   const optimized = folder ? isNextOptimizableFolderCover(item.cover) : isSiteImage(item.cover)
   return (
     <article ref={elementRef} className={styles.article} data-kind={item.kind}>
-      <Link href={item.route} className={styles.card}>
+      <Link href={item.route} prefetch={false} className={styles.card}>
         <div className={styles.cover}>
           {shouldLoad && item.cover && !imageFailed ? (
             optimized ? (
@@ -212,11 +225,23 @@ function ChatterCard({
               className={styles.excerpt}
               dangerouslySetInnerHTML={{ __html: item.excerptHtml }}
             />
-          ) : item.excerpt ? (
+          ) : item.excerpt && !matches.length ? (
             <p className={styles.excerpt}>{item.excerpt}</p>
           ) : null}
         </div>
       </Link>
+      {matches.length > 0 && (
+        <ul className={styles.matches} aria-label={`${item.title} 中匹配的文章`}>
+          {matches.map((note) => (
+            <li key={note.route}>
+              <Link href={note.route} prefetch={false}>
+                {note.title}
+                <ArrowUpRight size={15} aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </article>
   )
 }

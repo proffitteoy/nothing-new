@@ -3,15 +3,7 @@ import { ArrowRight, FolderOpen, Hash } from "lucide-react"
 
 import type { NoteArtifact, NoteSection } from "@/lib/notes/types"
 import PageTransition from "../PageTransition"
-
-function formatDate(value?: string) {
-  if (!value) return null
-  return new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  }).format(new Date(value))
-}
+import NoteDate from "./NoteDate"
 
 export default function NoteCollectionPage({
   section,
@@ -19,13 +11,17 @@ export default function NoteCollectionPage({
   description,
   notes,
   folderRoute,
+  folders = [],
 }: {
   section: NoteSection
   title: string
   description?: string
   notes: NoteArtifact[]
   folderRoute?: string
+  folders?: string[]
 }) {
+  const parent = folderRoute?.slice(0, folderRoute.lastIndexOf("/"))
+  const children = folders.filter((route) => route.slice(0, route.lastIndexOf("/")) === folderRoute)
   const sectionTitle = section === "blog" ? "笔记" : "杂谈"
 
   return (
@@ -37,9 +33,15 @@ export default function NoteCollectionPage({
         <main className="journal-page max-w-5xl">
           <header className="journal-plate mb-0!">
             <div className="min-w-0">
-              <h1 className="journal-title text-balance">{title}</h1>
+              <h1 className="journal-title text-balance [overflow-wrap:anywhere]">{title}</h1>
               <div className="journal-heading">
                 <span>{notes.length} 篇</span>
+                {parent && parent !== `/${section}` && (
+                  <Link href={parent}>
+                    <FolderOpen size={16} aria-hidden />
+                    返回上级
+                  </Link>
+                )}
                 {folderRoute && (
                   <Link href={`/${section}`}>
                     <FolderOpen size={16} aria-hidden="true" />
@@ -50,23 +52,40 @@ export default function NoteCollectionPage({
             </div>
             <span className="journal-sketch sm:max-w-48" aria-hidden="true" />
           </header>
+          {children.length > 0 && (
+            <nav
+              aria-label="子文件夹"
+              className="mt-3 flex flex-wrap gap-x-5 border-b border-[var(--site-line)] pb-3"
+            >
+              {children.map((route) => (
+                <Link
+                  key={route}
+                  href={route}
+                  prefetch={false}
+                  className="inline-flex min-h-11 min-w-0 items-center gap-2 text-sm text-[var(--site-accent)] hover:underline [overflow-wrap:anywhere]"
+                >
+                  <FolderOpen size={16} className="shrink-0" aria-hidden />
+                  {route.split("/").at(-1)}
+                </Link>
+              ))}
+            </nav>
+          )}
           {description && <p className="mb-6 leading-7 text-[var(--site-muted)]">{description}</p>}
           <h2 className="sr-only">{folderRoute ? "文件夹内容" : "全部笔记"}</h2>
           {notes.length > 0 ? (
             <ul className="divide-y divide-dashed divide-[var(--site-line)]">
               {notes.map((note) => {
-                const displayDate = formatDate(note.dates.modified ?? note.dates.created)
                 return (
                   <li key={note.route}>
                     <Link
                       href={note.route}
+                      prefetch={false}
                       className="group block py-6 focus-visible:outline-2 focus-visible:outline-[var(--site-accent)]"
                     >
-                      {displayDate && (
-                        <time className="mb-2 block text-sm text-[var(--journal-rust)]">
-                          {displayDate}
-                        </time>
-                      )}
+                      <NoteDate
+                        dates={note.dates}
+                        className="mb-2 block text-sm text-[var(--journal-rust)]"
+                      />
                       <h3 className="flex items-center justify-between gap-4 text-2xl font-semibold leading-snug text-[var(--page-heading)] group-hover:text-[var(--site-accent)] [font-family:var(--journal-display)] [overflow-wrap:anywhere]">
                         {note.title}
                         <ArrowRight
