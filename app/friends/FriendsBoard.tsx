@@ -1,8 +1,9 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
-import { ArrowDown, ArrowUpRight, Check, Copy, Eye, RotateCw, X } from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { ArrowDown, ArrowUpRight, Check, Copy, Eye, RotateCw, Search, X } from "lucide-react"
 import { friendsData, type Friend } from "../../data/friends"
+import { foldSearchText, searchTerms } from "../../lib/search"
 import { siteConfig } from "../../siteConfig"
 import styles from "./FriendsBoard.module.css"
 
@@ -17,6 +18,17 @@ function getAvatarFallbackText(name: string) {
 }
 
 export default function FriendsBoard() {
+  const [query, setQuery] = useState("")
+  const search = useRef<HTMLInputElement>(null)
+  const terms = searchTerms(query)
+  const friends = terms.length
+    ? friendsData.filter((friend) => {
+        const text = foldSearchText(
+          [friend.name, new URL(friend.url).hostname, friend.description].join(" "),
+        )
+        return terms.every((term) => text.includes(term))
+      })
+    : friendsData
   const [copyStatus, setCopyStatus] = useState<"idle" | "copying" | "copied" | "error">("idle")
   const [avatarFallbacks, setAvatarFallbacks] = useState<Record<string, AvatarFallback>>({})
   const [preview, setPreview] = useState<{
@@ -35,30 +47,44 @@ export default function FriendsBoard() {
   const fallbackAvatar = siteConfig.avatarUrl
   const previewId = preview?.friend.id
   const previewAttempt = preview?.attempt
+  const loading = preview?.status === "loading"
 
-  const cancelClose = () => {
+  const cancelClose = useCallback(() => {
     if (closeTimer.current) clearTimeout(closeTimer.current)
-  }
-  const scheduleClose = () => {
+    closeTimer.current = null
+  }, [])
+  const cancelOpen = useCallback(() => {
     if (openTimer.current) clearTimeout(openTimer.current)
+    openTimer.current = null
+  }, [])
+  const scheduleClose = () => {
+    cancelOpen()
     cancelClose()
     if (previewRef.current?.contains(document.activeElement)) return
     closeTimer.current = setTimeout(() => setPreview(null), 220)
   }
-  const closePreview = () => {
-    if (openTimer.current) clearTimeout(openTimer.current)
+  const dismiss = useCallback(() => {
+    cancelOpen()
     cancelClose()
+    focusPreview.current = false
     setPreview(null)
+  }, [cancelOpen, cancelClose])
+  const closePreview = useCallback(() => {
+    dismiss()
+    if (!previewRef.current) return
     skipFocus.current = true
     anchorRef.current?.querySelector<HTMLAnchorElement>("a")?.focus({ preventScroll: true })
     skipFocus.current = false
-  }
+  }, [dismiss])
   const openPreview = (friend: Friend, anchor: HTMLLIElement, delay = 0) => {
     if (skipFocus.current) return
-    if (openTimer.current) clearTimeout(openTimer.current)
     cancelClose()
-    anchorRef.current = anchor
-    openTimer.current = setTimeout(() => {
+    // A pointer moving inside one card should not keep postponing its preview.
+    if (delay && openTimer.current) return
+    cancelOpen()
+    const show = () => {
+      openTimer.current = null
+      anchorRef.current = anchor
       setPreview((current) =>
         current?.friend.id === friend.id
           ? current
@@ -68,19 +94,13 @@ export default function FriendsBoard() {
               attempt: 0,
             },
       )
-    }, delay)
+    }
+    if (delay) openTimer.current = setTimeout(show, delay)
+    else show()
   }
 
-  useEffect(
-    () => () => {
-      if (openTimer.current) clearTimeout(openTimer.current)
-      if (closeTimer.current) clearTimeout(closeTimer.current)
-    },
-    [],
-  )
-
   useEffect(() => {
-    if (!previewId) return
+    if (!loading) return
     if (focusPreview.current) {
       previewRef.current?.querySelector<HTMLButtonElement>("button")?.focus()
       focusPreview.current = false
@@ -88,24 +108,25 @@ export default function FriendsBoard() {
     const timeout = setTimeout(
       () =>
         setPreview((current) =>
-          current?.status === "loading" ? { ...current, status: "error" } : current,
+          current?.status === "loading" &&
+          current.friend.id === previewId &&
+          current.attempt === previewAttempt
+            ? { ...current, status: "error" }
+            : current,
         ),
       12000,
     )
-    const dismiss = () => {
-      if (openTimer.current) clearTimeout(openTimer.current)
-      if (closeTimer.current) clearTimeout(closeTimer.current)
-      setPreview(null)
-    }
+    return () => clearTimeout(timeout)
+  }, [previewId, previewAttempt, loading])
+
+  useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
+      if (event.key !== "Escape" || (!openTimer.current && !previewRef.current)) return
       event.preventDefault()
-      setPreview(null)
-      skipFocus.current = true
-      anchorRef.current?.querySelector<HTMLAnchorElement>("a")?.focus({ preventScroll: true })
-      skipFocus.current = false
+      closePreview()
     }
     const outside = (event: PointerEvent) => {
+      if (!openTimer.current && !previewRef.current) return
       if (
         !previewRef.current?.contains(event.target as Node) &&
         !anchorRef.current?.contains(event.target as Node)
@@ -113,6 +134,9 @@ export default function FriendsBoard() {
         dismiss()
     }
     const scroll = (event: Event) => {
+      // Browsers can deliver scroll after the pointer enters a newly visible row.
+      // Pointer leave already cancels pending previews.
+      if (!previewRef.current) return
       if (event.target instanceof Node && previewRef.current?.contains(event.target)) return
       dismiss()
     }
@@ -121,13 +145,14 @@ export default function FriendsBoard() {
     window.addEventListener("resize", dismiss)
     window.addEventListener("scroll", scroll, true)
     return () => {
-      clearTimeout(timeout)
+      cancelOpen()
+      cancelClose()
       window.removeEventListener("keydown", escape)
       window.removeEventListener("pointerdown", outside)
       window.removeEventListener("resize", dismiss)
       window.removeEventListener("scroll", scroll, true)
     }
-  }, [previewId, previewAttempt])
+  }, [dismiss, closePreview, cancelOpen, cancelClose])
 
   const handleCopy = async () => {
     setCopyStatus("copying")
@@ -190,31 +215,32 @@ export default function FriendsBoard() {
             </button>
           </div>
         )}
-        {/* A snapshot is requested only after intentional hover, focus or an explicit touch action. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          key={`${preview.friend.id}-${preview.attempt}`}
-          src={`/friends-previews/${encodeURIComponent(preview.friend.id)}.jpg${preview.attempt ? `?retry=${preview.attempt}` : ""}`}
-          alt={`${preview.friend.name}网站首页快照`}
-          width={1200}
-          height={900}
-          decoding="async"
-          className={preview.status === "ready" ? styles.previewReady : styles.previewPending}
-          onLoad={() =>
-            setPreview((current) =>
-              current?.friend.id === preview.friend.id && current.attempt === preview.attempt
-                ? { ...current, status: "ready" }
-                : current,
-            )
-          }
-          onError={() =>
-            setPreview((current) =>
-              current?.friend.id === preview.friend.id && current.attempt === preview.attempt
-                ? { ...current, status: "error" }
-                : current,
-            )
-          }
-        />
+        {preview.status !== "error" && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            key={`${preview.friend.id}-${preview.attempt}`}
+            src={`/friends-previews/${encodeURIComponent(preview.friend.id)}.jpg${preview.attempt ? `?retry=${preview.attempt}` : ""}`}
+            alt={`${preview.friend.name}网站首页快照`}
+            width={1200}
+            height={900}
+            decoding="async"
+            className={preview.status === "ready" ? styles.previewReady : styles.previewPending}
+            onLoad={() =>
+              setPreview((current) =>
+                current?.friend.id === preview.friend.id && current.attempt === preview.attempt
+                  ? { ...current, status: "ready" }
+                  : current,
+              )
+            }
+            onError={() =>
+              setPreview((current) =>
+                current?.friend.id === preview.friend.id && current.attempt === preview.attempt
+                  ? { ...current, status: "error" }
+                  : current,
+              )
+            }
+          />
+        )}
       </div>
     </div>
   )
@@ -226,7 +252,7 @@ export default function FriendsBoard() {
           <div>
             <h1 className="journal-title">友链</h1>
             <div className="journal-heading">
-              <span>{friendsData.length} 个站点</span>
+              <span aria-live="polite">{friends.length} 个站点</span>
               <a href="#friend-application">
                 交换友链 <ArrowDown size={16} aria-hidden="true" />
               </a>
@@ -236,8 +262,37 @@ export default function FriendsBoard() {
         </header>
         <section aria-label="友链名录">
           <h2 className="sr-only">友链名录</h2>
+          <label className="journal-search mb-6">
+            <Search size={17} aria-hidden />
+            <input
+              type="search"
+              ref={search}
+              aria-label="搜索友链"
+              placeholder="站名、域名或简介"
+              value={query}
+              onChange={(event) => {
+                dismiss()
+                setQuery(event.target.value)
+              }}
+            />
+          </label>
+          {!friends.length && (
+            <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--site-muted)]">
+              没有匹配的站点
+              <button
+                type="button"
+                className="min-h-11 text-[var(--site-accent)] underline underline-offset-4"
+                onClick={() => {
+                  setQuery("")
+                  search.current?.focus()
+                }}
+              >
+                查看全部友链
+              </button>
+            </div>
+          )}
           <ol className={styles.list}>
-            {friendsData.map((friend) => {
+            {friends.map((friend) => {
               const avatarFallback = avatarFallbacks[friend.id]
               const avatarSrc =
                 avatarFallback === "site" ? fallbackAvatar : friend.avatar || fallbackAvatar
@@ -256,6 +311,7 @@ export default function FriendsBoard() {
                 <li
                   key={friend.id}
                   className={styles.friendRow}
+                  onPointerDownCapture={cancelOpen}
                   onPointerMove={(event) => {
                     // Scrolling under a stationary mouse fires pointerenter as well.
                     if (event.pointerType !== "mouse") return
@@ -264,14 +320,15 @@ export default function FriendsBoard() {
                   }}
                   onPointerLeave={scheduleClose}
                   onKeyDown={(event) => {
-                    if (event.key === "Escape") closePreview()
                     if (event.key === "ArrowDown" && preview?.friend.id === friend.id) {
                       event.preventDefault()
                       previewRef.current?.querySelector<HTMLButtonElement>("button")?.focus()
                     }
                   }}
                   onFocusCapture={(event) => {
-                    if (event.target.tagName === "A") openPreview(friend, event.currentTarget)
+                    // A pointer press focuses the link before click. Keep it uncovered until release.
+                    if (event.target.matches("a:not(:active)"))
+                      openPreview(friend, event.currentTarget)
                   }}
                   onBlurCapture={(event) => {
                     if (
