@@ -25,6 +25,7 @@ import {
 } from "lucide-react"
 import { navigationLinks, resolveNavigationHref } from "../siteConfig"
 import { STUDIO_PRINT } from "../lib/home-scene"
+import CabinSounds from "./CabinSounds"
 import CloudPlayer from "./CloudPlayer"
 import LyricBar from "./LyricBar"
 import ProfileActions from "./ProfileActions"
@@ -346,6 +347,7 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
                   <Feather size={17} aria-hidden />
                   逗逗小鸟
                 </button>
+                <CabinSounds />
               </div>
             )}
             <p className={styles.signature} data-home-ink="signature" aria-hidden="true">

@@ -469,7 +469,11 @@ export async function buildCabinWorld(
   scene: THREE.Scene,
   model: THREE.Group,
   invalidate = () => {},
-  options: { river?: boolean; isCancelled?: () => boolean } = {},
+  options: {
+    river?: boolean
+    isCancelled?: () => boolean
+    onInteract?: (target: "bird" | "water") => void
+  } = {},
 ) {
   let river: Awaited<ReturnType<typeof import("./river-world").buildRiverWorld>> | undefined
   let riverReady = false
@@ -1065,6 +1069,8 @@ export async function buildCabinWorld(
       splashes.unshift(drop.set(hit.point.x, hit.point.z, now, radius))
     }
     invalidate()
+    // A drag can add many ripples, but only its first impact gets a sound.
+    if (!trail) options.onInteract?.(hit === "bird" ? "bird" : "water")
   }
   const update = (
     progress: number,

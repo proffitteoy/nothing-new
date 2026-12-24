@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react"
 import { useMusic } from "../../components/MusicProvider"
+import CabinSounds from "../../components/CabinSounds"
 import { useHomeProjectState } from "../../components/HomeProjectNavigation"
 import { projects, type RoomTarget } from "./projects"
 import { sampleSpectralFamily, spectralParameterAt } from "../../lib/spectral-field"
@@ -109,6 +110,7 @@ export default function ProjectsBoard() {
         )}
         {status === "ready" ? (
           <div className={styles.sceneTools} data-home-project-controls>
+            <CabinSounds disabled={panelOpen} />
             <button
               type="button"
               disabled={panelOpen}

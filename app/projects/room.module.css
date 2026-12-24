@@ -684,7 +684,7 @@
 .inspect:active {
   cursor: grabbing;
 }
-:global([data-home-project-track]):has(.inspect[open]) .sceneTools {
+:global([data-home-project-track]):has(.inspect[open]) :is(.sceneTools, .nature) {
   visibility: hidden;
 }
 .inspect > div {
@@ -738,6 +738,79 @@
   color: var(--site-surface);
   padding-inline: 17px;
 }
+.nature {
+  position: absolute;
+  bottom: 24px;
+  left: 18px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  padding: 2px 8px 2px 2px;
+  border-block: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13px;
+}
+.nature:empty {
+  display: none;
+}
+.nature > svg {
+  margin-inline: 9px;
+}
+.nature button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+}
+.nature :is(button, select) {
+  min-height: 44px;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.nature :is(button, select):hover {
+  color: var(--accent);
+}
+.nature :is(button, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+:global([data-home-project-stage="window"]) .nature {
+  bottom: 0;
+  left: 10px;
+  border: 0;
+  padding: 0;
+  color: var(--journal-heading);
+  background: transparent;
+  font: 700 15px/1.2 var(--journal-hand);
+}
+:global([data-home-project-stage="room"]) .nature {
+  left: auto;
+  right: 248px;
+}
+@media (max-width: 960px) {
+  :global([data-home-project-stage="room"]) .nature {
+    bottom: 80px;
+    left: 24px;
+    right: auto;
+  }
+}
+@media (max-width: 600px) {
+  :global([data-home-project-stage="room"]) .nature {
+    left: 8px;
+  }
+  :global([data-home-project-stage="window"]) .nature {
+    bottom: 44px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 390px) {
+  /* The eraser wraps onto a second row in the narrowest study views. */
+  :global([data-home-project-stage="room"]) .nature:has(~ .deskTools button:nth-child(5)) {
+    bottom: 126px;
+  }
+}
 .deskTools {
   display: none;
   position: absolute;
@@ -782,9 +855,15 @@
     display: none;
   }
 }
-@media (max-width: 540px) {
+@media (max-width: 600px) {
+  .sceneTools {
+    right: 8px;
+  }
   .deskTools {
     left: 8px;
+    /* Leave room for both view controls when the eraser appears. */
+    max-width: calc(100% - 120px);
+    flex-wrap: wrap;
   }
   .deskTools button svg {
     display: none;

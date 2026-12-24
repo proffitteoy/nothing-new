@@ -24,6 +24,7 @@ import { lifeObjects, projects, roomTargets, type RoomTarget } from "./projects"
 import { coffeeSteam, deskHit, findBooks, takeFromDesk, whiteboardInk } from "./desk"
 import { bookshelf, printSpines } from "./books"
 import styles from "./room.module.css"
+import { NatureSounds, type CabinSound } from "../../components/CabinSounds"
 import { useHomeProjectState } from "../../components/HomeProjectNavigation"
 import { buildCabinWorld, clearRearWindow, floorOcclusion } from "../../lib/cabin-world"
 import { directWorldCamera, DESK_TARGET, OUTDOOR_FAR } from "../../lib/world-camera"
@@ -733,6 +734,9 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const item = deskHit(hit.object, ray.ray.at(hit.distance, worldPosition), true)
       return item?.action === "coffee" && isReduced() ? null : item
     }
+    function playSound(detail: CabinSound) {
+      scrollRoot?.dispatchEvent(new CustomEvent("home-sound", { detail }))
+    }
     function activateDesk(action: "lamp" | "coffee" | "erase") {
       if (latest.current.paused || carried || navigationRef.current.progress.current >= 0) return
       if (action === "lamp") {
@@ -740,9 +744,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         taskLight.intensity = on ? lampIntensity : 0
         if (bulb) bulb.emissiveIntensity = on ? 1 : 0
         setLampOn(on)
+        playSound("lamp")
       } else if (action === "coffee" && !isReduced()) {
         steam ??= coffeeSteam(scene)
         warmedAt = visibleTime
+        playSound("coffee")
       } else if (action === "erase") {
         ink?.clear()
         setMarked(false)
@@ -755,6 +761,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       if (carried && !switchingBooks) return
       carried?.putBack()
       carried = takeFromDesk(mesh, book)
+      if (book) playSound("book")
       scene.add(carried.object, carried.shade)
       liftProgress = switchingBooks ? 1 : 0
       returning = false
@@ -1019,6 +1026,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         world = await buildCabinWorld(scene, model, schedule, {
           river: true,
           isCancelled: () => disposed,
+          onInteract: playSound,
         })
         canvas.dataset.riverState = "idle"
         world.resize(host.clientWidth, host.clientHeight)
@@ -1219,6 +1227,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         data-home-artwork="loading"
         aria-hidden="true"
       />
+      {navigation.sceneStatus === "ready" && (
+        <div className={styles.nature} data-home-project-controls>
+          <NatureSounds />
+        </div>
+      )}
       <dialog
         className={styles.inspect}
         ref={inspection}
