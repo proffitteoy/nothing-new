@@ -23,6 +23,44 @@ const note: NoteArtifact = {
   assets: [],
 }
 
+test("the reading transition leaves the initial markup visible without consulting media preferences", () => {
+  const html = renderToStaticMarkup(
+    createElement(NoteCollectionPage, { section: "blog", title: "目录", notes: [note] }),
+  )
+  assert.doesNotMatch(html, /opacity:0.85|translateY\(6px\)/)
+})
+
+test("collections link to their parent and direct children, with stable machine-readable dates", () => {
+  const html = renderToStaticMarkup(
+    createElement(NoteCollectionPage, {
+      section: "chatter",
+      title: "研究",
+      folderRoute: "/chatter/专题/研究",
+      folders: [
+        "/chatter/专题/研究/进展",
+        "/chatter/专题/研究/进展/详情",
+        "/chatter/专题/研究其他",
+      ],
+      notes: [{ ...note, dates: { modified: "2026-12-01T23:43:00.000Z" } }],
+    }),
+  )
+  assert.ok(html.includes('href="/chatter/专题"'))
+  assert.ok(html.includes('href="/chatter/专题/研究/进展"'))
+  assert.doesNotMatch(html, /详情|研究其他/)
+  assert.match(html, /dateTime="2026-12-01T23:43:00.000Z"/i)
+})
+
+test("a missing or malformed edit date does not prevent rendering the collection", () => {
+  const html = renderToStaticMarkup(
+    createElement(NoteCollectionPage, {
+      section: "blog",
+      title: "目录",
+      notes: [{ ...note, dates: { modified: "bad", created: "2026-11-04" } }],
+    }),
+  )
+  assert.ok(html.includes("2026-11-04"))
+})
+
 test("legacy artifacts keep their original plain-text summary and link", () => {
   const html = renderToStaticMarkup(
     createElement(NoteCollectionPage, {

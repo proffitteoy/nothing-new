@@ -4,9 +4,20 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { cache } from "react"
 
-import type { NoteArtifact, NoteManifest, NoteSection } from "./types"
+import type { NoteArtifact, NoteManifest, NoteSection, NoteTreeNode } from "./types"
 
 const noteCacheRoot = path.join(process.cwd(), ".quartz-cache", "next")
+
+// Follow the visible directory order without reading any other note bodies.
+export function noteNeighbors(tree: NoteTreeNode[], route: string) {
+  let nodes = tree
+  for (const segment of route.split("/").slice(2, -1)) {
+    nodes = nodes.find((node) => node.type === "folder" && node.name === segment)?.children ?? []
+  }
+  const notes = nodes.filter((node) => node.type === "note")
+  const index = notes.findIndex((node) => node.path === route)
+  return { previous: notes[index - 1], next: index === -1 ? undefined : notes[index + 1] }
+}
 
 export function decodeNotePath(pathSegments: string[]) {
   return pathSegments.map((segment) => {

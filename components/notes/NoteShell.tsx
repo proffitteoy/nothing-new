@@ -2,27 +2,20 @@ import Image from "next/image"
 import Link from "next/link"
 import { ChevronDown, CornerUpLeft, Hash, List } from "lucide-react"
 
-import { getNoteManifest } from "@/lib/notes/server"
+import { getNoteManifest, noteNeighbors } from "@/lib/notes/server"
 import type { NoteArtifact } from "@/lib/notes/types"
 import PageTransition from "../PageTransition"
 import NoteExplorer from "./NoteExplorer"
-
-function formatDate(value?: string) {
-  if (!value) return null
-  return new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  }).format(new Date(value))
-}
+import NoteDate from "./NoteDate"
 
 export default async function NoteShell({ note }: { note: NoteArtifact }) {
   const sectionTitle = note.section === "blog" ? "笔记" : "杂谈"
   const sectionRoute = `/${note.section}`
-  const displayDate = formatDate(note.dates.modified ?? note.dates.created)
+  const parent = note.route.slice(0, note.route.lastIndexOf("/"))
   const cover =
     note.section === "chatter" && note.cover?.startsWith("/chatter-covers/") ? note.cover : null
   const manifest = await getNoteManifest()
+  const { previous, next } = noteNeighbors(manifest.trees[note.section], note.route)
 
   const toc = note.toc.length > 0 && (
     <ol className="space-y-2 text-sm leading-6 text-[var(--site-muted)] [overflow-wrap:anywhere]">
@@ -71,6 +64,12 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
       <link rel="stylesheet" href="/quartz-assets/note.css" precedence="default" />
       <PageTransition>
         <main className="mx-auto grid max-w-[90rem] grid-cols-[minmax(0,1fr)] gap-3 px-3 pt-2 [font-family:var(--journal-ui)] md:gap-4 md:px-5 md:pt-24 lg:grid-cols-[17%_minmax(0,1fr)_16%] lg:gap-6 xl:px-8">
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-20 focus:left-4 focus:z-50 focus:rounded-md focus:bg-[var(--site-surface)] focus:p-3 focus:text-[var(--site-accent)] focus:shadow-md"
+          >
+            跳至正文
+          </a>
           <NoteExplorer
             section={note.section}
             tree={manifest.trees[note.section]}
@@ -87,9 +86,16 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
                   >
                     {sectionTitle}
                   </Link>
-                  {displayDate && (
-                    <time dateTime={note.dates.modified ?? note.dates.created}>{displayDate}</time>
+                  {manifest.folders[note.section].includes(parent) && (
+                    <Link
+                      href={parent}
+                      className="inline-flex min-w-0 items-center gap-1 text-[var(--site-accent)] hover:underline [overflow-wrap:anywhere]"
+                    >
+                      <CornerUpLeft size={14} aria-hidden />
+                      {parent.split("/").at(-1)}
+                    </Link>
                   )}
+                  <NoteDate dates={note.dates} />
                   {note.tags.length > 0 && (
                     <ul className="flex flex-wrap gap-x-3 gap-y-1" aria-label="笔记标签">
                       {note.tags.map((tag) => (
@@ -138,12 +144,40 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
             <div className="quartz-note page !w-full !min-h-0 min-w-0 !max-w-full !bg-transparent pt-5 sm:pt-7">
               <article
                 id="main-content"
-                className="popover-hint min-w-0 max-w-full overflow-x-hidden [overflow-wrap:anywhere] [&_.table-container]:max-w-full [&_.table-container]:overflow-x-auto [&_pre]:max-w-full [&_pre]:overflow-x-auto"
+                tabIndex={-1}
+                className="popover-hint min-w-0 max-w-full scroll-mt-18 overflow-x-hidden [overflow-wrap:anywhere] md:scroll-mt-4 [&_.table-container]:max-w-full [&_.table-container]:overflow-x-auto [&_pre]:max-w-full [&_pre]:overflow-x-auto"
                 dangerouslySetInnerHTML={{ __html: note.html }}
               />
             </div>
 
             {backlinks && <div className="mt-8 lg:hidden">{backlinks}</div>}
+            {(previous || next) && (
+              <nav
+                aria-label="同目录文章"
+                className="mt-10 grid gap-4 border-t border-[var(--site-line)] pt-5 sm:grid-cols-2"
+              >
+                {(
+                  [
+                    ["prev", "上一篇", previous],
+                    ["next", "下一篇", next],
+                  ] as const
+                ).map(
+                  ([rel, label, entry]) =>
+                    entry && (
+                      <Link
+                        key={rel}
+                        rel={rel}
+                        prefetch={false}
+                        href={entry.path}
+                        className={`min-w-0 text-[var(--site-accent)] [overflow-wrap:anywhere] hover:underline ${rel === "next" ? "text-right sm:col-start-2" : ""}`}
+                      >
+                        <span className="mb-1 block text-xs text-[var(--site-muted)]">{label}</span>
+                        {entry.title}
+                      </Link>
+                    ),
+                )}
+              </nav>
+            )}
           </section>
 
           <aside className="hidden min-w-0 lg:block" aria-label="笔记辅助信息">

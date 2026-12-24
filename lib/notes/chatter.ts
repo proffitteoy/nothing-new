@@ -1,3 +1,4 @@
+import { foldSearchText, searchTerms } from "../search"
 import type { ImageDimensions, NoteArtifact, NoteTreeNode } from "./types"
 
 export type ChatterItem =
@@ -17,9 +18,26 @@ export type ChatterItem =
       title: string
       modified?: string
       noteCount: number
+      notes: { title: string; route: string }[]
       excerpt?: string
       cover: string
     }
+
+export function searchChatter(items: ChatterItem[], query: string) {
+  const terms = searchTerms(query)
+  return items.flatMap((item) => {
+    const title = foldSearchText(item.title)
+    const remaining = terms.filter((term) => !title.includes(term))
+    const matches =
+      item.kind === "folder" && remaining.length
+        ? item.notes.filter((note) => {
+            const text = foldSearchText(note.title)
+            return remaining.every((term) => text.includes(term))
+          })
+        : []
+    return !remaining.length || matches.length ? [{ item, matches }] : []
+  })
+}
 
 function noteDate(note: NoteArtifact) {
   return note.dates.modified ?? note.dates.created ?? ""
@@ -67,6 +85,7 @@ export function buildChatterItems(
         title: node.title,
         modified: folderNotes[0] ? noteDate(folderNotes[0]) : undefined,
         noteCount: folderNotes.length,
+        notes: folderNotes.map(({ title, route }) => ({ title, route })),
         excerpt: folderNotes
           .slice(0, 3)
           .map((note) => note.title)

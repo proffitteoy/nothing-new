@@ -5,6 +5,7 @@ import {
   decodeNotePath,
   getCanonicalRoute,
   getFolderNotes,
+  getNoteManifest,
   getNoteByRoute,
   isFolderRoute,
 } from "@/lib/notes/server"
@@ -54,7 +55,16 @@ export default async function NoteRoutePage({
   if (await isFolderRoute(section, route)) {
     const notes = await getFolderNotes(section, route)
     const title = decodedPath.at(-1) ?? (section === "blog" ? "笔记" : "杂谈")
-    return <NoteCollectionPage section={section} title={title} notes={notes} folderRoute={route} />
+    const { folders } = await getNoteManifest()
+    return (
+      <NoteCollectionPage
+        section={section}
+        title={title}
+        notes={notes}
+        folderRoute={route}
+        folders={folders[section]}
+      />
+    )
   }
 
   notFound()

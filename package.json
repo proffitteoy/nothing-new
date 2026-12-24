@@ -65,7 +65,6 @@
     "ansi-truncate": "^1.4.0",
     "d3": "^7.9.0",
     "esbuild-sass-plugin": "^3.3.1",
-    "flexsearch": "^0.8.205",
     "framer-motion": "^12.38.0",
     "github-slugger": "^2.0.0",
     "globby": "^16.0.0",
