@@ -2,9 +2,22 @@
 
 import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { ArrowUpRight, BookOpen, Check, ChevronDown, Search, X } from "lucide-react"
+import {
+  ArrowUpRight,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Search,
+  X,
+} from "lucide-react"
 import {
   buildPaperLibrary,
+  paperCitation,
+  paperLinks,
+  weeklyPapers,
   type LibraryPaper,
   type PublicPaperNote,
   type ZoteroPaper,
@@ -34,6 +47,46 @@ function Badges({ paper, weekly = false }: { paper: LibraryPaper; weekly?: boole
   )
 }
 
+function CopyCitation({ paper }: { paper: LibraryPaper }) {
+  const [status, setStatus] = useState<"ready" | "copying" | "copied" | "manual">("ready")
+  const citation = paperCitation(paper)
+  async function copy() {
+    if (status === "copying") return
+    setStatus("copying")
+    try {
+      await navigator.clipboard.writeText(citation)
+      setStatus("copied")
+    } catch {
+      setStatus("manual")
+    }
+  }
+  return (
+    <>
+      <button
+        className={styles.copy}
+        type="button"
+        aria-live="polite"
+        aria-disabled={status === "copying"}
+        onClick={copy}
+      >
+        {status === "copied" ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}
+        {status === "copied" ? "引用已复制" : status === "copying" ? "复制中…" : "复制引用"}
+      </button>
+      {status === "manual" && (
+        <label className={styles.manual}>
+          无法访问剪贴板，请手动复制引用
+          <textarea
+            readOnly
+            autoFocus
+            value={citation}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+        </label>
+      )}
+    </>
+  )
+}
+
 export default function PaperLibrary({
   papers,
   collections,
@@ -50,19 +103,25 @@ export default function PaperLibrary({
   noteLinks: Record<string, string[]>
 }) {
   const [reports, setReports] = useState(initialReports)
-  const [loading, setLoading] = useState(false)
-  const [status, setStatus] = useState("")
+  const [status, setStatus] = useState<"loading" | "ready" | "partial" | "error">("loading")
+  const [retry, setRetry] = useState(0)
   const [tab, setTab] = useState("weekly")
   const [query, setQuery] = useState("")
+  const [searchThisIssue, setSearchThisIssue] = useState(false)
   const [date, setDate] = useState(initialReports[0]?.date ?? "")
   const [limit, setLimit] = useState(30)
   // Freeze the preview and its report versions until it closes, even during a refresh.
-  const [selected, setSelected] = useState<{
-    paper: LibraryPaper
+  const [preview, setPreview] = useState<{
+    entries: { paper: LibraryPaper; date?: string }[]
+    index: number
     reports: PaperReport[]
-    date: string
   } | null>(null)
+  const selected = preview?.entries[preview.index]
+  const links = selected && paperLinks(selected.paper)
+  const showing = !!preview
   const dialog = useRef<HTMLDialogElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
   const chosenDate = useRef(false)
   const library = useMemo(
@@ -74,30 +133,17 @@ export default function PaperLibrary({
     [library],
   )
   const issue = reports.find((report) => report.date === date) ?? reports[0]
-  const search = query.trim().toLocaleLowerCase()
-  const filtered = library.filter(
-    (paper) =>
-      (tab !== "weekly" || paper.reports.some((report) => report.date === issue?.date)) &&
-      (!search ||
-        [
-          paper.title,
-          ...paper.authors,
-          paper.year,
-          paper.doi,
-          paper.arxiv,
-          ...paper.collections.map((item) => item.name),
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLocaleLowerCase()
-          .includes(search)),
+  const search = query.trim()
+  const allIssues = !!search && !searchThisIssue
+  const issueDate = allIssues ? undefined : issue?.date
+  const { entries, counts, total } = useMemo(
+    () => weeklyPapers(tab === "weekly" ? library : [], search, issueDate),
+    [library, tab, search, issueDate],
   )
-  if (tab === "weekly")
-    filtered.sort(
-      (a, b) =>
-        (a.reports.find((entry) => entry.date === issue?.date)?.index ?? 0) -
-        (b.reports.find((entry) => entry.date === issue?.date)?.index ?? 0),
-    )
+
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = 0
+  }, [search, issueDate])
 
   useEffect(() => {
     let subscribed = true
@@ -112,39 +158,33 @@ export default function PaperLibrary({
     }
     const latest = loadPaperReports(initialReports, initialReportsUpdatedAt)
     void (async () => {
+      let latestAvailable = true
       try {
         const cached = getCachedPaperReports()
         if (cached) applyReports(cached)
         applyReports(await latest)
-        if (!subscribed) return
-        setLoading(false)
-        setStatus("")
       } catch {
-        if (subscribed) {
-          setLoading(false)
-          setStatus("周报更新暂不可用，正在展示已保存的内容。")
-        }
-        return
+        // The full archive also contains the latest issue and may still be available.
+        latestAvailable = false
       }
+      if (!subscribed) return
       try {
         applyReports(await loadPaperReports(undefined, 0, "all"))
+        if (subscribed) setStatus("ready")
       } catch {
-        if (subscribed) setStatus("往期周报暂不可用，正在展示最新一期。")
+        if (subscribed) setStatus(latestAvailable ? "partial" : "error")
       }
     })()
     return () => {
       subscribed = false
     }
-  }, [initialReports, initialReportsUpdatedAt])
+  }, [initialReports, initialReportsUpdatedAt, retry])
 
   useEffect(() => {
-    if (!selected) return
+    if (!showing) return
     const element = dialog.current
     element?.showModal()
-    element?.querySelectorAll<HTMLAnchorElement>('a[href]:not([href^="#"])').forEach((link) => {
-      link.target = "_blank"
-      link.rel = "noopener noreferrer"
-    })
+    closeButton.current?.focus({ preventScroll: true })
     const roots = [document.body, document.getElementById("app-scroll-root")].filter(
       (item): item is HTMLElement => !!item,
     )
@@ -159,20 +199,46 @@ export default function PaperLibrary({
       })
       trigger.current?.focus({ preventScroll: true })
     }
+  }, [showing])
+
+  useEffect(() => {
+    if (!selected) return
+    dialog.current
+      ?.querySelectorAll<HTMLAnchorElement>('a[href]:not([href^="#"])')
+      .forEach((link) => {
+        link.target = "_blank"
+        link.rel = "noopener noreferrer"
+      })
   }, [selected])
 
   function changeTab(value: string) {
     setTab(value)
     setLimit(30)
   }
-  const close = () => setSelected(null)
-  function openPaper(paper: LibraryPaper, target: HTMLElement) {
+  const close = () => setPreview(null)
+  function openPaper(paper: LibraryPaper, target: HTMLElement, folderPapers?: LibraryPaper[]) {
     trigger.current = target
     if (tab === "weekly") chosenDate.current = true
-    setSelected({
-      paper,
-      reports,
-      date: (tab === "weekly" ? issue?.date : paper.reports[0]?.date) ?? "",
+    const ordered = folderPapers
+      ? folderPapers.map((item) => ({ paper: item, date: item.reports[0]?.date }))
+      : entries
+    const index = ordered.findIndex((entry) => entry.paper === paper)
+    setPreview(
+      index < 0
+        ? { entries: [{ paper, date: paper.reports[0]?.date }], index: 0, reports }
+        : { entries: ordered, index, reports },
+    )
+  }
+
+  function move(delta: number) {
+    if (!preview?.entries[preview.index + delta]) return
+    // A focused link in the outgoing article disappears on navigation.
+    if (dialog.current?.querySelector("article")?.contains(document.activeElement)) {
+      closeButton.current?.focus({ preventScroll: true })
+    }
+    setPreview((current) => {
+      if (!current || !current.entries[current.index + delta]) return current
+      return { ...current, index: current.index + delta }
     })
   }
 
@@ -208,14 +274,26 @@ export default function PaperLibrary({
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value)
+                if (!event.target.value.trim()) setSearchThisIssue(false)
                 setLimit(30)
               }}
             />
           </label>
         </header>
-        {status && (
+        {(status === "partial" || status === "error") && (
           <p className={styles.status} role="status">
-            {status}
+            {status === "partial"
+              ? "往期周报暂不可用，正在展示最新一期。"
+              : "周报更新暂不可用，正在展示已保存的内容。"}
+            <button
+              type="button"
+              onClick={() => {
+                setStatus("loading")
+                setRetry((attempt) => attempt + 1)
+              }}
+            >
+              重试加载周报
+            </button>
           </p>
         )}
         {tab === "read" ? (
@@ -227,63 +305,84 @@ export default function PaperLibrary({
           />
         ) : (
           <div className={styles.weeklyWorkspace}>
-            {tab === "weekly" && (
-              <nav className={styles.issues} aria-label="周报期数">
-                <h2>周报期数</h2>
-                {reports.map((report) => (
-                  <button
-                    type="button"
-                    key={report.date}
-                    aria-pressed={issue?.date === report.date}
-                    onClick={() => {
-                      chosenDate.current = true
-                      setDate(report.date)
-                      setLimit(30)
-                    }}
-                  >
-                    <time dateTime={report.date}>{report.date}</time>
-                    <small>{report.papers.length} 篇</small>
-                  </button>
-                ))}
-              </nav>
-            )}
-            <div className={styles.paperListScroll}>
-              {tab === "weekly" && issue && (
-                <section className={styles.issue} aria-label="本期周报">
-                  <div className={styles.issueHeading}>
-                    <h2>TDA 每周新论文报告</h2>
-                    <span>
-                      {issue.date} · {issue.papers.length} 篇选读
-                    </span>
-                  </div>
-                  {(issue.introduction || issue.conclusion) && (
-                    <details
-                      className={`${reading.overview} ${styles.reportOverview}`}
-                      key={issue.date}
-                    >
-                      <summary>
-                        本期导读与综合判断 <ChevronDown size={18} aria-hidden="true" />
-                      </summary>
-                      <div className={reading.overviewBody}>
-                        {issue.introduction && (
-                          <div
-                            className={reading.prose}
-                            dangerouslySetInnerHTML={{ __html: issue.introduction }}
-                          />
-                        )}
-                        {issue.conclusion && (
-                          <div
-                            className={reading.prose}
-                            dangerouslySetInnerHTML={{ __html: issue.conclusion }}
-                          />
-                        )}
-                      </div>
-                    </details>
-                  )}
-                </section>
+            <nav className={styles.issues} aria-label="周报期数">
+              <h2>周报期数</h2>
+              {search && (
+                <button
+                  type="button"
+                  aria-pressed={allIssues}
+                  onClick={() => {
+                    setSearchThisIssue(false)
+                    setLimit(30)
+                  }}
+                >
+                  全部期数 <small>{total} 篇</small>
+                </button>
+              )}
+              {reports.map((report) => (
+                <button
+                  type="button"
+                  key={report.date}
+                  aria-pressed={issueDate === report.date}
+                  onClick={() => {
+                    chosenDate.current = true
+                    setDate(report.date)
+                    setSearchThisIssue(!!search)
+                    setLimit(30)
+                  }}
+                >
+                  <time dateTime={report.date}>{report.date}</time>
+                  <small>{counts.get(report.date) ?? 0} 篇</small>
+                </button>
+              ))}
+            </nav>
+            <div ref={list} className={styles.paperListScroll}>
+              {search ? (
+                <div className={`${styles.issue} ${styles.issueHeading}`}>
+                  <h2>周报搜索结果</h2>
+                  <span role="status">
+                    {issueDate ?? "全部期数"} · {entries.length} 篇
+                    {status === "loading" && " · 正在加载往期…"}
+                  </span>
+                </div>
+              ) : (
+                issue && (
+                  <section className={styles.issue} aria-label="本期周报">
+                    <div className={styles.issueHeading}>
+                      <h2>TDA 每周新论文报告</h2>
+                      <span>
+                        {issue.date} · {issue.papers.length} 篇选读
+                      </span>
+                    </div>
+                    {(issue.introduction || issue.conclusion) && (
+                      <details
+                        className={`${reading.overview} ${styles.reportOverview}`}
+                        key={issue.date}
+                      >
+                        <summary>
+                          本期导读与综合判断 <ChevronDown size={18} aria-hidden="true" />
+                        </summary>
+                        <div className={reading.overviewBody}>
+                          {issue.introduction && (
+                            <div
+                              className={reading.prose}
+                              dangerouslySetInnerHTML={{ __html: issue.introduction }}
+                            />
+                          )}
+                          {issue.conclusion && (
+                            <div
+                              className={reading.prose}
+                              dangerouslySetInnerHTML={{ __html: issue.conclusion }}
+                            />
+                          )}
+                        </div>
+                      </details>
+                    )}
+                  </section>
+                )
               )}
               <ol className={styles.list}>
-                {filtered.slice(0, limit).map((paper, index) => (
+                {entries.slice(0, limit).map(({ paper, date }, index) => (
                   <li key={paper.id}>
                     <button
                       type="button"
@@ -294,6 +393,12 @@ export default function PaperLibrary({
                     >
                       <span className={styles.number}>{String(index + 1).padStart(2, "0")}</span>
                       <span className={styles.entryBody}>
+                        {allIssues && (
+                          <span className={styles.issueDate}>
+                            <time dateTime={date}>{date}</time>
+                            {paper.reports.length > 1 && ` · 共 ${paper.reports.length} 期`}
+                          </span>
+                        )}
                         <span className={styles.paperTitle}>{paper.title}</span>
                         {(paper.authors.length > 0 || paper.year) && (
                           <span className={styles.byline}>
@@ -307,14 +412,14 @@ export default function PaperLibrary({
                   </li>
                 ))}
               </ol>
-              {!filtered.length && !loading && (
+              {!entries.length && status !== "loading" && (
                 <div className={styles.empty}>
                   <BookOpen size={25} aria-hidden />
-                  <h2>没有找到论文</h2>
-                  <p>试试其他搜索词。</p>
+                  <h2>{status === "ready" ? "没有找到论文" : "已加载的周报中没有匹配结果"}</h2>
+                  <p>{total ? "其他期有匹配的论文，请选择「全部期数」。" : "试试其他搜索词。"}</p>
                 </div>
               )}
-              {filtered.length > limit && (
+              {entries.length > limit && (
                 <button
                   type="button"
                   className={styles.more}
@@ -334,28 +439,73 @@ export default function PaperLibrary({
         className={`${reading.dialog} ${reading.paperDialog} ${styles.preview}`}
         aria-labelledby="library-paper-title"
         onCancel={close}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+          if (
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            event.nativeEvent.isComposing ||
+            !window.getSelection()?.isCollapsed ||
+            (event.target as HTMLElement).closest(
+              "input, textarea, select, [contenteditable], pre, code, .katex-display",
+            )
+          )
+            return
+          event.preventDefault()
+          move(event.key === "ArrowLeft" ? -1 : 1)
+        }}
         onClick={(event) => {
           if (event.target === event.currentTarget) close()
         }}
       >
-        {selected && (
+        {selected && preview && (
           <div className={reading.window}>
             <header className={reading.windowHeader}>
               <span>论文预览</span>
+              {preview.entries.length > 1 && (
+                <div className={styles.pager}>
+                  <button
+                    className={reading.iconButton}
+                    type="button"
+                    aria-label="上一篇论文"
+                    title="上一篇（←）"
+                    aria-disabled={preview.index === 0}
+                    onClick={() => move(-1)}
+                  >
+                    <ChevronLeft size={20} aria-hidden />
+                  </button>
+                  <span role="status">
+                    {preview.index + 1} / {preview.entries.length}
+                  </span>
+                  <button
+                    className={reading.iconButton}
+                    type="button"
+                    aria-label="下一篇论文"
+                    title="下一篇（→）"
+                    aria-disabled={preview.index === preview.entries.length - 1}
+                    onClick={() => move(1)}
+                  >
+                    <ChevronRight size={20} aria-hidden />
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 className={reading.iconButton}
                 aria-label="关闭论文预览"
                 onClick={close}
-                autoFocus
+                ref={closeButton}
               >
                 <X size={20} aria-hidden />
               </button>
             </header>
-            <article className={reading.reading}>
+            <article key={selected.paper.id} className={reading.reading}>
               <div className={reading.articleContent}>
                 <h2
                   id="library-paper-title"
+                  aria-live="polite"
                   className={`${reading.paperTitle} ${styles.previewTitle}`}
                 >
                   {selected.paper.title}
@@ -370,13 +520,39 @@ export default function PaperLibrary({
                   {selected.paper.doi && (
                     <>
                       <dt>DOI</dt>
-                      <dd>{selected.paper.doi}</dd>
+                      <dd>
+                        {links?.doi ? (
+                          <a
+                            className={reading.source}
+                            href={links.doi}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {selected.paper.doi}
+                          </a>
+                        ) : (
+                          selected.paper.doi
+                        )}
+                      </dd>
                     </>
                   )}
                   {selected.paper.arxiv && (
                     <>
                       <dt>arXiv</dt>
-                      <dd>{selected.paper.arxiv}</dd>
+                      <dd>
+                        {links?.arxiv ? (
+                          <a
+                            className={reading.source}
+                            href={links.arxiv}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {selected.paper.arxiv}
+                          </a>
+                        ) : (
+                          selected.paper.arxiv
+                        )}
+                      </dd>
                     </>
                   )}
                   {!!selected.paper.collections.length && (
@@ -386,16 +562,19 @@ export default function PaperLibrary({
                     </>
                   )}
                 </dl>
-                {selected.paper.url && (
-                  <a
-                    className={reading.source}
-                    href={selected.paper.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    阅读原文 <ArrowUpRight size={14} aria-hidden />
-                  </a>
-                )}
+                <div className={styles.actions}>
+                  {selected.paper.url && (
+                    <a
+                      className={reading.source}
+                      href={selected.paper.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      阅读原文 <ArrowUpRight size={14} aria-hidden />
+                    </a>
+                  )}
+                  <CopyCitation paper={selected.paper} />
+                </div>
                 {selected.paper.abstract && (
                   <section className={styles.previewSection}>
                     <h3>摘要</h3>
@@ -443,7 +622,7 @@ export default function PaperLibrary({
                   <section className={styles.previewSection}>
                     <h3>周报收录</h3>
                     {selected.paper.reports.map((entry) => {
-                      const paper = selected.reports.find((report) => report.date === entry.date)
+                      const paper = preview.reports.find((report) => report.date === entry.date)
                         ?.papers[entry.index]
                       return paper ? (
                         <details
