@@ -47,11 +47,9 @@ export function buildPaperFolderData(
     id: `c:${collection.id}`,
     tier: collection.parentId && byId.has(collection.parentId) ? "tag" : "category",
     name: collection.name,
-    url: "",
     colorIndex: colors.get(rootOf(collection.id)) ?? 0,
     categoryId: `c:${rootOf(collection.id)}`,
     value: count(collection.id),
-    publishedAt: 0,
   }))
   const links: KGLink[] = []
   for (const collection of collections) {
@@ -71,11 +69,9 @@ export function buildPaperFolderData(
       id: `p:${paper.id}`,
       tier: "post",
       name: paper.title,
-      url: paper.id,
       colorIndex: colors.get(root) ?? 0,
       categoryId: `c:${root}`,
       value: 0,
-      publishedAt: Date.parse(`${paper.year || "2000"}-01-01`) || 0,
       postId: paper.id,
       searchText: paperSearchText(paper),
     })
@@ -88,27 +84,5 @@ export function buildPaperFolderData(
       })
     }
   }
-  return {
-    nodes,
-    links,
-    meta: {
-      version: 1,
-      categories: roots.map((collection) => ({
-        id: `c:${collection.id}`,
-        name: collection.name,
-        url: "",
-        colorIndex: colors.get(collection.id) ?? 0,
-        postCount: count(collection.id),
-        tagCount: folderDescendants(collections, collection.id).size - 1,
-      })),
-      counts: {
-        category: roots.length,
-        tag: collections.length - roots.length,
-        post: papers.length,
-        heading: 0,
-      },
-      timeRange: { from: 0, to: Date.now() },
-      headingDepth: 0,
-    },
-  }
+  return { nodes, links }
 }

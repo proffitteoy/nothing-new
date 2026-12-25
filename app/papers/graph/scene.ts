@@ -51,7 +51,7 @@ export type Scene = {
   byTier: Record<GraphTier, SceneNode[]>
   categoryIds: string[]
   maxLinkValue: number
-  /** 各分类的扇区角度，按 meta.categories 顺序 */
+  /** 扇区保持原始文件夹顺序，独立于节点权重排序。 */
   sectorAngle: Map<string, number>
   /* ── 运行时可变 ── */
   width: number
@@ -139,11 +139,11 @@ export function buildScene(data: KGData): Scene {
     heading: [],
   }
   for (const node of nodes) byTier[node.tier].push(node)
+  const categoryIds = byTier.category.map((node) => node.data.id)
   for (const tier of Object.keys(byTier) as GraphTier[]) {
     byTier[tier].sort((a, b) => b.data.value - a.data.value)
   }
 
-  const categoryIds = data.meta.categories.map((category) => category.id)
   const sectorAngle = new Map<string, number>()
   const count = Math.max(1, categoryIds.length)
   categoryIds.forEach((id, index) => {

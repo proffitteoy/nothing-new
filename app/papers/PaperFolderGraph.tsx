@@ -9,7 +9,7 @@ import {
   type ZoteroPaper,
 } from "@/lib/paper-library"
 import { buildPaperFolderData, folderDescendants } from "./graph/data"
-import type { GraphController, KGSelection } from "./graph/types"
+import type { GraphController } from "./graph/types"
 import styles from "./PaperLibrary.module.css"
 
 export default function PaperFolderGraph({
@@ -62,16 +62,6 @@ export default function PaperFolderGraph({
     const element = root.current
     if (!element) return
     let disposed = false
-    const select = (event: Event) => {
-      const selection = (event as CustomEvent<KGSelection | null>).detail
-      if (!selection || selection.node.tier !== "post") setFolder(selection?.node.id.slice(2) ?? "")
-      else {
-        const paper = papers.find((item) => item.id === selection.node.postId)
-        const canvas = element.querySelector("canvas")
-        if (paper && canvas) open.current(paper, canvas)
-      }
-    }
-    element.addEventListener("kg:select", select)
     import("./graph/index")
       .then(({ mountKnowledgeGraph }) => {
         if (disposed) return
@@ -80,16 +70,18 @@ export default function PaperFolderGraph({
           data,
           {
             loaded: "文件夹关系图已加载",
-            failed: "关系图暂不可用",
             tier: { category: "文件夹", tag: "子文件夹", post: "论文", heading: "笔记" },
             posts: "{count} 篇论文",
             sections: "{count} 篇笔记",
             relations: "关联 {count} 个节点",
           },
-          (id) => {
-            const paper = papers.find((item) => `p:${item.id}` === id)
-            const canvas = element.querySelector("canvas")
-            if (paper && canvas) open.current(paper, canvas)
+          (node, canvas) => {
+            if (node?.tier !== "post") {
+              setFolder(node?.id.slice(2) ?? "")
+              return
+            }
+            const paper = papers.find((item) => item.id === node.postId)
+            if (paper) open.current(paper, canvas)
           },
         )
         if (queryRef.current) controller.current.patchFilters({ query: queryRef.current })
@@ -99,7 +91,6 @@ export default function PaperFolderGraph({
       })
     return () => {
       disposed = true
-      element.removeEventListener("kg:select", select)
       controller.current?.destroy()
       controller.current = null
     }

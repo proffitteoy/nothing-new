@@ -4,6 +4,7 @@ import { buildPaperLibrary, type LibraryPaper, type ZoteroPaper } from "@/lib/pa
 import { buildPaperFolderData, folderDescendants } from "./data"
 import { buildScene, defaultFilters, applyFilters } from "./scene"
 import { computeMindmapLayout } from "./mindmap"
+import { createPlayback } from "./playback"
 
 const collections: ZoteroPaper["collections"] = [
   { id: "a", name: "Root A", parentId: null },
@@ -54,6 +55,29 @@ test("the graph keeps real nested folder and shared paper relationships without 
     scene.links.every((link) => link.visible),
     true,
   )
+})
+
+test("folder order survives weight sorting and interrupted playback restores node positions", () => {
+  const scene = buildScene(buildPaperFolderData([paper("one", ["d"])], collections))
+  assert.deepEqual(scene.categoryIds, ["c:a", "c:d"])
+  assert.equal(scene.byTier.category[0].data.id, "c:d")
+  scene.nodes.forEach((node, i) => {
+    node.x = i * 15
+    node.y = i * 10
+  })
+  const positions = () => scene.nodes.map(({ x, y }) => [x, y])
+  const before = positions()
+  const playback = createPlayback(scene, () => {})
+  playback.restart()
+  assert.ok(scene.blooming)
+  playback.tick(200)
+  playback.toggle()
+  assert.equal(scene.blooming, false)
+  assert.deepEqual(positions(), before)
+  playback.toggle()
+  playback.tick(1600)
+  assert.equal(playback.tick(16), false)
+  assert.deepEqual(positions(), before)
 })
 
 test("paper highlights accept publication links, versioned preprints and words across fields", () => {

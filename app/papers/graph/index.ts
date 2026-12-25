@@ -1,21 +1,13 @@
 // Adapted from MmzMing/my-blog@524fd989bd332c7480033aef6983f8423ced63cc.
 // MIT; copyright and source details: docs/licenses/MmzMing-Graph-MIT.txt.
 import { type Quadtree, quadtree, select, zoom, zoomIdentity } from "d3"
-import type { KGData } from "./types"
 import { clamp, easeOutCubic, type Point } from "./geometry"
 import { computeMindmapLayout, MINDMAP_LINE_PHASES } from "./mindmap"
 import { createPlayback } from "./playback"
 import { createRenderer } from "./renderer"
-import { applyFilters, buildScene, defaultFilters, type Scene, seedPositions } from "./scene"
+import { applyFilters, buildScene, defaultFilters, seedPositions } from "./scene"
 import { createSimulation } from "./simulation"
-import type {
-  GraphController,
-  GraphStrings,
-  GraphTier,
-  KGSelection,
-  KGSelectionGroup,
-  SceneNode,
-} from "./types"
+import type { GraphController, GraphStrings, GraphTier, KGData, KGNode, SceneNode } from "./types"
 
 const MIN_ZOOM = 0.08
 const MAX_ZOOM = 6
@@ -32,71 +24,11 @@ const MINDMAP_LINE_PHASE_MS = 420
 /** 节点滑入的层序，与 stagger 对应 */
 const MINDMAP_TIER_ORDER: GraphTier[] = ["category", "tag", "post", "heading"]
 
-/**
- * 详情面板的下钻数据：按选中节点的层级给出相邻层列表。
- * - 分类 → 该分类的所有标签 + 所有文档
- * - 标签 → 挂该标签的所有文档 + 这些文档的所有标题
- * - 文档 → 该文档的所有标题
- * - 标题 → 所属文档 + 同文档的全部标题
- * 文章归属走 categoryId / postId 字段而非边表：无标签文章没有
- * category-post 直连边，按边收集会漏。
- */
-function buildSelectionDetail(scene: Scene, node: SceneNode): KGSelection {
-  const childTier = (tier: SceneNode["tier"]): SceneNode[] =>
-    scene.byTier[tier].filter((child) => node.children.has(child.data.id))
-  const toGroup = (tier: SceneNode["tier"], items: SceneNode[]): KGSelectionGroup[] =>
-    items.length > 0 ? [{ tier, items: items.map((item) => item.data) }] : []
-
-  const groups: KGSelectionGroup[] = []
-  if (node.tier === "category") {
-    groups.push(...toGroup("tag", childTier("tag")))
-    groups.push(
-      ...toGroup(
-        "post",
-        scene.byTier.post.filter((post) => post.data.categoryId === node.data.id),
-      ),
-    )
-  } else if (node.tier === "tag") {
-    const posts = childTier("post")
-    const postIds = new Set(posts.map((post) => post.data.postId))
-    groups.push(...toGroup("post", posts))
-    groups.push(
-      ...toGroup(
-        "heading",
-        scene.byTier.heading.filter(
-          (heading) => heading.data.postId !== undefined && postIds.has(heading.data.postId),
-        ),
-      ),
-    )
-  } else if (node.tier === "post") {
-    groups.push(
-      ...toGroup(
-        "heading",
-        scene.byTier.heading.filter((heading) => heading.data.postId === node.data.postId),
-      ),
-    )
-  } else {
-    const posts = scene.byTier.post.filter((post) => post.data.postId === node.data.postId)
-    const postIds = new Set(posts.map((post) => post.data.postId))
-    groups.push(...toGroup("post", posts))
-    groups.push(
-      ...toGroup(
-        "heading",
-        scene.byTier.heading.filter(
-          (heading) => heading.data.postId !== undefined && postIds.has(heading.data.postId),
-        ),
-      ),
-    )
-  }
-
-  return { node: node.data, groups }
-}
-
 export function mountKnowledgeGraph(
   root: HTMLElement,
   data: KGData,
   strings: GraphStrings,
-  onOpen: (id: string) => void,
+  onSelect: (node: KGNode | null, canvas: HTMLCanvasElement) => void,
 ): GraphController {
   const surface = root.querySelector<HTMLElement>("[data-kg-surface]")
   const canvas = root.querySelector<HTMLCanvasElement>("[data-kg-canvas]")
@@ -118,10 +50,7 @@ export function mountKnowledgeGraph(
   applyFilters(scene, filters)
 
   const simulation = createSimulation(scene)
-  const playback = createPlayback(scene, () => {
-    emitPlayback()
-    requestDraw()
-  })
+  const playback = createPlayback(scene, requestDraw)
 
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)")
   let reducedMotion = motion.matches
@@ -187,25 +116,6 @@ export function mountKnowledgeGraph(
       return x0 > p.x + slack || x1 < p.x - slack || y0 > p.y + slack || y1 < p.y - slack
     })
     return best
-  }
-
-  /* ── 对外事件：传输条与面板据此刷新 ── */
-  function emitPlayback(): void {
-    root.dispatchEvent(new CustomEvent("kg:playback", { detail: playback.getState() }))
-  }
-
-  const emitStats = (): void => {
-    let visible = 0
-    for (const node of scene.nodes) if (node.filtered) visible++
-    root.dispatchEvent(
-      new CustomEvent("kg:stats", {
-        detail: {
-          visible,
-          total: scene.nodes.length,
-          links: scene.links.length,
-        },
-      }),
-    )
   }
 
   /* ── 脑图布局 ── */
@@ -291,7 +201,6 @@ export function mountKnowledgeGraph(
       fitView()
       simulation.reheat(0.2)
     }
-    root.dispatchEvent(new CustomEvent("kg:layout", { detail: { mode: scene.mode } }))
     requestDraw()
   }
 
@@ -404,12 +313,7 @@ export function mountKnowledgeGraph(
     }
     if (!node) fitView()
     status.textContent = node ? node.data.name : strings.loaded
-    // 详情面板据此渲染；控制器不 import i18n，载荷只带纯数据
-    root.dispatchEvent(
-      new CustomEvent<KGSelection | null>("kg:select", {
-        detail: node ? buildSelectionDetail(scene, node) : null,
-      }),
-    )
+    onSelect(node?.data ?? null, canvas)
     requestDraw()
   }
 
@@ -476,7 +380,11 @@ export function mountKnowledgeGraph(
   const onPointerUp = (event: PointerEvent): void => {
     // 空白处的轻点（非拖拽平移）= 取消选中
     if (!dragNode) {
-      if (emptyDown && Math.hypot(event.clientX - emptyDown.x, event.clientY - emptyDown.y) < 5) {
+      if (
+        event.type === "pointerup" &&
+        emptyDown &&
+        Math.hypot(event.clientX - emptyDown.x, event.clientY - emptyDown.y) < 5
+      ) {
         setSelected(null)
       }
       emptyDown = null
@@ -487,7 +395,7 @@ export function mountKnowledgeGraph(
       canvas.releasePointerCapture(event.pointerId)
     }
     // Shift 拖拽 = 永久钉住，否则松手释放
-    if (!event.shiftKey) {
+    if (!event.shiftKey || event.type === "pointercancel") {
       node.fx = null
       node.fy = null
     }
@@ -495,8 +403,8 @@ export function mountKnowledgeGraph(
     dragOrigin = null
     canvas.classList.remove("is-dragging")
     if (scene.mode !== "mindmap") simulation.endDrag()
-    // 单击 = 选中，不再直接导航（四层图里随手一点就跳走是敌对行为）
-    if (!dragMoved) setSelected(node.tier === "post" ? node : scene.selected === node ? null : node)
+    if (event.type === "pointerup" && !dragMoved)
+      setSelected(node.tier === "post" || scene.selected !== node ? node : null)
     dragMoved = false
   }
 
@@ -504,12 +412,11 @@ export function mountKnowledgeGraph(
     if (!dragNode) setHovered(null)
   }
 
-  // 双击 = 导航
   const onDblClick = (event: MouseEvent): void => {
     const node = findNode({ x: event.clientX, y: event.clientY })
-    if (node?.data.url) {
+    if (node?.tier === "post") {
       event.preventDefault()
-      onOpen(node.data.id)
+      setSelected(node)
       return
     }
     fitView()
@@ -531,9 +438,9 @@ export function mountKnowledgeGraph(
       playback.toggle()
       return
     }
-    if (event.key === "Enter" && scene.selected?.data.url) {
+    if (event.key === "Enter" && scene.selected?.tier === "post") {
       event.preventDefault()
-      onOpen(scene.selected.data.id)
+      setSelected(scene.selected)
     }
   }
 
@@ -631,8 +538,6 @@ export function mountKnowledgeGraph(
   fitView()
   surface.dataset.state = "ready"
   status.textContent = strings.loaded
-  emitStats()
-  emitPlayback()
 
   if (!reducedMotion) {
     // 入场绽放：节点从父节点沿弧线旋转展开（约 1.3s，1.5s 内收笔）。
@@ -680,15 +585,6 @@ export function mountKnowledgeGraph(
         simulation.refreshLinks()
         simulation.reheat(0.2)
       }
-      emitStats()
-    },
-    getFilters() {
-      return filters
-    },
-    playback: {
-      toggle: () => playback.toggle(),
-      restart: () => playback.restart(),
-      getState: () => playback.getState(),
     },
     resetView() {
       fitView()
