@@ -253,8 +253,8 @@
 }
 .directoryBody {
   position: absolute;
-  width: 380px;
-  max-height: min(540px, calc(100dvh - 260px));
+  width: min(412px, calc(100vw - 48px));
+  max-height: min(540px, calc(100dvh - 194px));
   overflow-y: auto;
   overscroll-behavior: contain;
   bottom: 55px;
@@ -262,9 +262,10 @@
   padding: 24px;
   border-radius: 0;
   border: 1px solid var(--line);
-  border-top: 2px solid var(--pink);
-  background: var(--surface);
-  box-shadow: 0 8px 32px #14192312;
+  border-left: 5px solid #90452f;
+  background: #fcf5e4 var(--journal-grain);
+  color: #323323;
+  box-shadow: 0 14px 32px #271b1644;
 }
 .directoryBody h2 {
   font-size: 11px;
@@ -360,7 +361,7 @@
 }
 .directoryToggle:hover,
 .primaryLink:hover {
-  border-color: var(--pink);
+  color: var(--accent);
   background: var(--wash);
 }
 .sceneTools button:disabled {
@@ -397,23 +398,36 @@
   }
 }
 .panel {
-  position: absolute;
-  top: max(80px, 8dvh);
-  bottom: clamp(24px, 8dvh, 84px);
-  right: 24px;
-  z-index: 10;
-  width: min(420px, calc(100% - 48px));
-  padding: 32px;
+  --ink: #2d302a;
+  --muted: #655d4c;
+  --accent: #315f59;
+  --pink: #903f25;
+  --line: #68432038;
+  --wash: #e8dfcb;
+  position: fixed;
+  inset: 0 clamp(18px, 4vw, 72px) 0 auto;
+  margin: auto 0;
+  width: min(434px, calc(100vw - 36px));
+  max-width: none;
+  max-height: calc(100dvh - 64px);
+  padding: 32px 34px 22px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--line);
-  border-radius: 0;
-  border-top: 2px solid var(--pink);
-  background: var(--surface);
-  box-shadow: -8px 8px 32px #14192310;
+  border: 1px solid #ae8d5e;
+  border-radius: 2px 9px 9px 2px;
+  background:
+    linear-gradient(90deg, #643d181a, transparent 14px),
+    #fcf5e4 var(--journal-grain);
+  color: var(--ink);
+  box-shadow:
+    -16px 16px 48px #1b100940,
+    inset 6px 0 0 #91452a;
   scroll-padding-block: 24px;
   outline: none;
-  animation: reveal 0.3s ease-out;
+  animation: reveal 0.26s ease-out;
+}
+.panel::backdrop {
+  background: linear-gradient(90deg, #1c140e45, #1a130eb0);
 }
 @keyframes reveal {
   from {
@@ -435,48 +449,69 @@
 .panel .eyebrow {
   margin-top: 0;
   padding-right: 36px;
-  font-size: 10px;
+  font: 700 15px var(--title-font);
+  color: var(--pink);
+}
+.eyebrow span {
+  font: 13px var(--ui-font);
+  letter-spacing: 0.06em;
+  border-left: 1px solid var(--line);
+  padding-left: 10px;
+  color: var(--muted);
 }
 .detailIllustration {
   position: relative;
-  height: 132px;
+  height: clamp(110px, 19dvh, 172px);
   margin: 24px 0;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   color: var(--accent);
-  border-bottom: 1px solid var(--line);
+  background-image:
+    linear-gradient(#2753450e 1px, transparent 1px),
+    linear-gradient(90deg, #2753450e 1px, transparent 1px);
+  background-size: 16px 16px;
+  background-color: #e0e8d565;
+  border-block: 1px solid var(--line);
 }
 .detailIllustration > span {
   position: absolute;
-  left: 0;
-  top: 0;
-  color: var(--ink);
-  font: 72px/1 var(--title-font);
+  left: 12px;
+  top: 12px;
+  color: #32534b;
+  font: italic 68px/1 var(--title-font);
   letter-spacing: -0.06em;
 }
 .detailIllustration > small {
   position: absolute;
-  left: 3px;
-  bottom: 16px;
-  color: var(--muted);
-  font-size: 11px;
-  letter-spacing: 0.08em;
+  left: 15px;
+  bottom: 14px;
+  color: #74402c;
+  font: 600 15px var(--title-font);
+  letter-spacing: 0.06em;
 }
 .archiveMotif {
   position: absolute;
-  right: -30px;
-  top: -14px;
-  width: 260px;
-  height: 144px;
+  right: 0;
+  top: 0;
+  width: 63%;
+  height: 100%;
   stroke: var(--accent);
-  stroke-width: 1.6;
-  opacity: 0.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
 }
+.archiveMotif :is(circle, rect) {
+  fill: #fff2cc;
+  stroke: var(--pink);
+}
+.archiveMotif g rect {
+  fill: #965031;
+}
+.archiveMotif ellipse:nth-child(even),
 .archiveMotif path:nth-child(even) {
   stroke: var(--pink);
-  stroke-width: 2.5;
 }
 .category {
   font-size: 11px;
@@ -489,7 +524,8 @@
   font-weight: 500;
   line-height: 1.4;
   overflow-wrap: anywhere;
-  margin-top: 12px;
+  text-wrap: balance;
+  margin-top: 8px;
 }
 .description {
   font-family: var(--title-font);
@@ -537,10 +573,42 @@
   cursor: pointer;
 }
 .panelFoot {
-  font-size: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font: italic 16px var(--title-font);
   color: var(--muted);
-  margin-top: 22px;
+  margin-top: 12px;
 }
+.panelFoot button {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 14px var(--ui-font);
+  cursor: pointer;
+}
+.panelFoot button:hover {
+  color: var(--pink);
+}
+.panel .primaryLink {
+  padding: 12px 16px;
+  margin-top: 24px;
+  background: var(--accent);
+  color: #fff8e2;
+  border-radius: 3px;
+}
+.panel .primaryLink:hover {
+  background: #224842;
+}
+.panel .category,
+.panel .tags li {
+  color: var(--muted);
+}
+.panel h2 {
+  color: var(--ink);
+}
+
 .page :is(button, a, summary):focus-visible,
 .panel :is(button, a):focus-visible {
   outline: 2px solid var(--accent);
@@ -602,14 +670,14 @@
   }
   .directoryBody {
     width: min(380px, calc(100vw - 32px));
-    max-height: min(480px, calc(100svh - 230px));
+    max-height: min(480px, calc(100svh - 168px));
     padding: 20px;
   }
   .panel {
-    inset: 80px 16px 24px;
-    width: auto;
+    inset: 0;
+    margin: auto;
+    max-height: calc(100dvh - 28px);
     padding: 24px;
-    border-radius: 0;
   }
   .panel h2 {
     font-size: 24px;
@@ -622,9 +690,7 @@
     font-size: 56px;
   }
   .archiveMotif {
-    width: 190px;
-    right: -40px;
-    top: -24px;
+    width: 58%;
   }
   .hotspotLabel {
     max-width: 160px;
@@ -657,10 +723,7 @@
   opacity: 0.7;
 }
 
-.directoryBody h2,
-.panel h2,
-.category,
-.tags li {
+.directoryBody h2 {
   color: var(--page-heading);
 }
 .inspect,
@@ -876,5 +939,45 @@
 @media (prefers-reduced-motion: reduce) {
   .deskTools .coffee {
     display: none;
+  }
+}
+@media (max-width: 540px), (max-height: 620px) {
+  .panel {
+    padding: 20px 22px 12px;
+    max-height: calc(100dvh - 24px);
+  }
+  .panel .close {
+    top: 6px;
+    right: 8px;
+  }
+  .panel h2 {
+    font-size: 22px;
+    line-height: 1.2;
+  }
+  .panel .detailIllustration {
+    margin: 14px 0;
+    height: 86px;
+  }
+  .panel .detailIllustration > span {
+    font-size: 41px;
+    top: 6px;
+  }
+  .panel .detailIllustration > small {
+    font-size: 12px;
+    bottom: 8px;
+    left: 10px;
+  }
+  .panel .description,
+  .panel .tags,
+  .panel .contributionNote,
+  .panel .primaryLink {
+    margin-top: 12px;
+  }
+  .panel .description {
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .panelFoot {
+    margin-top: 5px;
   }
 }

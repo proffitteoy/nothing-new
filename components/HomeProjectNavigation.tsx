@@ -85,8 +85,12 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     (id: RoomTarget) => {
       if (id === "notes" || id === "anime") router.push(id === "notes" ? "/blog" : "/anime")
       else {
-        returnFocus.current =
-          document.activeElement instanceof HTMLElement ? document.activeElement : null
+        const origin = document.activeElement
+        if (!origin?.closest('dialog,[role="dialog"]'))
+          returnFocus.current =
+            origin instanceof HTMLElement && origin !== document.body
+              ? origin
+              : document.querySelector<HTMLElement>(`[data-room-hotspot="${id}"]`)
         setPreview(id)
       }
     },
