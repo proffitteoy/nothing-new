@@ -21,7 +21,7 @@ import { MeshBVH } from "three-mesh-bvh"
 import { compileScene, preloadRoomAssets, preloadRoomLight } from "./room-preload"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { lifeObjects, projects, roomTargets, type RoomTarget } from "./projects"
-import { coffeeSteam, deskHit, findBooks, takeFromDesk, whiteboardInk } from "./desk"
+import { coffeeSteam, deskHit, findBooks, takeFromDesk, whiteboardInk, windowLights } from "./desk"
 import { bookshelf, printSpines } from "./books"
 import styles from "./room.module.css"
 import { NatureSounds, type CabinSound } from "../../components/CabinSounds"
@@ -46,7 +46,8 @@ function disposeModel(root: THREE.Object3D, extraTextures: Iterable<THREE.Textur
   const materials = new Set<THREE.Material>()
   const textures = new Set(extraTextures)
   root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return
+    if (!(object instanceof THREE.Mesh || object instanceof THREE.Points)) return
+    if (object instanceof THREE.InstancedMesh) object.dispose()
     if (object instanceof Reflector) object.getRenderTarget().dispose()
     object.geometry.dispose()
     for (const mat of Array.isArray(object.material) ? object.material : [object.material]) {
@@ -172,7 +173,16 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     let environment: THREE.WebGLRenderTarget | null = null
     let lighting: THREE.Texture | null = null
     scene.environmentIntensity = 0.42
-    const sunIntensity = 3.3
+    const sunIntensity = 3.05
+    const sunWash = { value: 1 }
+    const nightMix = { value: new THREE.Vector4() }
+    const garland = windowLights()
+    scene.add(garland.wire)
+    const deskGlow = { value: 1 }
+    const evening = new THREE.Color(0xffb875)
+    const daylightColor = new THREE.Color(0xffda9f)
+    const nightColor = new THREE.Color(0x9fbcff)
+    const coolSky = new THREE.Color(0xadc5db)
     const daylight = new THREE.DirectionalLight(0xffdda5, sunIntensity)
     daylight.position.set(-3.85, 3.5, 0.78)
     daylight.target.position.set(0, 0.5, -0.2)
@@ -196,11 +206,34 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     daylight.shadow.autoUpdate = false
     scene.add(daylight, daylight.target)
     // Cone starts just below the actual bulb in the orange reading lamp.
-    const lampIntensity = 2.35
-    const taskLight = new THREE.SpotLight(0xffb768, lampIntensity, 1.32, 0.81, 0.78)
+    let lit = true
+    const lampIntensity = 4.2
+    const taskLight = new THREE.SpotLight(0xffaf54, lampIntensity, 1.45, 0.87, 0.87)
     taskLight.position.set(-1.19, 1.205, -0.645)
     taskLight.target.position.set(-0.93, 0.74, -0.22)
     scene.add(taskLight, taskLight.target)
+    // A soft bloom around the actual lamp aperture, depth-tested against the shade.
+    const halo = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.46, 0.46),
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: { power: { value: 1 } },
+        vertexShader: `varying vec2 offset;
+      void main(){offset=uv-.5; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+        fragmentShader: `varying vec2 offset; uniform float power;
+      void main(){
+        float r=length(offset);
+        float glow=.24*exp(-19.*r*r)+.46*exp(-180.*r*r);
+        gl_FragColor=vec4(1.,.58,.18,power*glow*(1.-smoothstep(.3,.5,r)));
+      }`,
+      }),
+    )
+    halo.position.copy(taskLight.position)
+    halo.position.y -= 0.018
+    halo.renderOrder = 4
+    scene.add(halo)
     let bulb: THREE.MeshStandardMaterial | undefined
     let ink: ReturnType<typeof whiteboardInk> | undefined
     let steam: ReturnType<typeof coffeeSteam> | undefined
@@ -504,9 +537,63 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       // A 180 ms hop would fit in only three or four idle frames.
       let changing = Boolean(!isReduced() && pose?.hopping)
       if (pose) {
-        daylight.intensity = sunIntensity * (1 - 0.66 * pose.shade)
-        if (canvas!.dataset.weather !== pose.weather) canvas!.dataset.weather = pose.weather
+        // Beijing time, like the weather calendar. Keep the desk readable even at midnight.
+        const light = 1 - pose.twilight.y
+        const dusk = pose.twilight.x
+        const inside = THREE.MathUtils.smoothstep(
+          -navigationRef.current.progress.current,
+          0.07,
+          0.83,
+        )
+        const sun = light * (1 - pose.shade)
+        const night = ((1 - light) * (1 - inside)).toFixed(3)
+        const sunset = (dusk * (1 - inside) * (1 - pose.shade)).toFixed(3)
+        if (host!.style.getPropertyValue("--night") !== night)
+          host!.style.setProperty("--night", night)
+        if (host!.style.getPropertyValue("--sunset") !== sunset)
+          host!.style.setProperty("--sunset", sunset)
+        sunWash.value = inside * sun
+        daylight.color
+          .copy(daylightColor)
+          .lerp(evening, dusk)
+          .lerp(nightColor, 1 - light)
+          .lerp(coolSky, pose.shade)
+        const dark = inside * (1 - light)
+        const lights = inside * Math.max(1 - light, dusk * 0.56, pose.shade * 0.32)
+        garland.update(lights, canvas!.height)
+        // Match the cool plaster to the moonlight without dimming the lamp or the displays.
+        nightMix.value.set(
+          0.625 * dark,
+          0.176 * dark,
+          0.26 * dark,
+          0,
+        )
+        daylight.intensity = sunIntensity * (1 - 0.74 * pose.shade) * (0.139 + 0.861 * light)
+        scene.environmentIntensity =
+          0.42 - inside * (0.13 + 0.05 * pose.shade * light) - dark * 0.188
+        if (canvas!.dataset.weather !== pose.weather) {
+          canvas!.dataset.weather = pose.weather
+          scrollRoot?.dispatchEvent(new Event("cabin-weather"))
+        }
+        const phase = light < 0.45 ? "night" : dusk > 0.48 ? "dusk" : "day"
+        if (host!.dataset.light !== phase) host!.dataset.light = phase
+        if (host!.dataset.weather !== pose.weather) host!.dataset.weather = pose.weather
       }
+      const power = lit ? lampIntensity : 0
+      if (taskLight.intensity !== power) {
+        taskLight.intensity =
+          isReduced() || Math.abs(taskLight.intensity - power) < 0.025
+            ? power
+            : THREE.MathUtils.lerp(taskLight.intensity, power, 1 - Math.exp(-dt * (lit ? 17 : 24)))
+        changing ||= taskLight.intensity !== power
+      }
+      const fraction = Math.min(1, taskLight.intensity / lampIntensity)
+      deskGlow.value = fraction
+      if (bulb) bulb.emissiveIntensity = 1.6 * fraction
+      halo.visible =
+        fraction > 0 && camera.position.z < 12 && navigationRef.current.progress.current < 0
+      halo.quaternion.copy(camera.quaternion)
+      halo.material.uniforms.power.value = fraction
       if (carried) {
         const step = isReduced() ? 1 : dt / 0.36
         liftProgress = THREE.MathUtils.clamp(liftProgress + (returning ? -step : step), 0, 1)
@@ -537,6 +624,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           wall.material.needsUpdate = true
         }
         wall.object.visible = wall.material.opacity > 0.005
+        if (wall.axis === "z") garland.wire.visible = wall.object.visible && !!model?.visible
         if (wall.material.opacity !== previousOpacity) daylight.shadow.needsUpdate = true
         changing ||= Math.abs(goal - wall.material.opacity) > 0.005
       }
@@ -740,10 +828,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function activateDesk(action: "lamp" | "coffee" | "erase") {
       if (latest.current.paused || carried || navigationRef.current.progress.current >= 0) return
       if (action === "lamp") {
-        const on = taskLight.intensity === 0
-        taskLight.intensity = on ? lampIntensity : 0
-        if (bulb) bulb.emissiveIntensity = on ? 1 : 0
-        setLampOn(on)
+        lit = !lit
+        setLampOn(lit)
         playSound("lamp")
       } else if (action === "coffee" && !isReduced()) {
         steam ??= coffeeSteam(scene)
@@ -980,6 +1066,10 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       schedule()
     }
     controller.current = { update, highlight, activateDesk, pickUp, turn, putBack }
+    // Reduced-motion frames normally sleep. Refresh for clock and weather changes.
+    const clockTimer = window.setInterval(() => {
+      if (isReduced() && !document.hidden) schedule()
+    }, 60000)
     controls.addEventListener("change", change)
     const scrollRoot = document.getElementById("app-scroll-root")
     scrollRoot?.addEventListener("home-project-frame", schedule)
@@ -1056,9 +1146,15 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
                 mat.aoMap = floorOcclusion(object)
               }
               if (object.name.startsWith("wall_")) {
-                mat.color.set(0xf4e9d6)
+                mat.color.set(0xebe1cd)
                 // The baked atlas has no contact shade between separate walls.
                 mat.onBeforeCompile = (shader) => {
+                  shader.uniforms.sunWash = sunWash
+                  shader.uniforms.nightMix = nightMix
+                  shader.uniforms.deskGlow = deskGlow
+                  shader.fragmentShader =
+                    "uniform float sunWash, deskGlow; uniform vec4 nightMix;\n" +
+                    shader.fragmentShader
                   shader.fragmentShader = shader.fragmentShader.replace(
                     "#include <opaque_fragment>",
                     `vec3 wallPoint=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
@@ -1069,12 +1165,35 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
                     float dz=min(abs(wallPoint.z-1.85),abs(wallPoint.z+1.59));
                     outgoingLight*=1.-.45*exp(-12.*length(vec2(dx,dz)))
                       -.22*exp(-6.*max(0.,wallPoint.y));
+                    // Afternoon light across the plaster. Project from the side
+                    // window in room space so orbiting doesn't move the shadows.
+                    vec2 sunUV=wallPoint.xy;
+                    sunUV.y+=.47*wallPoint.x;
+                    float s=sunUV.y;
+                    float stripes=smoothstep(.65,.71,s)*(1.-smoothstep(1.58,1.65,s))
+                      *smoothstep(.014,.045,abs(s-1.14));
+                    float dapples=sin(31.*wallPoint.x+sin(26.*s)*2.)+sin(59.*s+3.*cos(17.*wallPoint.x));
+                    float leaf=smoothstep(-1.6,1.6,dapples);
+                    float plaster=step(wallPoint.z,-1.575)*(1.-smoothstep(.12,.7,wallPoint.x));
+                    outgoingLight+=sunWash*plaster*stripes*(.12+.3*leaf)*vec3(1.,.66,.29);
+                    // Moonlit plaster, warm bounce off the desk and the cold spill behind the screens.
+                    outgoingLight*=1.-nightMix.x*vec3(.87,.53,.03);
+                    if(wallPoint.z < -1.49){
+                      vec2 lamp=wallPoint.xy-vec2(-1.15,.91);
+                      vec2 screens=wallPoint.xy-vec2(.05,1.03);
+                      outgoingLight+=nightMix.y*deskGlow*exp(-4.3*dot(lamp,lamp))*vec3(1.,.39,.075);
+                      outgoingLight+=nightMix.z*exp(-dot(screens*screens,vec2(1.85,10.)))*vec3(.28,.63,1.);
+                    }
+                    // Direct a reading light onto the board only during close-up.
+                    vec2 boardUV=(wallPoint.xy-vec2(1.12,1.88)) / vec2(.72,.41);
+                    float pool=1.-smoothstep(.65,1.7,length(boardUV));
+                    outgoingLight+=nightMix.w*step(wallPoint.z,-1.48)*pool*diffuseColor.rgb*vec3(.61,.52,.36);
                     #include <opaque_fragment>`,
                   )
                 }
               }
               if (mat.name === "Interior PBR surfaces" && object.parent?.name === "room") {
-                mat.color.set(0xead5ba)
+                mat.color.set(0xe6c7a4)
                 library = object
                 books = findBooks(object.geometry)
                 bakedTextures.add(printSpines(mat))
@@ -1179,6 +1298,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       world?.dispose()
       controls.removeEventListener("change", change)
       controls.dispose()
+      window.clearInterval(clockTimer)
       controller.current = null
       carried?.putBack()
       canvas.removeEventListener("pointerdown", down, true)
@@ -1196,11 +1316,15 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       window.removeEventListener("site-startup-phase", schedule)
       reduceMedia.removeEventListener("change", update)
       if (model) release(scene)
-      else
+      else {
+        halo.material.dispose()
+        halo.geometry.dispose()
+        release(garland.wire)
         for (const texture of bakedTextures) {
           ;(texture.source.data as ImageBitmap).close()
           texture.dispose()
         }
+      }
       hitTrees.clear()
       occluders.clear()
       nodeGeometry.dispose()

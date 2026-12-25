@@ -221,6 +221,114 @@ export function whiteboardInk(scene: THREE.Scene) {
   }
 }
 
+// One wire across the casement. The same world positions drive the bulbs and
+// the soft light around them so the glow stays attached from side views too.
+export function windowLights() {
+  const line = new THREE.CatmullRomCurve3(
+    Array.from({ length: 17 }, (_, i) => {
+      const x = i / 16
+      return new THREE.Vector3(
+        -1.72 + 1.46 * x,
+        2.53 - 1.08 * x * (1 - x),
+        -1.5 + 0.04 * Math.sin(x * Math.PI),
+      )
+    }),
+  )
+  const wire = new THREE.Mesh(
+    new THREE.TubeGeometry(line, 40, 0.003, 5),
+    new THREE.MeshStandardMaterial({ color: 0x6f4726 }),
+  )
+  wire.name = "window-lights"
+  const shape = new THREE.Shape()
+  for (let j = 0; j < 10; j++) {
+    const angle = (Math.PI * j) / 5
+    const r = j % 2 ? 0.022 : 0.049
+    const x = r * Math.sin(angle),
+      y = r * Math.cos(angle)
+    if (j === 0) shape.moveTo(x, y)
+    else shape.lineTo(x, y)
+  }
+  shape.closePath()
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0xffca67,
+    emissive: 0xffa539,
+    metalness: 0.18,
+    roughness: 0.35,
+  })
+  const stars = new THREE.InstancedMesh(
+    new THREE.ExtrudeGeometry(shape, {
+      depth: 0.005,
+      bevelSize: 0.002,
+      bevelThickness: 0.003,
+      bevelSegments: 1,
+    }),
+    glass,
+    3,
+  )
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.014, 10, 8), glass, 10)
+  const cord = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.002, 0.002, 1, 6),
+    wire.material,
+    13,
+  )
+  const positions = []
+  const pose = new THREE.Object3D()
+  let star = 0,
+    bulb = 0
+  for (let i = 0; i < 13; i++) {
+    const p = line.getPointAt((i + 0.5) / 13)
+    const pendant = i % 5 === 1
+    const length = pendant ? (i === 6 ? 0.176 : 0.123) : 0.025
+    pose.position.copy(p)
+    pose.position.y -= length / 2
+    pose.scale.set(1, length, 1)
+    pose.rotation.set(0, 0, 0)
+    pose.updateMatrix()
+    cord.setMatrixAt(i, pose.matrix)
+    p.y -= length
+    pose.position.copy(p)
+    pose.scale.setScalar(1)
+    pose.rotation.set(0, 0.2 * Math.cos(i), 0.29 * Math.sin(i))
+    pose.updateMatrix()
+    if (pendant) stars.setMatrixAt(star++, pose.matrix)
+    else bulbs.setMatrixAt(bulb++, pose.matrix)
+    positions.push(p.x, p.y, p.z + 0.022)
+  }
+  const dots = new THREE.BufferGeometry()
+  dots.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
+  const glow = new THREE.Points(
+    dots,
+    new THREE.ShaderMaterial({
+      uniforms: { brightness: { value: 0 }, height: { value: 1 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `uniform float height;
+      void main(){
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        gl_PointSize=.155*height*projectionMatrix[1][1]/gl_Position.w;
+      }`,
+      fragmentShader: `uniform float brightness;
+      void main(){
+        vec2 p=gl_PointCoord-.5;
+        float d=dot(p,p);
+        gl_FragColor=vec4(1.,.6,.18,brightness*(.56*exp(-22.*d)+.6*exp(-240.*d)));
+      }`,
+    }),
+  )
+  glow.renderOrder = 5
+  wire.add(bulbs, stars, cord, glow)
+  return {
+    wire,
+    update(level: number, height: number) {
+      glass.emissiveIntensity = 0.12 + level * 2.8
+      glow.visible = level > 0
+      glow.material.uniforms.brightness.value = level
+      glow.material.uniforms.height.value = height
+    },
+  }
+}
+
 export function coffeeSteam(scene: THREE.Scene) {
   const age = { value: 0 }
   const steam = new THREE.Mesh(

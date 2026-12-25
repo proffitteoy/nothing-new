@@ -941,6 +941,40 @@
     display: none;
   }
 }
+.scene::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      180deg,
+      rgb(255 155 103 / calc(var(--sunset, 0) * 0.06)),
+      rgb(236 121 76 / calc(var(--sunset, 0) * 0.36)) 57%,
+      transparent 84%
+    ),
+    linear-gradient(
+      180deg,
+      transparent 29%,
+      rgb(14 27 68 / calc(var(--night, 0) * 0.58)) 53%,
+      rgb(19 34 78 / calc(var(--night, 0) * 0.46)) 69%,
+      transparent 84%
+    );
+}
+.scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse at 37% 45%, transparent 45%, #2c170c14 69%, #200f074f 108%),
+    linear-gradient(0deg, #1d110e4d, transparent 21%);
+  transition: opacity 0.45s;
+}
+:global([data-home-project-stage="room"]) .scene::after {
+  opacity: 1;
+}
 @media (max-width: 540px), (max-height: 620px) {
   .panel {
     padding: 20px 22px 12px;
