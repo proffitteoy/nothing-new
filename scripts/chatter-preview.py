@@ -62,6 +62,7 @@ def assert_layout(page, width):
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True, **({"executable_path": args.browser} if args.browser else {}))
     context = browser.new_context(viewport={"width": 1440, "height": 1100})
+    context.route("**/api/music**", lambda route: route.fulfill(json=[]))
     context.add_init_script("""
       localStorage.setItem('blog-theme', 'light');
       localStorage.setItem('blog-theme-override-until', String(Date.now()+86400000));
@@ -111,6 +112,16 @@ with sync_playwright() as p:
     assert entries(page) == original
     assert search.evaluate("el => el === document.activeElement")
 
+    folder = page.locator('main article[data-kind="folder"] details').first
+    folder.locator("summary").click()
+    assert folder.locator("a").first.is_visible()
+    folder.locator("summary").click()
+    compact = page.get_by_role("button", name="时间轴", exact=True)
+    compact.click()
+    assert entries(page) == original
+    assert not page.locator("main article img").count()
+    assert_layout(page, 1440)
+    compact.click()
     for width in [1024, 1280, 1440, 1920]:
         page.set_viewport_size({"width": width, "height": 1100})
         page.wait_for_timeout(300)
