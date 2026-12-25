@@ -465,6 +465,137 @@ function animePrint(title: string, kind: "wall-scroll" | "shikishi", half: 0 | 1
   return art
 }
 
+// A blown-glass bell, a brass clapper and a bent paper sail. Dimensions
+// below are in millimetres. Both suspension points move in local space.
+function windChime() {
+  const hook = new THREE.Group()
+  hook.name = "wind-chime"
+  const cord = new THREE.MeshBasicMaterial({ color: 0x9b331e, toneMapped: false })
+  const brass = new THREE.MeshBasicMaterial({ color: 0xe9a446, toneMapped: false })
+  const string = (length: number) => {
+    const thread = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, length, 7), cord)
+    thread.position.y = -length / 2
+    return thread
+  }
+  hook.add(string(83))
+  const bead = new THREE.Mesh(new THREE.SphereGeometry(7, 12, 8), brass)
+  bead.position.y = -78
+  hook.add(bead)
+  const shell = new THREE.Mesh(
+    new THREE.LatheGeometry(
+      [
+        [47, -65],
+        [50, -62],
+        [48, -59],
+        [53, -46],
+        [54, -32],
+        [50, -18],
+        [42, -6],
+        [26, 5],
+        [7, 9],
+        [0, 9],
+      ].map(([x, y]) => new THREE.Vector2(x, y)),
+      48,
+    ),
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      uniforms: { night: { value: 0 } },
+      vertexShader: `varying vec3 norm,pos;
+        void main(){
+          norm=normalMatrix*normal;
+          pos=position;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
+        }`,
+      fragmentShader: `varying vec3 norm,pos;
+        uniform float night;
+        void main(){
+          vec3 n=normalize(norm);
+          float edge=pow(1.-abs(n.z),2.);
+          float arc=atan(pos.x,pos.z);
+          float wave=pos.y+46.+6.*sin(arc*5.)+3.*sin(arc*9.);
+          float glaze=1.-smoothstep(0.,1.6,wave);
+          float trim=1.-smoothstep(1.,2.5,abs(wave-5.));
+          float sheen=pow(max(0.,dot(n,normalize(vec3(-.55,.68,.67)))),32.);
+          float spot=1.-smoothstep(8.,10.,length(vec2(48.*(arc+2.88),pos.y+21.)));
+          vec3 color=mix(vec3(.65,.94,1.),vec3(.05,.34,.57),glaze);
+          color=mix(color,vec3(1.,.54,.2),spot);
+          color+=vec3(.88,.92,.84)*(trim+sheen+edge);
+          if(pos.y< -59.)color=vec3(.95,.78,.38);
+          float a=clamp(.22+.52*glaze+.68*edge+trim+sheen+spot,0.,1.);
+          gl_FragColor=vec4(color*(1.-.39*night),a);
+        }`,
+    }),
+  )
+  shell.position.y = -90
+  shell.name = "chime-glass"
+  shell.renderOrder = 6
+  hook.add(shell)
+  const pendulum = new THREE.Group()
+  pendulum.position.y = -97
+  const striker = new THREE.Mesh(new THREE.SphereGeometry(12, 16, 10), brass)
+  striker.position.y = -52
+  pendulum.add(string(106), striker)
+  const paper = new THREE.Mesh(
+    new THREE.PlaneGeometry(35, 122, 1, 12),
+    new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: { time: { value: 0 }, night: { value: 0 } },
+      vertexShader: `uniform float time;
+        varying vec2 st;
+        void main(){
+          st=uv;
+          vec3 p=position;
+          p.z+=(1.-uv.y)*19.*sin(time*3.+5.*uv.y);
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+        }`,
+      fragmentShader: `varying vec2 st;
+        uniform float night;
+        void main(){
+          vec2 p=st;
+          vec3 color=mix(vec3(.91,.79,.58),vec3(1.,.98,.84),p.x);
+          if(length((p-vec2(.48,.73))*vec2(1.,3.49))<.206)color=vec3(.85,.22,.095);
+          float crest=p.y+.1*sin(3.5*p.x)+.025*sin(p.x*11.);
+          if(crest<.31)color=vec3(.23,.61,.68);
+          if(crest+.07*cos(p.x*6.)<.25)color=vec3(.045,.25,.42);
+          if(abs(crest-.35)<.012||p.y>.95)color=vec3(.52,.3,.115);
+          gl_FragColor=vec4(color*(1.-.35*night),1.);
+        }`,
+    }),
+  )
+  paper.name = "chime-paper"
+  paper.position.y = -165
+  pendulum.add(paper)
+  hook.add(pendulum)
+  let struck = -Infinity
+  return {
+    hook,
+    hit(ray: THREE.Raycaster) {
+      return (
+        ray.intersectObject(shell, false).length > 0 || ray.intersectObject(paper, false).length > 0
+      )
+    },
+    ring(time: number) {
+      if (time - struck < 0.48) return false
+      struck = time
+      return true
+    },
+    update(time: number, night: number) {
+      if (time < struck) struck = -Infinity
+      const t = time - struck
+      const swing = t < 6 ? Math.exp(-t * 0.94) * Math.cos(8.8 * t) : 0
+      hook.rotation.z = 0.034 * Math.sin(1.82 * time) + 0.088 * swing
+      pendulum.rotation.z =
+        0.17 + 0.09 * Math.sin(2.12 * time) + 0.045 * Math.cos(1.21 * time) + 0.55 * swing
+      paper.rotation.y = 0.36 + 0.38 * Math.sin(time * 1.2)
+      paper.material.uniforms.time.value = time
+      shell.material.uniforms.night.value = paper.material.uniforms.night.value = night
+      return t < 1.5
+    },
+  }
+}
+
 export async function buildCabinWorld(
   scene: THREE.Scene,
   model: THREE.Group,
@@ -472,7 +603,7 @@ export async function buildCabinWorld(
   options: {
     river?: boolean
     isCancelled?: () => boolean
-    onInteract?: (target: "bird" | "water") => void
+    onInteract?: (target: "bird" | "water" | "chime") => void
   } = {},
 ) {
   let river: Awaited<ReturnType<typeof import("./river-world").buildRiverWorld>> | undefined
@@ -556,6 +687,8 @@ export async function buildCabinWorld(
   photo.name = "window-studio-print"
   photo.rotation.set(0, Math.PI, 0.07)
   interior.add(photo)
+  const bell = windChime()
+  interior.add(bell.hook)
   const sillBird = xuanling()
   sillBird.name = "window-xuanling"
   sillBird.rotation.y = 0.22
@@ -840,6 +973,8 @@ export async function buildCabinWorld(
       photoPoint(left + span, top + rise, REAR_WINDOW_Z + 0.18),
       photoPoint(left, top + rise, REAR_WINDOW_Z + 0.18),
     ]
+    bell.hook.position.copy(photoPoint(left + span * 0.887, top - 4, REAR_WINDOW_Z + 0.1))
+    bell.hook.scale.setScalar(Math.min(0.001, opening[1].distanceTo(opening[2]) * 0.00112))
     const photoDepth = REAR_WINDOW_Z + 0.08
     const centre = photoPoint(left + span * 0.075, top + rise * 1.024 - span * 0.06, photoDepth)
     const printWidth = 2 * (photoPoint(left, top, photoDepth).x - centre.x)
@@ -1034,6 +1169,7 @@ export async function buildCabinWorld(
       camera,
     )
     pickRay.far = Infinity
+    if (pointer && interior.visible && bell.hit(pickRay)) return "chime"
     if (sillBird.visible) {
       // Two soft hit areas follow the hop, without testing every feather.
       localRay.copy(pickRay.ray).applyMatrix4(inverse.copy(hop.matrixWorld).invert())
@@ -1061,7 +1197,9 @@ export async function buildCabinWorld(
   }
   function interact(hit: NonNullable<ReturnType<typeof pick>>, trail = false) {
     const now = homeUniforms.uWorldTime.value
-    if (hit === "bird") {
+    if (hit === "chime") {
+      if (!bell.ring(now)) return
+    } else if (hit === "bird") {
       if (now - greetedAt < 0.44) return
       greetedAt = now
     } else {
@@ -1072,7 +1210,7 @@ export async function buildCabinWorld(
     }
     invalidate()
     // A drag can add many ripples, but only its first impact gets a sound.
-    if (!trail) options.onInteract?.(hit === "bird" ? "bird" : "water")
+    if (!trail) options.onInteract?.(typeof hit === "string" ? hit : "water")
   }
   const update = (
     progress: number,
@@ -1153,7 +1291,9 @@ export async function buildCabinWorld(
       const forecast = stage.querySelector("[data-home-weather]")
       if (forecast && forecast.textContent !== weather) forecast.textContent = weather
     }
+    const swinging = bell.update(seconds, climate.twilight.value.y)
     const hopping =
+      (swinging && interior.visible) ||
       squirrelHop ||
       (sillHop && inView(sillBird, camera)) ||
       (deskHop && inView(deskBird, camera))

@@ -368,6 +368,7 @@
 .musicDock .sillPlayer > div:has([role="status"]) {
   display: flex;
   align-items: center;
+  justify-content: center;
 }
 .sillPlayer h2,
 .sillPlayer p {
@@ -396,64 +397,51 @@
 .sceneActions {
   position: absolute;
   left: 50%;
-  translate: -50% 0;
-  bottom: 0;
+  translate: -50%;
+  bottom: clamp(8px, 2.25dvh, 24px);
   display: flex;
   align-items: center;
-  gap: 20px;
-  white-space: nowrap;
   color: var(--journal-heading);
-  font: 700 15px/1.2 var(--journal-hand);
-}
-.sceneActions::before,
-.sceneActions::after {
-  content: "";
-  width: 42px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, currentColor);
-  opacity: 0.5;
-}
-.sceneActions::after {
-  rotate: 180deg;
-}
-.sceneActions button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 44px;
-  cursor: pointer;
-  pointer-events: auto;
-  text-shadow: 0 1px 3px #fff;
+  font: 700 16px/1.2 var(--journal-hand);
 }
 .forecast {
-  color: var(--journal-heading);
-  text-shadow: 0 1px 3px #fff;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px #fffc;
+}
+.forecast svg {
+  opacity: 0.8;
+}
+.forecast output {
+  padding: 3px 5px;
+  line-height: 1.15;
+  letter-spacing: 0.06em;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  rotate: -4deg;
+  color: #7b3824;
+}
+.sceneActions button:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .sceneActions button:focus-visible {
-  outline-offset: -2px;
+  background: #fffbef;
+  color: #213d46;
+  min-height: 44px;
+  padding: 0 12px;
+  margin-left: 10px;
+  white-space: nowrap;
+  pointer-events: auto;
 }
 :global([data-home-project-stage="transition"]) .sceneActions {
   display: none;
-}
-.sceneActions button:is(:hover, :focus-visible):not(:disabled) {
-  color: var(--journal-rust);
-}
-@media (max-width: 840px) {
-  .sceneActions {
-    left: 156px;
-    translate: none;
-    font-size: 14px;
-    gap: 14px;
-  }
-  .sceneActions::before,
-  .sceneActions::after {
-    display: none;
-  }
-}
-@media (max-width: 600px) {
-  .sceneActions {
-    left: 18px;
-  }
 }
 .artCredit {
   position: absolute;
@@ -465,23 +453,24 @@
   text-decoration: none;
   text-shadow: 0 1px 3px #fff;
 }
+:global([data-home-project-track]:has([data-light="night"]))
+  .scene
+  :is(.artCredit, .forecast, .forecast output) {
+  color: #fff3d9;
+  text-shadow: 0 1px 4px #10213d;
+}
 .artCredit:hover {
   text-decoration: underline;
 }
-@media (max-width: 450px) and (prefers-reduced-motion: no-preference) {
+@media (max-width: 460px), (max-height: 460px) {
+  .forecast svg {
+    width: 44px;
+  }
   .sceneActions {
-    right: 18px;
-    flex-wrap: wrap;
-    row-gap: 0;
+    bottom: 10px;
   }
-  .forecast {
-    flex-basis: 100%;
-    margin-inline: 122px 64px;
-    text-align: center;
-    line-height: 44px;
-  }
-  .artCredit {
-    bottom: 56px;
+  .sceneActions:focus-within .forecast {
+    display: none;
   }
 }
 .scene :global(dialog) {
@@ -553,9 +542,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sceneActions button {
-    display: none;
-  }
   .scene *,
   .scene *::before,
   .scene *::after {

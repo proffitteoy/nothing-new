@@ -1,4 +1,4 @@
-/* Shared blue palette; keep the room layout and typography. */
+/* Keep the immersive controls scoped to the canvas and its two routes. */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -323,50 +323,12 @@
 .directoryLife button {
   cursor: pointer;
 }
-.sceneTools {
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 0;
-  background: var(--surface);
-  border-block: 1px solid var(--line);
-}
-.sceneTools button {
-  display: inline-flex;
-  gap: 7px;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0 12px;
-  font-size: 12px;
-  cursor: pointer;
-  border-radius: 6px;
-  white-space: nowrap;
-}
-.sceneTools button[aria-pressed="true"] {
-  background: var(--core-selected);
-  color: var(--core-accent);
-  box-shadow: inset 0 -2px var(--pink);
-}
 .close:hover,
 .page :is(.directoryRow a, .directoryRow button, .staticButton):hover,
-.sceneTools button:hover:not(:disabled) {
-  color: var(--accent);
-  background: var(--wash);
-}
 .directoryToggle:hover,
 .primaryLink:hover {
   color: var(--accent);
   background: var(--wash);
-}
-.sceneTools button:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 .staticButton {
   min-height: 44px;
@@ -631,7 +593,6 @@
     font-size: 13px;
   }
   .directoryToggle,
-  .sceneTools button,
   .staticButton,
   .primaryLink,
   .directoryRow p {
@@ -652,17 +613,6 @@
   }
   .directoryToggle > span {
     margin-left: 0;
-  }
-  .sceneTools {
-    padding: 1px 3px;
-  }
-  .sceneTools button {
-    padding: 0 10px;
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .sceneTools button > span {
-    display: none;
   }
   .hint {
     bottom: 12px;
@@ -747,7 +697,10 @@
 .inspect:active {
   cursor: grabbing;
 }
-:global([data-home-project-track]):has(.inspect[open]) :is(.sceneTools, .nature) {
+:global([data-scroll-root]):has(.scene dialog[open]) + :global([data-site-ui]),
+:global([data-home-project-track]):has(.scene dialog[open])
+  :is(.sceneTools, .sound, .inkActions, .explore),
+.scene[inert] :is(.sound, .explore, .inkActions) {
   visibility: hidden;
 }
 .inspect > div {
@@ -801,145 +754,228 @@
   color: var(--site-surface);
   padding-inline: 17px;
 }
-.nature {
-  position: absolute;
-  bottom: 24px;
-  left: 18px;
-  z-index: 6;
+.inspectionBar,
+.inkActions,
+.sound,
+.sceneTools,
+.explore {
   display: flex;
-  align-items: center;
-  padding: 2px 8px 2px 2px;
-  border-block: 1px solid var(--line);
-  background: var(--surface);
-  font-size: 13px;
+  position: absolute;
+  border-radius: 40px;
+  bottom: clamp(12px, 2.7dvh, 30px);
+  z-index: 6;
+  pointer-events: auto;
 }
-.nature:empty {
+.inkActions,
+.inspectionBar {
+  left: 50%;
+  transform: translateX(-50%);
+  background: #241c17b5;
+  border: 1px solid #fff3da55;
+}
+.putBack,
+.prev,
+.next {
+  position: absolute;
+  border: 1px solid #efe4cb66;
+}
+.putBack {
+  right: 3vw;
+  top: 4dvh;
+}
+.prev,
+.next {
+  top: 50%;
+  transform: translateY(-50%);
+  background: #291e175e;
+}
+.prev {
+  left: clamp(12px, 7vw, 140px);
+}
+.next {
+  right: clamp(12px, 7vw, 140px);
+}
+.sceneTools {
+  right: 22px;
+}
+.sceneTools:has(button:disabled) {
+  visibility: hidden;
+}
+.explore {
+  right: 74px;
+}
+.sound {
+  left: 22px;
+}
+.explore,
+.inkActions {
   display: none;
 }
-.nature > svg {
-  margin-inline: 9px;
+:global([data-home-project-stage="room"]) :is(.explore, .inkActions) {
+  display: flex;
 }
-.nature button {
+.scene:not([data-writing]) .inkActions:not(:hover, :focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+.inkActions {
+  transition: opacity 0.2s;
+}
+:global([data-home-project-stage="room"]) .scene {
+  background: linear-gradient(170deg, #635447, #c6a982 30%, #72513b);
+}
+:global([data-home-project-stage="room"]) .scene[data-light="night"] {
+  background: linear-gradient(170deg, #191e2d, #595058 42%, #302622);
+}
+.sceneTools,
+.sound,
+.explore {
+  color: #fff3d8;
+  background: #211a15a8;
+  box-shadow:
+    inset 0 0 0 1px #ffeddc4a,
+    0 2px 10px #241c132b;
+  backdrop-filter: blur(9px);
+}
+:global([data-home-project-stage="window"]) .sound {
+  color: #243f49;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  bottom: 8px;
+  left: 14px;
+}
+:global([data-home-project-stage="window"]) .sound > button:is(:hover, :focus-visible) {
+  color: #102c33;
+  background: #ffffff54;
+}
+.sound > button,
+.sceneTools > button,
+.explore > button,
+.inkActions > button,
+.inspect :is(button, a) {
   display: grid;
   place-items: center;
-  width: 36px;
-}
-.nature :is(button, select) {
-  min-height: 44px;
   color: inherit;
-  font: inherit;
-  border: 0;
-  background: transparent;
+  cursor: pointer;
+  border-radius: 40px;
+  min-width: 44px;
+  min-height: 44px;
+  transition:
+    background 0.18s,
+    color 0.18s;
+}
+.scene[data-light="night"] .sound {
+  color: #fff0cd;
+}
+.scene[data-light="night"] .sound > button:is(:hover, :focus-visible) {
+  background: #fff0cd;
+  color: #122741;
+}
+.sound > button + button {
+  min-width: 30px;
+  margin-left: -5px;
+}
+.inkActions > button,
+.inkActions {
+  color: #fff3dc;
+}
+.sceneTools > button:is(:hover, :focus-visible, [aria-pressed="true"]),
+.scene :is(.sound, .explore, .inkActions) > button:is(:hover, :focus-visible),
+.inspect :is(button, a):is(:hover, :focus-visible, :focus-within) {
+  color: #2d2014;
+  background: #ffe3b0;
+}
+.scene :is(button, a, select, input):focus-visible {
+  outline: 2px solid #ffe7af;
+  outline-offset: 2px;
+}
+.scene button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.items,
+.soundPanel {
+  position: fixed;
+  inset: auto auto calc(clamp(12px, 2.7dvh, 30px) + 54px) 22px;
+  margin: 0;
+  border: 1px solid #51341338;
+  border-radius: 8px;
+  background: #fff8e9 var(--journal-grain);
+  color: #402e20;
+  box-shadow: 0 12px 50px #180b0654;
+  padding: 9px;
+  width: min(235px, calc(100vw - 44px));
+  max-height: calc(100dvh - 100px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: 14px var(--ui-font);
+  pointer-events: auto;
+}
+.items {
+  left: auto;
+  right: 24px;
+  width: 200px;
+}
+.items :is(button, div),
+.soundPanel :is(button, div, label) {
+  min-height: 39px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding-inline: 10px;
   cursor: pointer;
 }
-.nature :is(button, select):hover {
-  color: var(--accent);
+:is(.items, .soundPanel) > div {
+  justify-content: space-between;
+  padding-right: 0;
+  font: 600 19px var(--title-font);
+  cursor: default;
+  border-bottom: 1px solid #68432029;
+  margin-bottom: 4px;
 }
-.nature :is(button, select):focus-visible {
-  outline: 2px solid var(--accent);
+:is(.items, .soundPanel) > div button {
+  width: 40px;
+  justify-content: center;
+}
+:is(.items, .soundPanel) button:focus-visible {
+  outline-color: #9f5518;
   outline-offset: -2px;
 }
-:global([data-home-project-stage="window"]) .nature {
-  bottom: 0;
-  left: 10px;
-  border: 0;
-  padding: 0;
-  color: var(--journal-heading);
-  background: transparent;
-  font: 700 15px/1.2 var(--journal-hand);
+:is(.items, .soundPanel) button[aria-pressed="true"] {
+  color: #804120;
+  background: #f2dfbc88;
 }
-:global([data-home-project-stage="room"]) .nature {
-  left: auto;
-  right: 248px;
+:is(.items, .soundPanel) button:hover {
+  background: #eddbb8;
 }
-@media (max-width: 960px) {
-  :global([data-home-project-stage="room"]) .nature {
-    bottom: 80px;
-    left: 24px;
-    right: auto;
-  }
+.soundPanel > button svg {
+  margin-left: auto;
 }
-@media (max-width: 600px) {
-  :global([data-home-project-stage="room"]) .nature {
-    left: 8px;
-  }
-  :global([data-home-project-stage="window"]) .nature {
-    bottom: 44px;
-    font-size: 14px;
-  }
+.soundPanel small {
+  color: #665240;
 }
-@media (max-width: 390px) {
-  /* The eraser wraps onto a second row in the narrowest study views. */
-  :global([data-home-project-stage="room"]) .nature:has(~ .deskTools button:nth-child(5)) {
-    bottom: 126px;
-  }
+.soundPanel label,
+.items > div[role="group"] {
+  border-top: 1px solid #62472f29;
+  margin-top: 4px;
 }
-.deskTools {
-  display: none;
-  position: absolute;
-  left: 24px;
-  bottom: 24px;
-  gap: 2px;
-  padding: 2px;
-  background: var(--surface);
-  border-block: 1px solid var(--line);
-  color: var(--ink);
-  font: 13px/1.2 var(--ui-font);
+.items > div[role="group"] {
+  border-bottom: 0;
+  padding: 6px 8px 0;
+  margin-bottom: 0;
 }
-:global([data-home-project-stage="room"]) .deskTools {
-  display: flex;
+.items i {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
 }
-.deskTools :is(button, span) {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 44px;
-  padding: 0 12px;
-}
-.deskTools button {
-  cursor: pointer;
-}
-.deskTools button:hover,
-.deskTools button:focus-visible {
-  color: var(--accent);
-  background: var(--site-wash);
-}
-.deskTools [aria-pressed="true"] svg {
-  color: #a04a19;
-  fill: #f9c46d;
-}
-.deskTools span {
-  color: var(--muted);
-  font-size: 12px;
-}
-@media (max-width: 690px) {
-  .deskTools span,
-  .inspect span {
-    display: none;
-  }
-}
-@media (max-width: 600px) {
-  .sceneTools {
-    right: 8px;
-  }
-  .deskTools {
-    left: 8px;
-    /* Leave room for both view controls when the eraser appears. */
-    max-width: calc(100% - 120px);
-    flex-wrap: wrap;
-  }
-  .deskTools button svg {
-    display: none;
-  }
-  .deskTools button {
-    padding: 0 6px;
-    gap: 4px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .deskTools .coffee {
-    display: none;
-  }
+.soundPanel input {
+  flex: 1;
+  min-width: 0;
+  accent-color: #995126;
 }
 .scene::before {
   content: "";
@@ -1013,5 +1049,99 @@
   }
   .panelFoot {
     margin-top: 5px;
+  }
+}
+@media (max-width: 460px) {
+  .sound {
+    left: 8px;
+  }
+  .sceneTools {
+    right: 8px;
+  }
+  .explore {
+    right: 58px;
+  }
+  .inkActions {
+    bottom: 68px;
+  }
+  .inspectionBar button {
+    min-width: 40px;
+  }
+  .inspectionTitle {
+    width: 66%;
+  }
+  .prev {
+    left: 6px;
+  }
+  .next {
+    right: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene *,
+  .scene::after {
+    transition: none !important;
+  }
+}
+.deskTools {
+  display: none;
+  position: absolute;
+  left: 24px;
+  bottom: 80px;
+  gap: 2px;
+  padding: 2px;
+  background: var(--surface);
+  border-block: 1px solid var(--line);
+  color: var(--ink);
+  font: 13px/1.2 var(--ui-font);
+}
+:global([data-home-project-stage="room"]) .deskTools {
+  display: flex;
+}
+.deskTools :is(button, span) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 12px;
+}
+.deskTools button {
+  cursor: pointer;
+}
+.deskTools button:hover,
+.deskTools button:focus-visible {
+  color: var(--accent);
+  background: var(--site-wash);
+}
+.deskTools [aria-pressed="true"] svg {
+  color: #a04a19;
+  fill: #f9c46d;
+}
+.deskTools span {
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 690px) {
+  .deskTools span,
+  .inspect span {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .sceneTools {
+    right: 8px;
+  }
+  .deskTools {
+    left: 8px;
+    /* Leave room for both view controls when the eraser appears. */
+    max-width: calc(100% - 120px);
+    flex-wrap: wrap;
+  }
+  .deskTools button svg {
+    display: none;
+  }
+  .deskTools button {
+    padding: 0 6px;
+    gap: 4px;
   }
 }

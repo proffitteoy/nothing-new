@@ -24,7 +24,7 @@ import { lifeObjects, projects, roomTargets, type RoomTarget } from "./projects"
 import { coffeeSteam, deskHit, findBooks, takeFromDesk, whiteboardInk, windowLights } from "./desk"
 import { bookshelf, printSpines } from "./books"
 import styles from "./room.module.css"
-import { NatureSounds, type CabinSound } from "../../components/CabinSounds"
+import CabinSounds, { type CabinSound } from "../../components/CabinSounds"
 import { useHomeProjectState } from "../../components/HomeProjectNavigation"
 import { buildCabinWorld, clearRearWindow, floorOcclusion } from "../../lib/cabin-world"
 import { directWorldCamera, DESK_TARGET, OUTDOOR_FAR } from "../../lib/world-camera"
@@ -819,8 +819,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             : (hit.object.userData.title as string | undefined)
       if (title) return { action: "take" as const, mesh: hit.object, title }
       if (id) return id
-      const item = deskHit(hit.object, ray.ray.at(hit.distance, worldPosition), true)
-      return item?.action === "coffee" && isReduced() ? null : item
+      return deskHit(hit.object, ray.ray.at(hit.distance, worldPosition), true)
     }
     function playSound(detail: CabinSound) {
       scrollRoot?.dispatchEvent(new CustomEvent("home-sound", { detail }))
@@ -831,9 +830,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         lit = !lit
         setLampOn(lit)
         playSound("lamp")
-      } else if (action === "coffee" && !isReduced()) {
-        steam ??= coffeeSteam(scene)
-        warmedAt = visibleTime
+      } else if (action === "coffee") {
+        if (!isReduced()) {
+          steam ??= coffeeSteam(scene)
+          warmedAt = visibleTime
+        }
         playSound("coffee")
       } else if (action === "erase") {
         ink?.clear()
@@ -887,7 +888,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const nav = navigationRef.current
       return ready &&
         !latest.current.paused &&
-        !isReduced() &&
         nav.mode === "narrative" &&
         nav.progress.current >= 0
         ? world
@@ -896,14 +896,18 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function play(event: Event) {
       const view = playableWorld()
       if (!view || !(event instanceof CustomEvent)) return
-      const hit = event.detail === "bird" ? "bird" : view.pick(camera)
-      if (hit) view.interact(hit)
+      const hit =
+        event.detail === "bird" ? "bird" : event.detail === "chime" ? "chime" : view.pick(camera)
+      if (hit) {
+        if (isReduced()) playSound(typeof hit === "string" ? hit : "water")
+        else view.interact(hit)
+      }
     }
     let pointerDown: {
       x: number
       y: number
       id: number
-      gesture: "draw" | "water" | "bird" | "select"
+      gesture: "draw" | "water" | "bird" | "chime" | "select"
       item: ReturnType<typeof roomHit>
     } | null = null
     let lastSplash = 0
@@ -929,7 +933,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         schedule()
       }
       if (view && hit) {
-        view.interact(hit)
+        if (isReduced()) playSound(typeof hit === "string" ? hit : "water")
+        else view.interact(hit)
         lastSplash = event.timeStamp
       }
       if (hit || item) canvas!.setPointerCapture(event.pointerId)
@@ -938,7 +943,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         y: event.clientY,
         id: event.pointerId,
         item,
-        gesture: drawing ? "draw" : hit === "bird" ? "bird" : hit ? "water" : "select",
+        gesture: drawing ? "draw" : typeof hit === "string" ? hit : hit ? "water" : "select",
       }
       dragged = false
     }
@@ -961,12 +966,13 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         // starting on water must never trigger the bird or a room object.
         if (
           view &&
+          !isReduced() &&
           pointerDown.gesture === "water" &&
           distance >= 22 &&
           event.timeStamp - lastSplash >= 75
         ) {
           const hit = view.pick(camera, pointer)
-          if (hit && hit !== "bird") {
+          if (hit && typeof hit !== "string") {
             view.interact(hit, true)
             pointerDown.x = event.clientX
             pointerDown.y = event.clientY
@@ -1351,11 +1357,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         data-home-artwork="loading"
         aria-hidden="true"
       />
-      {navigation.sceneStatus === "ready" && (
-        <div className={styles.nature} data-home-project-controls>
-          <NatureSounds />
-        </div>
-      )}
+      {navigation.sceneStatus === "ready" && <CabinSounds />}
       <dialog
         className={styles.inspect}
         ref={inspection}

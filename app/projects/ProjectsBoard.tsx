@@ -16,7 +16,6 @@ import {
   X,
 } from "lucide-react"
 import { useMusic } from "../../components/MusicProvider"
-import CabinSounds from "../../components/CabinSounds"
 import { useHomeProjectState } from "../../components/HomeProjectNavigation"
 import { projects, type ProjectId, type RoomTarget } from "./projects"
 import styles from "./room.module.css"
@@ -230,15 +229,15 @@ export default function ProjectsBoard() {
         )}
         {status === "ready" ? (
           <div className={styles.sceneTools} data-home-project-controls>
-            <CabinSounds disabled={panelOpen} />
             <button
               type="button"
               disabled={panelOpen}
+              aria-label={free ? "结束自由查看" : "自由查看"}
+              title={free ? "结束自由查看" : "自由查看"}
               aria-pressed={free}
               onClick={() => (free ? returnWindow(350) : setFreeView(true))}
             >
-              <Rotate3D size={15} />
-              <span>{free ? "结束自由查看" : "自由查看"}</span>
+              <Rotate3D size={20} aria-hidden />
             </button>
           </div>
         ) : (
