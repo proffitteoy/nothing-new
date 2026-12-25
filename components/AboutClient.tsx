@@ -1,20 +1,14 @@
 "use client"
 
 import Image from "next/image"
-import { siteConfig } from "@/siteConfig"
+import { siteConfig, aboutSections as sections } from "@/siteConfig"
 import { useEffect, useRef, useState } from "react"
 import WebsiteSection from "./about/WebsiteSection"
 import EngineeringSection from "./about/EngineeringSection"
 import ResearchSection from "./about/ResearchSection"
 import styles from "./AboutClient.module.css"
 
-type SectionId = "website" | "engineering" | "research"
-
-const sections: { id: SectionId; target: string; label: string; number: string }[] = [
-  { id: "website", target: "about-website", label: "网站介绍", number: "01" },
-  { id: "engineering", target: "about-engineering", label: "工程身份", number: "02" },
-  { id: "research", target: "about-research", label: "研究身份", number: "03" },
-]
+type SectionId = (typeof sections)[number]["id"]
 
 export default function AboutClient({
   websiteHtml,
@@ -71,6 +65,7 @@ export default function AboutClient({
 
   const goToSection = (target: string, id: SectionId) => {
     setActiveSection(id)
+    if (location.hash !== "#" + target) history.pushState(null, "", "#" + target)
     document.getElementById(target)?.scrollIntoView({
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "instant"

@@ -10,6 +10,24 @@ export const navigationLinks = [
   { name: "关于", href: "/about" },
 ] as const
 
+export const aboutSections = [
+  { id: "website", target: "about-website", label: "网站介绍", number: "01", file: "about.md" },
+  {
+    id: "engineering",
+    target: "about-engineering",
+    label: "工程身份",
+    number: "02",
+    file: "engineering.md",
+  },
+  {
+    id: "research",
+    target: "about-research",
+    label: "研究身份",
+    number: "03",
+    file: "research.md",
+  },
+] as const
+
 export function resolveNavigationHref(href: string, blogHref: string) {
   return href === "/blog" ? blogHref : href
 }
