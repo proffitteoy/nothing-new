@@ -501,7 +501,9 @@ input[type="range"]::-webkit-slider-thumb {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    /* A nonzero duration animates even inherited font-size through every
+       KaTeX span and repeatedly reflows the reading position. */
+    transition-duration: 0s !important;
   }
 
   .rotating-disc,
@@ -512,4 +514,233 @@ input[type="range"]::-webkit-slider-thumb {
   .animate-bounce {
     animation: none !important;
   }
+}
+
+/* Keep Quartz in charge of the typeset body. The reading controls and the
+   table of contents use the same scroll owner as the rest of the site. */
+.reading-tools {
+  position: sticky;
+  top: 72px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  background: color-mix(in srgb, var(--journal-canvas) 97%, transparent);
+  color: var(--site-muted);
+  font: 14px var(--journal-ui);
+  border-bottom: 1px solid var(--site-line);
+}
+.reading-tools [role="progressbar"] {
+  position: absolute;
+  bottom: -1px;
+  inset-inline: 0;
+  height: 2px;
+  background: var(--journal-rust);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+.reading-tools [data-section] {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reading-tools button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 38px;
+  cursor: pointer;
+  color: var(--site-accent);
+}
+.reading-tools button:is(:hover, [aria-pressed="true"]) {
+  background: var(--core-selected);
+  color: var(--journal-rust);
+}
+.reading-tools button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.reading-tools input {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(100%, 360px);
+  background: white;
+  padding: 12px;
+  border: 1px solid var(--site-line);
+}
+.reading-tools [popovertarget] {
+  anchor-name: --type-trigger;
+}
+#reader-type {
+  position: fixed;
+  inset: auto;
+  position-anchor: --type-trigger;
+  position-area: bottom;
+  margin: 6px auto;
+  padding: 4px 10px;
+  border: 1px solid var(--site-line);
+  background: white;
+  box-shadow: 0 5px 25px #16364724;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+#reader-type:popover-open {
+  display: flex;
+}
+@supports not (position-area: bottom) {
+  #reader-type {
+    inset: 20% auto auto 50%;
+    transform: translateX(-50%);
+  }
+}
+.note-native-shell[data-reading] main {
+  display: block;
+  max-width: 880px;
+}
+.note-native-shell[data-reading] main > aside,
+.note-native-shell[data-reading] main > details {
+  display: none;
+}
+.note-native-shell[data-reading] main > section {
+  border: 0;
+}
+.note-native-shell #main-content {
+  font-size: calc(17px + var(--reader-size, 0px));
+}
+.note-native-shell #main-content :is(h1, h2, h3, h4, h5, h6)[id] {
+  scroll-margin-top: 64px;
+}
+.note-native-shell [data-outline] {
+  border-inline-start: 1px solid var(--site-line);
+}
+.note-native-shell [data-outline] a {
+  display: block;
+  padding: 4px 8px 4px 12px;
+  margin-left: -1px;
+  border-inline-start: 2px solid transparent;
+}
+.note-native-shell [data-outline] [aria-current="location"] {
+  color: var(--site-accent);
+  background: var(--core-selected);
+  border-color: var(--journal-rust);
+  font-weight: 600;
+}
+@media (max-width: 767px) {
+  .reading-tools {
+    top: 56px;
+  }
+  .note-native-shell #main-content :is(h1, h2, h3, h4, h5, h6)[id] {
+    scroll-margin-top: 110px;
+  }
+}
+@media print {
+  .reading-tools {
+    display: none;
+  }
+}
+
+.anime-scores {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 4px 2px;
+  gap: 4px;
+  background: linear-gradient(var(--site-line), var(--site-line)) 0 calc(100% - 32px) / 100% 1px
+    no-repeat;
+}
+.anime-scores button {
+  min-width: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--site-accent);
+  font: 14px/1.5 var(--journal-ui);
+  cursor: pointer;
+}
+.anime-scores button:focus-visible {
+  outline-offset: -1px;
+}
+.anime-scores i {
+  display: block;
+  width: 18px;
+  margin-top: 3px;
+  border-radius: 3px 3px 0 0;
+  background: repeating-linear-gradient(-40deg, currentColor 0 2px, transparent 2px 4px);
+  border: 1px solid currentColor;
+}
+.anime-scores span {
+  color: var(--site-muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.anime-scores strong {
+  height: 28px;
+  padding-top: 4px;
+}
+.anime-scores button:is(:hover, [aria-pressed="true"]) {
+  color: var(--journal-rust);
+}
+.anime-scores button:is(:hover, [aria-pressed="true"]) i {
+  background: currentColor;
+}
+@media (max-width: 950px) {
+  .anime-masthead {
+    flex-wrap: wrap;
+  }
+  .anime-scores {
+    order: 1;
+    width: 100%;
+  }
+  .anime-scores button {
+    flex: 1;
+  }
+}
+
+.anime-print {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  width: 100%;
+  height: 100%;
+  container-type: inline-size;
+  background: linear-gradient(160deg, currentColor -380%, #fafdfc 70%);
+  color: #24645f;
+  text-align: center;
+}
+.anime-print[data-ink="1"] {
+  color: #435483;
+}
+.anime-print[data-ink="2"] {
+  color: #7b425c;
+}
+.anime-print[data-ink="3"] {
+  color: #885330;
+}
+.anime-print strong {
+  margin: 5% 10% 0;
+  font: 600 12cqw/1.36 var(--journal-display);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.anime-print small {
+  display: block;
+  padding-top: 10%;
+  font:
+    italic 9cqw Georgia,
+    serif;
+}
+.anime-print svg {
+  position: absolute;
+  width: 100%;
+  height: auto;
+  inset: auto 0 0;
+  z-index: -1;
 }

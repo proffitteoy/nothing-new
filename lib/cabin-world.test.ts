@@ -6,6 +6,7 @@ import { Reflector } from "three/addons/objects/Reflector.js"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { buildCabinWorld, clearRearWindow, floorOcclusion } from "./cabin-world"
 import {
+  cabinAmbience,
   cabinDay,
   cabinWeather,
   weatherForDay,
@@ -63,6 +64,33 @@ test("the daily forecast favours sunshine and changes at Beijing midnight", () =
   clock.value = 0
   climate.update(Date.parse("2026-10-13"))
   assert.equal(climate.precipitation.visible, false)
+  climate.precipitation.material.dispose()
+  climate.precipitation.geometry.dispose()
+})
+
+test("daybreak, evening and quiet hours use the Beijing clock, even with motion disabled", () => {
+  const climate = cabinWeather({ value: 0 })
+  const at = (time: string) => Date.parse("2026-07-01T" + time + ":00+08:00")
+  const sample = (time: string) => {
+    climate.update(at(time))
+    return climate.twilight.value.toArray()
+  }
+  assert.deepEqual(sample("12:00"), [0, 0])
+  // At 18:00 the sun is still above the horizon and the tint is 1-smoothstep(1/3).
+  assert.deepEqual(sample("18:00"), [20 / 27, 0])
+  assert.deepEqual(sample("23:00"), [0, 1])
+  assert.deepEqual(sample("06:00"), [0.5, 0.5])
+  assert.deepEqual(sample("19:00"), [0.5, 0.5])
+  assert.equal(cabinAmbience("晴", 0, at("18:59")), "leaves")
+  assert.equal(cabinAmbience("晴", -1, at("19:00")), "night")
+  assert.equal(cabinAmbience("晴", 0, at("04:59")), "night")
+  assert.equal(cabinAmbience("晴", 0, at("05:00")), "leaves")
+  assert.equal(cabinAmbience("晴", 0, Date.parse("2026-12-24T20:30:00+08:00")), "leaves")
+  for (const name of ["小雨", "中雨", "大雨"]) {
+    assert.equal(cabinAmbience(name, -1, at("23:00")), "rain")
+    assert.equal(cabinAmbience(name, 0.72, at("12:00")), "brook")
+  }
+  assert.equal(cabinAmbience("雪", 0.7, at("23:00")), "leaves")
   climate.precipitation.material.dispose()
   climate.precipitation.geometry.dispose()
 })
@@ -360,6 +388,13 @@ test("the shore windows share a wooded terrace and wildlife follows a reversible
     assert.equal(side.material.uniforms.lakeLevel.value, LAKE_LEVEL)
     const terrace = scene.getObjectByName("cabin-terrace")!
     assert.ok(terrace.getObjectByName("cabin-woodland-floor"))
+    for (const name of ["cabin-woodland-floor", "pine-stand", "aspen-stand"]) {
+      const layer = terrace.getObjectByName(name) as THREE.Mesh<
+        THREE.BufferGeometry,
+        THREE.ShaderMaterial
+      >
+      assert.equal(layer.material.uniforms.uTwilight, desk.material.uniforms.uTwilight, name)
+    }
     assert.ok(terrace.getObjectByName("pine-stand"))
     assert.ok(terrace.getObjectByName("aspen-stand"))
     const perch = scene.getObjectByName("window-xuanling")!
@@ -517,11 +552,13 @@ test("window picking follows the moving bird and excludes the frame, sky and isl
       }
       sample(1)
       assert.equal(pick(head), "bird")
+      assert.equal(pick(scene.getObjectByName("chime-glass")!), "chime")
+      assert.equal(pick(scene.getObjectByName("chime-paper")!), "chime")
       assert.equal(world.pick(camera, new THREE.Vector2(0, 0.4)), null)
       assert.equal(world.pick(camera, new THREE.Vector2(0, -0.8)), null)
       assert.equal(pick(island), null)
       const hit = world.pick(camera)
-      assert.ok(hit && hit !== "bird" && hit.object === lake)
+      assert.ok(hit && typeof hit !== "string" && hit.object === lake)
       for (let i = 0; i < 12; i++) world.interact(hit)
       assert.equal(splashes.length, MAX_SPLASHES)
       assert.deepEqual(splashes[0].toArray().slice(0, 3), [hit.point.x, hit.point.z, 1])
@@ -830,7 +867,7 @@ test("home and projects share one physical room and one set of workstation objec
   )
   assert.ok(architectureMaterial.uniforms.uRoom.value instanceof THREE.Texture)
   assert.equal(architectureMaterial.uniforms.uPanorama, undefined)
-  for (const uniform of ["homeProjection", "uClouds", "uWorldTime", "uWeather"])
+  for (const uniform of ["homeProjection", "uClouds", "uWorldTime", "uWeather", "uTwilight"])
     assert.equal(architectureMaterial.uniforms[uniform], exterior.uniforms[uniform], uniform)
   assert.equal(architectureMaterial.depthTest, true)
   assert.equal(architectureMaterial.depthWrite, true)

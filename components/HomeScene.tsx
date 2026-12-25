@@ -13,7 +13,6 @@ import {
 import {
   BookOpen,
   Clapperboard,
-  Feather,
   Folder,
   Link2,
   Mail,
@@ -21,11 +20,9 @@ import {
   MoveRight,
   NotebookPen,
   UserRound,
-  Waves,
 } from "lucide-react"
 import { navigationLinks, resolveNavigationHref } from "../siteConfig"
 import { STUDIO_PRINT } from "../lib/home-scene"
-import CabinSounds from "./CabinSounds"
 import CloudPlayer from "./CloudPlayer"
 import LyricBar from "./LyricBar"
 import ProfileActions from "./ProfileActions"
@@ -72,7 +69,7 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
   const [showPhoto, setShowPhoto] = useState(true)
   const [draggingMusic, setDraggingMusic] = useState(false)
   const navigation = useHomeProjectState()
-  const interact = (target: "water" | "bird") =>
+  const interact = (target: "water" | "bird" | "chime") =>
     document
       .getElementById("app-scroll-root")
       ?.dispatchEvent(new CustomEvent("home-interact", { detail: target }))
@@ -329,25 +326,29 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
             {navigation.enabled && navigation.sceneStatus === "ready" && (
               <div className={styles.sceneActions}>
                 <span className={styles.forecast} title="每天北京时间零点更新">
-                  今日 · <output data-home-weather />
+                  <svg
+                    viewBox="0 0 84 24"
+                    width="84"
+                    height="24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.25"
+                    aria-hidden
+                  >
+                    <path d="M1 17Q14 17 20 12L26 13 37 4 48 13 57 9 70 16 83 17M29 10 33 11 37 8 40 10 43 9M14 20H66M35 23H50" />
+                    <circle cx="53" cy="5" r="3" fill="currentColor" stroke="none" />
+                  </svg>
+                  <output data-home-weather aria-label="今日天气" />
                 </span>
-                <button
-                  type="button"
-                  onClick={() => interact("water")}
-                  title="也可以直接点击或拖过水面"
-                >
-                  <Waves size={18} aria-hidden />
+                <button type="button" onClick={() => interact("water")}>
                   拨动湖水
                 </button>
-                <button
-                  type="button"
-                  onClick={() => interact("bird")}
-                  title="试试把鼠标移近小鸟，再点点它"
-                >
-                  <Feather size={17} aria-hidden />
+                <button type="button" onClick={() => interact("bird")}>
                   逗逗小鸟
                 </button>
-                <CabinSounds />
+                <button type="button" onClick={() => interact("chime")}>
+                  轻触风铃
+                </button>
               </div>
             )}
             <p className={styles.signature} data-home-ink="signature" aria-hidden="true">

@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import dynamic from "next/dynamic"
 import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react"
 import { usePathname } from "next/navigation"
 import { pagePaletteForPath } from "../lib/site-palette"
@@ -17,9 +18,10 @@ import {
 import { navigationLinks, resolveNavigationHref, siteConfig } from "../siteConfig"
 import styles from "./Navbar.module.css"
 import EulerBridgeMark from "./EulerBridgeMark"
-import { Menu, Monitor, X } from "lucide-react"
+import { Menu, Monitor, Search, X } from "lucide-react"
 import { isMobileHomeClient } from "../lib/home-scene"
 
+const SiteSearch = dynamic(() => import("./SiteSearch"), { ssr: false })
 const subscribe = () => () => {}
 const clientDevice = () => (isMobileHomeClient() ? "mobile" : "desktop")
 
@@ -126,11 +128,37 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
       ? pathname === "/blog" || pathname.startsWith("/blog/")
       : pathname === link.href || pathname.startsWith(`${link.href}/`)
 
+  const [finding, setFinding] = useState(false)
+  useEffect(() => {
+    function find(event: KeyboardEvent) {
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        event.key.toLowerCase() !== "k" ||
+        event.altKey ||
+        event.isComposing
+      )
+        return
+      if (
+        !document.documentElement.classList.contains("splash-seen") ||
+        isMobileMenuOpen ||
+        (document.querySelector("dialog[open],[role=dialog]") && !finding)
+      )
+        return
+      event.preventDefault()
+      if (!event.repeat) setFinding(!finding)
+    }
+    window.addEventListener("keydown", find)
+    return () => window.removeEventListener("keydown", find)
+  }, [finding, isMobileMenuOpen])
+  const finder = finding ? (
+    <SiteSearch close={() => setFinding(false)} mobile={mobileDevice} />
+  ) : null
   // Home owns its scoped scene navigation. Keep the existing inner-page shell.
-  if (pathname === "/") return null
+  if (pathname === "/") return finder
 
   return (
     <>
+      {finder}
       <header
         data-site-ui
         data-room={inRoom || undefined}
@@ -194,6 +222,16 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
               </Link>
             ))}
           </nav>
+          <button
+            type="button"
+            className={styles.openSearch}
+            aria-label="站内搜索"
+            title="站内搜索 (Ctrl K)"
+            aria-keyshortcuts="Control+k Meta+k"
+            onClick={() => setFinding(true)}
+          >
+            <Search size={19} aria-hidden />
+          </button>
         </div>
       </header>
       {mobileDevice && showDesktopNotice && (

@@ -501,6 +501,47 @@ test("each printed spine identifies one complete, removable volume in the shippe
         .applyMatrix4(mesh.matrixWorld)
       assert.ok(back.distanceTo(before) < 1e-5, book.title)
     }
+    held.place(camera, 1)
+    const initial = held.object.quaternion.clone()
+    const scale = held.object.scale.x
+    held.rotation.y += Math.PI / 4
+    held.zoom = 1.2
+    held.place(camera, 1)
+    assert.ok(held.object.quaternion.angleTo(initial) > 0.7)
+    assert.ok(Math.abs(held.object.scale.x / scale - 1.2) < 1e-6)
+    held.reset()
+    held.place(camera, 1)
+    assert.ok(held.object.quaternion.angleTo(initial) < 1e-6)
+    assert.equal(held.object.scale.x, scale)
+    // Check the actual transformed vertices against the title and the
+    // browsing controls. Long bindings and thick volumes have different limits.
+    for (const [width, height] of [
+      [1440, 900],
+      [800, 600],
+      [640, 360],
+      [360, 640],
+    ]) {
+      const wide = width >= 800 && width / height >= 1.25
+      camera.aspect = width / height
+      directWorldCamera(camera, -1)
+      camera.updateMatrixWorld()
+      held.place(camera, 1, wide)
+      held.object.updateMatrixWorld()
+      const bounds = new THREE.Box3()
+      for (let j = 0; j < mesh.geometry.attributes.position.count; j++) {
+        bounds.expandByPoint(
+          vertex
+            .fromBufferAttribute(mesh.geometry.attributes.position, j)
+            .applyMatrix4(mesh.matrixWorld)
+            .project(camera),
+        )
+      }
+      const key = book.title + " " + width
+      assert.ok(((1 + bounds.min.x) * width) / 2 > 50, key)
+      assert.ok(((1 + bounds.max.x) * width) / 2 < (wide ? 0.57 * width : width - 50), key)
+      assert.ok(((1 - bounds.max.y) * height) / 2 > (wide ? 0.1 : 0.29) * height, key)
+      assert.ok(((1 + bounds.min.y) * height) / 2 > 55, key)
+    }
     held.putBack()
     assert.deepEqual(geometry.index!.array, original, book.title)
   }

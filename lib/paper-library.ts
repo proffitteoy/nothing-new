@@ -268,3 +268,18 @@ export function buildPaperLibrary(
       a.title.localeCompare(b.title),
   )
 }
+
+export function yearlyPapers(library: LibraryPaper[], query: string, year: string) {
+  const matches = createPaperSearch(query)
+  const counts = new Map<string, number>()
+  const entries = []
+  let total = 0
+  for (const paper of library) {
+    if (paper.readingStatus !== "read" || !matches(paperSearchText(paper))) continue
+    const key = paper.year || "年份不详"
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+    total++
+    if (!year || year === key) entries.push({ paper, date: paper.reports[0]?.date })
+  }
+  return { entries, counts, total }
+}

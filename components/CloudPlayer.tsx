@@ -123,6 +123,27 @@ export default function CloudPlayer({
             </button>
           </div>
         </>
+      ) : dock ? (
+        <div className={styles.emptyState}>
+          <p role="status" className="sr-only">
+            {loading
+              ? "正在加载音乐…"
+              : musicStatus === "error"
+                ? "音乐暂时无法加载"
+                : "暂无可播放音乐"}
+          </p>
+          {!loading && (
+            <button
+              type="button"
+              onClick={retryMusic}
+              title="重新加载音乐"
+              aria-label="重新加载音乐"
+              className={styles.retry}
+            >
+              <RotateCcw size={17} aria-hidden />
+            </button>
+          )}
+        </div>
       ) : (
         <div className={styles.emptyState}>
           <span className={styles.eyebrow}>云端音乐</span>

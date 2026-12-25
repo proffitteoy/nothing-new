@@ -70,6 +70,8 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
   const returnFocus = useRef<HTMLElement | null>(null)
   const [preview, setPreview] = useState<RoomTarget | null>(null)
   const closePreview = useCallback(() => {
+    if (location.hash.startsWith("#project="))
+      history.replaceState(null, "", location.pathname + location.search)
     setPreview(null)
     const target = returnFocus.current
     requestAnimationFrame(() => {
@@ -85,8 +87,12 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     (id: RoomTarget) => {
       if (id === "notes" || id === "anime") router.push(id === "notes" ? "/blog" : "/anime")
       else {
-        returnFocus.current =
-          document.activeElement instanceof HTMLElement ? document.activeElement : null
+        const origin = document.activeElement
+        if (!origin?.closest('dialog,[role="dialog"]'))
+          returnFocus.current =
+            origin instanceof HTMLElement && origin !== document.body
+              ? origin
+              : document.querySelector<HTMLElement>(`[data-room-hotspot="${id}"]`)
         setPreview(id)
       }
     },
@@ -187,6 +193,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
 
   useEffect(() => {
     const pop = () => {
+      if (!location.hash.startsWith("#project=")) setPreview(null)
       restoring.current = true
       cancelReturn()
     }
@@ -255,7 +262,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       modeRef.current === "free" ||
       performance.now() < lockUntil.current ||
       !!root.querySelector(
-        '[data-home-preview][data-open="true"],dialog[open],[role="dialog"],details[open],[data-project-navigation-blocked="true"],[data-home-music-dragging="true"]',
+        '[data-home-preview][data-open="true"],dialog[open],[role="dialog"],[popover]:popover-open,details[open],[data-project-navigation-blocked="true"],[data-home-music-dragging="true"]',
       ) ||
       !document.documentElement.classList.contains("splash-seen")
     const blocked = () => inputBlocked() || statusRef.current !== "ready"
@@ -370,6 +377,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     const wheel = (event: WheelEvent) => {
       if (event.ctrlKey) return
       const target = event.target as Element
+      if (target.closest("[popover]:popover-open")) return
       if (target.closest("[data-home-music],[data-home-project-controls]")) {
         event.preventDefault()
         return
@@ -457,6 +465,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
         "data-home-music-dragging",
       ],
     })
+    root.addEventListener("toggle", updateLock, true)
     root.addEventListener("scroll", scroll, { passive: true })
     root.addEventListener("click", navigate)
     root.addEventListener("wheel", wheel, { passive: false })
@@ -479,6 +488,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       delete root.dataset.homeProjectStage
       delete root.dataset.homeProjectProgress
       delete root.dataset.homeProjectMode
+      root.removeEventListener("toggle", updateLock, true)
       root.removeEventListener("scroll", scroll)
       root.removeEventListener("click", navigate)
       root.removeEventListener("wheel", wheel)
@@ -506,16 +516,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       choose,
       panelOpen: preview !== null,
     }),
-    [
-      active,
-      mode,
-      setFreeView,
-      returnWindow,
-      sceneStatus,
-      requestScene,
-      choose,
-      preview,
-    ],
+    [active, mode, setFreeView, returnWindow, sceneStatus, requestScene, choose, preview],
   )
 
   return (

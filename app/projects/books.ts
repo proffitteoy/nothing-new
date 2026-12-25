@@ -47,23 +47,29 @@ export const bookshelf = [
   ["The Geometry of Four-Manifolds", "S. K. Donaldson · P. B. Kronheimer"],
 ]
 
-// Cloth colours from the original interior atlas. Print only the spine
-// rectangles in a small secondary map, leaving the shared 4K bake untouched.
-const cloth = [
-  "#344d60",
-  "#c6b89b",
-  "#775341",
-  "#5c6961",
-  "#303740",
-  "#9b6c4e",
-  "#454768",
-  "#b8b3a1",
-  "#53626e",
-  "#947c68",
-  "#62634e",
-  "#44505a",
+const topics = ["分析", "代数", "几何", "拓扑", "纽结", "流形"]
+const group = [
+  0, 0, 0, 0, 4, 1, 1, 2, 2, 2, 0, 1, 0, 0, 0, 3, 5, 3, 5, 5, 1, 3, 3, 3, 1, 1, 4, 4, 2, 4, 4, 5, 5,
+  5, 5, 5,
 ]
-const ink = (i: number) => ([1, 7, 9].includes(i % 12) ? "#222f38" : "#fff1d5")
+export function subject(i: number) {
+  return topics[group[i]]
+}
+const cloth = [
+  "#1a5061",
+  "#943f2d",
+  "#40635a",
+  "#353b60",
+  "#914124",
+  "#256067",
+  "#3b4965",
+  "#985029",
+  "#534061",
+  "#334d42",
+  "#283951",
+  "#7c3640",
+]
+const ink = "#ffeac0"
 const number = (i: number) => String(i + 1).padStart(2, "0")
 
 export function printSpines(material: THREE.MeshStandardMaterial) {
@@ -76,7 +82,7 @@ export function printSpines(material: THREE.MeshStandardMaterial) {
     ctx.translate(80 * (i % 18), 480 * Math.floor(i / 18))
     ctx.fillStyle = cloth[i % 12]
     ctx.fillRect(0, 0, 80, 480)
-    ctx.fillStyle = ink(i)
+    ctx.fillStyle = ink
     ctx.fillRect(11, 18, 58, 2)
     ctx.fillRect(11, 450, 58, 2)
     ctx.textAlign = "center"
@@ -107,50 +113,239 @@ export function printSpines(material: THREE.MeshStandardMaterial) {
   return atlas
 }
 
-// The book opens towards +X in binding coordinates. Typeset just the volume in hand.
-export function bookCover(i: number, size: THREE.Vector3) {
-  const [title, author] = bookshelf[i]
-  const canvas = document.createElement("canvas")
-  canvas.width = 640
-  canvas.height = 760
-  const ctx = canvas.getContext("2d")!
-  ctx.fillStyle = cloth[i % 12]
-  ctx.fillRect(0, 0, 640, 760)
-  ctx.strokeStyle = ctx.fillStyle = ink(i)
-  ctx.lineWidth = 2
-  ctx.strokeRect(34, 28, 580, 704)
-  ctx.translate(324, 0)
-  ctx.textAlign = "center"
-  ctx.font = "22px Georgia"
-  ctx.fillText("M A T H E M A T I C S    /    " + number(i), 0, 86)
-  ctx.font = `bold ${title.length > 52 ? 36 : 48}px Georgia, "SimSun", serif`
-  const lines = [""]
-  for (const word of title.split(" ")) {
-    const line = (lines.at(-1) + " " + word).trim()
-    if (ctx.measureText(line).width > 510 && lines.at(-1)) lines.push(word)
-    else lines[lines.length - 1] = line
-  }
-  const leading = lines.length >= 5 ? 42 : 50
-  lines.forEach((line, j) =>
-    ctx.fillText(line, 0, 233 + leading * (j - (lines.length - 1) / 2), 520),
-  )
-  ctx.font = '27px Georgia, "SimSun", serif'
-  ctx.fillText(author, 0, 672, 520)
-  ctx.lineWidth = 1.4
-  for (let k = 0; k < 12; k++) {
-    ctx.beginPath()
-    for (let j = 0; j <= 480; j++) {
-      const t = (j * Math.PI) / 240
-      const r = 110 + 43 * Math.cos((3 + (i % 5)) * t + k * 0.13)
-      ctx.lineTo(r * Math.cos(2 * t), 476 + 0.8 * r * Math.sin(2 * t))
+const printGrid = [66, 76, 32, 1.121, 1.161, 520, 197, 0.456]
+// Break at word boundaries. Test the actual typeface on this device, including
+// CJK fallback, before choosing a size. Never squeeze an individual line.
+function typeset(ctx: CanvasRenderingContext2D, text: string, author = false) {
+  const [roman, cjk, byline, leading, spacing, width, headHeight, balance] = printGrid
+  const family = 'Georgia, "SimSun", serif'
+  const cap = author ? byline : /[\u4e00-\u9fff]/.test(text) ? cjk : roman
+  const height = author ? 80 : headHeight
+  const gap = author ? spacing : leading
+  const words = text.split(" ")
+  const font = (size: number) => (author ? "" : "bold ") + size + "px " + family
+  for (let size = cap; size >= 16; size--) {
+    ctx.font = font(size)
+    const lines = [""]
+    for (const word of words) {
+      const line = (lines.at(-1) + " " + word).trim()
+      if (lines.at(-1) && ctx.measureText(line).width > width) lines.push(word)
+      else lines[lines.length - 1] = line
     }
+    if (
+      size * (1 + gap * (lines.length - 1)) > height ||
+      lines.some((line) => ctx.measureText(line).width > width)
+    )
+      continue
+    // Rebalance the last line without stranding an initial or a separator.
+    for (let j = lines.length - 1; j > 0; j--) {
+      const prev = lines[j - 1].split(" ")
+      while (prev.length > 1) {
+        const next = prev.at(-1) + " " + lines[j]
+        if (
+          ctx.measureText(next).width > width ||
+          ctx.measureText(lines[j]).width >= balance * ctx.measureText(lines[j - 1]).width
+        )
+          break
+        prev.pop()
+        lines[j - 1] = prev.join(" ")
+        lines[j] = next
+      }
+    }
+    return { lines, size, step: gap * size }
+  }
+  return { lines: [text], size: 16, step: 18 }
+}
+
+// Six families of drawn plates. The binding number changes the projection,
+// frequency or section, never a source image from the published book.
+function plate(ctx: CanvasRenderingContext2D, i: number) {
+  const tau = Math.PI * 2
+  const { sin, cos } = Math
+  const gold = "#ffbf6b"
+  ctx.save()
+  ctx.translate(333, 494)
+  ctx.beginPath()
+  ctx.rect(-320, -159, 640, 318)
+  ctx.clip()
+  ctx.lineWidth = 2.4
+  ctx.lineCap = "round"
+  const curve = (point: (t: number) => [number, number], color: string, width = 2.4) => {
+    ctx.beginPath()
+    for (let j = 0; j <= 280; j++) {
+      const [x, y] = point(j / 280)
+      ctx.lineTo(x, y)
+    }
+    ctx.strokeStyle = color
+    ctx.lineWidth = width
     ctx.stroke()
   }
+  const disc = (x: number, y: number, r: number, color: string) => {
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, tau)
+    ctx.fill()
+  }
+  if (group[i] === 0) {
+    // Superposed wave packets across the full bleed.
+    disc(i % 2 ? -123 : 133, -59, 64, gold)
+    for (let m = -12; m <= 12; m++) {
+      const phase = m * 0.074 + i
+      curve(
+        (t) => {
+          const x = (t - 0.5) * 2
+          const amplitude = 102 * Math.exp(-1.8 * x * x)
+          return [
+            x * 330,
+            3.6 * m +
+              amplitude * sin((1 + (i % 4)) * Math.PI * x + phase) +
+              23 * cos((i + 2) * x - m * 0.12),
+          ]
+        },
+        m === 0 ? gold : ink,
+        m === 0 ? 5 : 2.3,
+      )
+    }
+  } else if (group[i] === 1) {
+    const n = 5 + (i % 6)
+    const p = (k: number) => [142 * cos((tau * k) / n + i), 142 * sin((tau * k) / n + i)]
+    ctx.rotate(-0.28)
+    ctx.scale(1.5, 0.9)
+    for (let a = 0; a < n; a++) {
+      const [x, y] = p(a)
+      for (let b = 0; b < a; b++) {
+        const [u, v] = p(b)
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.lineTo(u, v)
+        ctx.strokeStyle = (a + b) % 3 ? ink : gold
+        ctx.stroke()
+      }
+    }
+    for (let a = 0; a < n; a++) {
+      const [x, y] = p(a)
+      disc(x, y, 8, gold)
+    }
+  } else if (group[i] === 2) {
+    for (let n = -13; n <= 13; n++)
+      curve(
+        (t) => {
+          const a = n * 0.064 + i
+          const x = 199 * cos(tau * t),
+            y = 72 * sin(tau * t)
+          return [x * cos(a) - y * sin(a) + n * 5, 0.74 * (y * cos(a) + x * sin(a))]
+        },
+        n % 5 ? ink : gold,
+      )
+  } else if (group[i] === 4) {
+    // Weave the strands in depth order, leaving a gap at each underpass.
+    const q = i === 4 ? 3 : i === 26 ? 5 : i === 27 ? 7 : i === 29 ? 4 : 8
+    const strand = (t: number) => {
+      const a = t * tau,
+        r = 94 + 42 * cos(q * a)
+      return [1.44 * r * cos((q % 2 ? 2 : 3) * a), r * sin((q % 2 ? 2 : 3) * a), sin(q * a)]
+    }
+    // Stroke whole underpasses first. Drawing an outline on each tiny
+    // segment would cut its preceding neighbour into a dotted line.
+    ctx.lineCap = "butt"
+    for (const over of [false, true]) {
+      ctx.beginPath()
+      for (let j = 0; j < q; j++) {
+        for (let k = 0; k <= 70; k++) {
+          const [x, y] = strand((j + (over ? 0 : 0.5) + k / 140) / q)
+          if (!k) ctx.moveTo(x, y)
+          else ctx.lineTo(x, y)
+        }
+      }
+      ctx.lineWidth = 24
+      ctx.strokeStyle = cloth[i % 12]
+      ctx.stroke()
+      ctx.lineWidth = 14
+      ctx.strokeStyle = over ? ink : gold
+      ctx.stroke()
+    }
+  } else {
+    // Sections of a torus and a ruled surface.
+    const rings = group[i] === 3
+    for (let j = 0; j < 42; j++) {
+      const a = (tau * j) / 42
+      curve(
+        (t) => {
+          const b = tau * t
+          if (rings) {
+            const r = 148 + 59 * cos(b)
+            return [r * cos(a), 54 * sin(b) + r * 0.48 * sin(a) + 26 * sin((2 + (i % 4)) * a + i)]
+          }
+          const phase = b + a * (1 + (i % 3))
+          return [181 * cos(b) + 36 * cos(phase), 88 * sin(phase) + 57 * sin(a + i)]
+        },
+        j % 7 === 0 ? gold : ink,
+        j % 7 === 0 ? 3 : 1.65,
+      )
+    }
+  }
+  ctx.restore()
+}
+
+function paintJacket(canvas: HTMLCanvasElement, i: number, width: number) {
+  const [title, author] = bookshelf[i]
+  canvas.width = width
+  canvas.height = width * 1.25
+  const ctx = canvas.getContext("2d")!
+  ctx.scale(width / 640, width / 640)
+  const color = cloth[i % 12]
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, 640, 800)
+  ctx.fillStyle = "#fbefce"
+  ctx.fillRect(0, 0, 640, 335)
+  ctx.fillRect(0, 653, 640, 147)
+  ctx.fillStyle = color
+  ctx.font = 'bold 24px Georgia,"SimSun",serif'
+  ctx.fillText(subject(i), 70, 67)
+  ctx.font = "20px Georgia"
+  ctx.fillText("M A T H E M A T I C S", 151, 67)
+  ctx.font = "bold 46px Georgia"
+  ctx.fillText(number(i), 532, 74)
+  ctx.fillRect(70, 92, 516, 2)
+  ctx.fillRect(70, 677, 516, 2)
+  ctx.textBaseline = "middle"
+  for (const byline of [false, true]) {
+    const { lines, step } = typeset(ctx, byline ? author : title, byline)
+    lines.forEach((line, j) =>
+      ctx.fillText(line, 70, (byline ? 730 : 216) + (j - (lines.length - 1) / 2) * step),
+    )
+  }
+  plate(ctx, i)
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, 22, 800)
+  const gutter = ctx.createLinearGradient(0, 0, 62, 0)
+  gutter.addColorStop(0, "#180b0677")
+  gutter.addColorStop(0.24, "#fff8e422")
+  gutter.addColorStop(0.49, "#25100a38")
+  gutter.addColorStop(1, "#25100a00")
+  ctx.fillStyle = gutter
+  ctx.fillRect(0, 0, 62, 800)
+  ctx.fillStyle = "#53371b0a"
+  for (let j = 0; j < 800; j += 4) ctx.fillRect(0, j, 640, 1)
+}
+
+// The book opens towards +X in binding coordinates.
+export function bookCover(i: number, size: THREE.Vector3) {
+  const canvas = document.createElement("canvas")
+  paintJacket(canvas, i, 960)
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
+  map.anisotropy = 4
   const cover = new THREE.Mesh(
     new THREE.PlaneGeometry(size.z * 0.987, size.y * 0.989),
-    new THREE.MeshStandardMaterial({ map, roughness: 0.86, envMapIntensity: 1.4 }),
+    new THREE.MeshStandardMaterial({
+      map,
+      emissiveMap: map,
+      emissive: 0xffeed7,
+      emissiveIntensity: 0.065,
+      roughness: 0.86,
+      envMapIntensity: 1.4,
+    }),
   )
   cover.rotation.y = Math.PI / 2
   cover.position.x = size.x / 2 + 0.0002

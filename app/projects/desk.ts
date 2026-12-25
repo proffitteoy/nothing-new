@@ -113,22 +113,45 @@ export function takeFromDesk(source: THREE.Mesh, book?: ReturnType<typeof findBo
   if (cover) object.add(cover)
   const shade = new THREE.Mesh(
     new THREE.PlaneGeometry(8, 8),
-    new THREE.MeshBasicMaterial({ color: 0x101c29, transparent: true, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0x100f0d, transparent: true, depthWrite: false }),
   )
   shade.renderOrder = 100
-  const rotation = new THREE.Euler(-0.12, book ? -1.08 : -0.1, 0, "YXZ")
+  const rotation = new THREE.Euler(
+    book ? -0.02 : -0.06,
+    book ? -Math.PI / 2 + 0.124 : -0.1,
+    0,
+    "YXZ",
+  )
+  const initial = rotation.clone()
   const turn = new THREE.Quaternion()
   return {
     object,
     shade,
     rotation,
-    place(camera: THREE.PerspectiveCamera, t: number) {
-      const span =
-        0.84 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.min(1, camera.aspect)
-      const scale = (span * 0.51) / Math.max(size.x, size.y, size.z)
+    zoom: 1,
+    reset() {
+      rotation.copy(initial)
+      this.zoom = 1
+    },
+    place(camera: THREE.PerspectiveCamera, t: number, wideLayout = false) {
+      // Reserve the title column on wide desks. Constrain the largest binding
+      // to the space between the page arrows and the top and bottom margins.
+      const a = camera.aspect
+      const wide = book && wideLayout
+      const span = 0.84 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+      const extent = wide
+        ? Math.min(0.422 * a, 0.68)
+        : book
+          ? Math.min(0.45, 0.56 * a)
+          : 0.48 * Math.min(1, a)
+      const scale = (span * extent * this.zoom) / Math.max(size.x, size.y, size.z)
       object.scale.setScalar(THREE.MathUtils.lerp(1, scale, t))
       object.position
-        .set(0, 0, -0.42)
+        .set(
+          wide ? -span * Math.min(0.405, 0.168 * a) : 0,
+          book && !wide ? -0.043 * span : 0,
+          -0.42,
+        )
         .applyMatrix4(camera.matrixWorld)
         .lerp(origin, 1 - t)
       object.position.y += 0.08 * Math.sin(t * Math.PI)
@@ -139,7 +162,7 @@ export function takeFromDesk(source: THREE.Mesh, book?: ReturnType<typeof findBo
         .slerp(home, 1 - t)
       shade.position.set(0, 0, -0.72).applyMatrix4(camera.matrixWorld)
       shade.quaternion.copy(camera.quaternion)
-      shade.material.opacity = 0.62 * t ** 8
+      shade.material.opacity = 0.78 * t ** 4
     },
     putBack() {
       restore()
@@ -177,18 +200,18 @@ export function deskHit(mesh: THREE.Mesh, point: THREE.Vector3, writing: boolean
   return null
 }
 
-// A transparent sheet in front of the printed board. Erasing never
-// modifies the original atlas shared with the rest of the room.
-export function whiteboardInk(scene: THREE.Scene) {
-  const sheet = document.createElement("canvas")
-  sheet.width = 1024
+// The scene and the enlarged board share a single transparent sheet. The
+// printed formulae remain in the original atlas, separate from personal ink.
+export function whiteboardInk(scene: THREE.Scene, sheet: HTMLCanvasElement) {
+  sheet.width = 1600
   sheet.height = Math.round((sheet.width * boardHeight) / boardWidth)
   const pen = sheet.getContext("2d")!
-  pen.lineWidth = 7
   pen.lineCap = "round"
-  pen.strokeStyle = "#b33923"
+  pen.lineJoin = "round"
   const map = new THREE.CanvasTexture(sheet)
   map.colorSpace = THREE.SRGBColorSpace
+  map.generateMipmaps = false
+  map.minFilter = THREE.LinearFilter
   const layer = new THREE.Mesh(
     new THREE.PlaneGeometry(boardWidth, boardHeight),
     new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }),
@@ -197,26 +220,195 @@ export function whiteboardInk(scene: THREE.Scene) {
   layer.position.z += 0.0015
   layer.name = "whiteboard-ink"
   scene.add(layer)
-  let last: THREE.Vector2 | null = null
+  // Store points and pressure instead of a full bitmap per step. A null
+  // entry clears the sheet. Undoing it restores all preceding strokes.
+  type Stroke = { color: string; points: number[] }
+  const history: (Stroke | null)[] = []
+  const undone: (Stroke | null)[] = []
+  let line: Stroke | undefined
+  function segment(stroke: Stroke, i: number) {
+    const { color, points: p } = stroke
+    pen.globalCompositeOperation = color ? "source-over" : "destination-out"
+    pen.strokeStyle = color || "#000"
+    pen.lineWidth = p[i + 2]
+    pen.beginPath()
+    pen.moveTo(i ? p[i - 3] : p[i] - 0.1, i ? p[i - 2] : p[i + 1])
+    pen.lineTo(p[i], p[i + 1])
+    pen.stroke()
+  }
+  function repaint() {
+    line = undefined
+    pen.clearRect(0, 0, sheet.width, sheet.height)
+    for (let k = history.lastIndexOf(null) + 1; k < history.length; k++) {
+      const stroke = history[k]!
+      for (let i = 0; i < stroke.points.length; i += 3) segment(stroke, i)
+    }
+    layer.visible = !!history.at(-1)
+    map.needsUpdate = true
+  }
+  layer.visible = false
+  const closeup = new THREE.PerspectiveCamera(40, 1, 0.02, 15)
   return {
-    draw(u: number, v: number) {
-      const x = u * sheet.width,
-        y = v * sheet.height
-      pen.beginPath()
-      pen.moveTo(last?.x ?? x, last?.y ?? y)
-      pen.lineTo(x, y)
-      pen.stroke()
-      last = new THREE.Vector2(x, y)
+    camera(frame: DOMRect, surface: DOMRect) {
+      // Match a front-on camera to the hit area in CSS pixels, even when
+      // the site scrollbar changes the width of the WebGL canvas.
+      const pixel = boardWidth / surface.width
+      closeup.aspect = frame.width / frame.height
+      closeup.position.copy(layer.position)
+      closeup.position.x +=
+        (frame.left + frame.width / 2 - surface.left - surface.width / 2) * pixel
+      closeup.position.y +=
+        (surface.top + surface.height / 2 - frame.top - frame.height / 2) * pixel
+      closeup.position.z +=
+        (pixel * frame.height) / (2 * Math.tan(THREE.MathUtils.degToRad(closeup.fov / 2)))
+      closeup.updateProjectionMatrix()
+      return closeup
+    },
+    get marked() {
+      return !!history.at(-1)
+    },
+    get canUndo() {
+      return !!history.length
+    },
+    get canRedo() {
+      return !!undone.length
+    },
+    draw(u: number, v: number, color: string, width: number) {
+      if (!line) {
+        if (!color && !this.marked) return
+        line = { color, points: [] }
+        history.push(line)
+        undone.length = 0
+      }
+      const i = line.points.push(u * sheet.width, v * sheet.height, width) - 3
+      segment(line, i)
       map.needsUpdate = true
       layer.visible = true
     },
     lift() {
-      last = null
+      line = undefined
+    },
+    undo() {
+      if (history.length) undone.push(history.pop()!)
+      repaint()
+    },
+    redo() {
+      if (undone.length) history.push(undone.pop()!)
+      repaint()
     },
     clear() {
-      last = null
-      pen.clearRect(0, 0, sheet.width, sheet.height)
-      layer.visible = false
+      if (!this.marked) return
+      history.push(null)
+      undone.length = 0
+      repaint()
+    },
+  }
+}
+
+// One wire across the casement. The same world positions drive the bulbs and
+// the soft light around them so the glow stays attached from side views too.
+export function windowLights() {
+  const line = new THREE.CatmullRomCurve3(
+    Array.from({ length: 17 }, (_, i) => {
+      const x = i / 16
+      return new THREE.Vector3(
+        -1.72 + 1.46 * x,
+        2.53 - 1.08 * x * (1 - x),
+        -1.5 + 0.04 * Math.sin(x * Math.PI),
+      )
+    }),
+  )
+  const wire = new THREE.Mesh(
+    new THREE.TubeGeometry(line, 40, 0.003, 5),
+    new THREE.MeshStandardMaterial({ color: 0x6f4726 }),
+  )
+  wire.name = "window-lights"
+  const shape = new THREE.Shape()
+  for (let j = 0; j < 10; j++) {
+    const angle = (Math.PI * j) / 5
+    const r = j % 2 ? 0.022 : 0.049
+    const x = r * Math.sin(angle),
+      y = r * Math.cos(angle)
+    if (j === 0) shape.moveTo(x, y)
+    else shape.lineTo(x, y)
+  }
+  shape.closePath()
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0xffca67,
+    emissive: 0xffa539,
+    metalness: 0.18,
+    roughness: 0.35,
+  })
+  const stars = new THREE.InstancedMesh(
+    new THREE.ExtrudeGeometry(shape, {
+      depth: 0.005,
+      bevelSize: 0.002,
+      bevelThickness: 0.003,
+      bevelSegments: 1,
+    }),
+    glass,
+    3,
+  )
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.014, 10, 8), glass, 10)
+  const cord = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.002, 0.002, 1, 6),
+    wire.material,
+    13,
+  )
+  const positions = []
+  const pose = new THREE.Object3D()
+  let star = 0,
+    bulb = 0
+  for (let i = 0; i < 13; i++) {
+    const p = line.getPointAt((i + 0.5) / 13)
+    const pendant = i % 5 === 1
+    const length = pendant ? (i === 6 ? 0.176 : 0.123) : 0.025
+    pose.position.copy(p)
+    pose.position.y -= length / 2
+    pose.scale.set(1, length, 1)
+    pose.rotation.set(0, 0, 0)
+    pose.updateMatrix()
+    cord.setMatrixAt(i, pose.matrix)
+    p.y -= length
+    pose.position.copy(p)
+    pose.scale.setScalar(1)
+    pose.rotation.set(0, 0.2 * Math.cos(i), 0.29 * Math.sin(i))
+    pose.updateMatrix()
+    if (pendant) stars.setMatrixAt(star++, pose.matrix)
+    else bulbs.setMatrixAt(bulb++, pose.matrix)
+    positions.push(p.x, p.y, p.z + 0.022)
+  }
+  const dots = new THREE.BufferGeometry()
+  dots.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
+  const glow = new THREE.Points(
+    dots,
+    new THREE.ShaderMaterial({
+      uniforms: { brightness: { value: 0 }, height: { value: 1 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `uniform float height;
+      void main(){
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        gl_PointSize=.155*height*projectionMatrix[1][1]/gl_Position.w;
+      }`,
+      fragmentShader: `uniform float brightness;
+      void main(){
+        vec2 p=gl_PointCoord-.5;
+        float d=dot(p,p);
+        gl_FragColor=vec4(1.,.6,.18,brightness*(.56*exp(-22.*d)+.6*exp(-240.*d)));
+      }`,
+    }),
+  )
+  glow.renderOrder = 5
+  wire.add(bulbs, stars, cord, glow)
+  return {
+    wire,
+    update(level: number, height: number) {
+      glass.emissiveIntensity = 0.12 + level * 2.8
+      glow.visible = level > 0
+      glow.material.uniforms.brightness.value = level
+      glow.material.uniforms.height.value = height
     },
   }
 }

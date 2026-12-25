@@ -8,8 +8,9 @@ title: 第三方代码与授权说明
 
 ## 观景窗和书房的自然声与互动音效
 
-- [风过林梢](../../public/home-window/leaves.mp3)、[檐雨远雷](../../public/home-window/rain.mp3)、[夏夜蛙鸣](../../public/home-window/night.mp3)和[山涧流水](../../public/home-window/brook.mp3)由 OpenAI Sound 根据文字描述生成，经 FFmpeg 剪辑、混音和首尾交叉淡化，制成各 32 秒的立体声 MP3。自然声默认关闭，选择后从本站加载并循环播放。
+- [风过林梢](../../public/home-window/leaves.mp3)、[檐雨远雷](../../public/home-window/rain.mp3)、[夏夜蛙鸣](../../public/home-window/night.mp3)和[山涧流水](../../public/home-window/brook.mp3)由 OpenAI Sound 根据文字描述生成，经 FFmpeg 剪辑、混音和首尾交叉淡化，制成各 32 秒的立体声 MP3。浏览器允许播放后，首次交互会自动带出本站自然声。窗前听风，雨天听檐雨，五月至九月的晴夜听蛙鸣，深入河谷听流水，进入书房时声音减弱。左下角可静音，也可单独关闭自然声、调整音量或固定曲目。偏好保存在当前浏览器中。
 - 观景窗的[拨水](../../public/home-window/water.mp3)与[水滴](../../public/home-window/ripple.mp3)、[鸟鸣](../../public/home-window/bird.mp3)与[啁啾](../../public/home-window/warble.mp3)分别轮换播放。书房里的[台灯开关](../../public/projects-room/lamp.mp3)、[倒咖啡](../../public/projects-room/coffee.mp3)和[翻书](../../public/projects-room/book.mp3)对应各自的物件。
+- 玻璃风铃由站点用 Web Audio 实时合成一次敲击的衰减声。自动模式下，停留在窗前时偶尔有风吹动风铃。播放音乐、关闭互动音效或静音时不自动敲响。
 - 七段互动音效由 OpenAI Sound 根据文字描述生成，经 FFmpeg 剪辑、混音、降噪和音量调整后转为单声道 MP3。所有音效随站点提供，播放时不请求第三方服务。
 
 ## 夏日观景窗与书房周边（2026-12-19）

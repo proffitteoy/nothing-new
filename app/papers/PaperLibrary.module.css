@@ -859,3 +859,56 @@ main.page {
 .noteBody :global(.callout) {
   border-left-color: var(--page-heading);
 }
+
+.issues .year {
+  display: grid;
+  grid-template-columns: 4em 1fr 3em;
+  gap: 6px;
+}
+.year small {
+  text-align: right;
+}
+.year i {
+  background: currentColor;
+  height: 7px;
+  min-width: 2px;
+  opacity: 0.65;
+}
+.yearBreak {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--journal-rust);
+  font:
+    italic 24px Georgia,
+    var(--journal-display);
+  padding-top: 14px;
+}
+.yearBreak::after {
+  content: "";
+  height: 1px;
+  background: var(--site-line);
+  flex: 1;
+}
+@media (max-width: 980px) and (min-width: 768px) {
+  .masthead > span {
+    display: none;
+  }
+  .toolbar > label {
+    width: min(25vw, 200px);
+  }
+}
+@media (max-width: 767px) {
+  .issues .year {
+    display: flex;
+  }
+  .year i {
+    display: none;
+  }
+  .tabs {
+    gap: clamp(10px, 4vw, 22px);
+  }
+  .tabs button {
+    font-size: clamp(14px, 4vw, 16px);
+  }
+}

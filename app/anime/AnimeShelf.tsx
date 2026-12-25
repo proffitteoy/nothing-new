@@ -89,19 +89,24 @@ export default function AnimeShelf() {
   return <AnimeShelfContent snapshot={snapshot} />
 }
 
+function subjectQuery(hash: string) {
+  const id = hash.match(/^#subject=(\d+)$/)?.[1]
+  return id ? "#" + id : ""
+}
 function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
   const loadingPolicy = useImageLoadingPolicy("anime")
   const [hashTarget, setHashTarget] = useState(() =>
     typeof window === "undefined" ? "" : window.location.hash,
   )
   const input = useRef<HTMLInputElement>(null)
-  const [query, setQuery] = useState("")
+  const [query, setQuery] = useState(() => subjectQuery(hashTarget))
   const [filter, setFilter] = useState("all")
   const filtering = !!query.trim() || filter !== "all"
   const scores = useMemo(
     () => groupAnimeByScore(snapshot.items.filter((item) => item.status === "watched")),
     [snapshot.items],
   )
+  const peak = Math.max(1, ...scores.map((group) => group.items.length))
   const matches = useMemo(
     () =>
       searchAnime(snapshot.items, query).filter((item) => {
@@ -133,6 +138,10 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
   const prioritizeWatched = !watching.length || (hashTarget === "#watched" && watched.length > 0)
 
   function update(nextQuery: string, nextFilter: string) {
+    if (location.hash.startsWith("#subject=")) {
+      history.replaceState(null, "", location.pathname + location.search)
+      setHashTarget("")
+    }
     setQuery(nextQuery)
     setFilter(nextFilter)
     watchingBatch.reset()
@@ -145,12 +154,24 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
   }
 
   useEffect(() => {
-    const updateHashTarget = () => setHashTarget(window.location.hash)
+    const updateHashTarget = (event: HashChangeEvent) => {
+      const hash = window.location.hash
+      setHashTarget(hash)
+      const subject = subjectQuery(hash)
+      if (subject || (!hash && subjectQuery(new URL(event.oldURL).hash))) {
+        setQuery(subject)
+        setFilter("all")
+      }
+    }
     window.addEventListener("hashchange", updateHashTarget)
     return () => window.removeEventListener("hashchange", updateHashTarget)
   }, [])
 
   useEffect(() => {
+    if (hashTarget.startsWith("#subject=")) {
+      input.current?.scrollIntoView({ block: "center" })
+      return
+    }
     if (hashTarget !== "#watched" && hashTarget !== "#watching") return
     const frame = window.requestAnimationFrame(() => {
       document.getElementById(hashTarget.slice(1))?.scrollIntoView()
@@ -160,7 +181,7 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
 
   return (
     <main data-page-palette="anime" className="journal-page">
-      <header className="journal-plate">
+      <header className="journal-plate anime-masthead">
         <div>
           <h1 className="journal-title">番剧</h1>
           <div className="journal-heading">
@@ -174,6 +195,29 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
             )}
           </div>
         </div>
+        {scores.length > 0 && (
+          <div className="anime-scores" role="group" aria-label="看过的番剧评分分布">
+            {scores.map(({ score, items }) => {
+              const value = String(score ?? "unrated")
+              const label =
+                (score === null ? "未评分" : score + " 分") + "，" + items.length + " 部"
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={filter === value}
+                  onClick={() => update(query, filter === value ? "all" : value)}
+                >
+                  <span>{items.length}</span>
+                  <i style={{ height: Math.max(3, (items.length / peak) * 52) }} />
+                  <strong>{score ?? "未评"}</strong>
+                </button>
+              )
+            })}
+          </div>
+        )}
         <span aria-hidden="true" className="journal-sketch" />
       </header>
       <div
@@ -335,7 +379,9 @@ function AnimeGrid({
             <span className="relative block aspect-[3/4] overflow-hidden border-3 border-[var(--site-surface)] bg-[var(--site-recess)] shadow-[0_2px_8px_rgba(36,57,52,0.16)] transition-transform motion-safe:group-hover:-translate-y-1 sm:border-5">
               <AnimeCoverImage
                 src={anime.cover}
-                alt={`${title}封面`}
+                title={title}
+                year={anime.airDate?.slice(0, 4)}
+                subject={anime.id}
                 immediate={index < immediateCount}
                 nearViewportMarginPx={nearViewportMarginPx}
               />

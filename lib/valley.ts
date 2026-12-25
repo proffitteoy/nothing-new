@@ -276,6 +276,12 @@ function crown(species: Species, close: boolean, distant: boolean) {
 }
 
 export const coveProjection = `
+  uniform vec2 uTwilight;
+  vec3 coveLight(vec3 hill){
+    hill=mix(hill,hill*vec3(.51,.57,.64)+vec3(.06,.09,.13),uWeather.x);
+    hill=mix(hill,hill*vec3(1.,.7,.52)+vec3(.18,.046,.01),uTwilight.x*(1.-uWeather.x));
+    return mix(hill,hill*vec3(.14,.25,.49)+vec3(.018,.041,.092),uTwilight.y);
+  }
   vec2 coveUV(vec3 sight){
     vec3 d=normalize(sight);
     vec2 st=vec2(.228-.334*atan(d.z,-d.x),.539+.93*asin(clamp(d.y,-1.,1.)));
@@ -302,8 +308,9 @@ export function woodland(
   time: { value: number },
   atlas: { value: THREE.Texture | null },
   weather: { value: THREE.Vector3 },
-  cabin = false,
+  twilight?: { value: THREE.Vector2 },
 ) {
+  const cabin = !!twilight
   const plots = new Map<Species, THREE.Matrix4[]>()
   function plant(kind: Species, x: number, y: number, z: number, height: number, seed: number) {
     let row = plots.get(kind)
@@ -348,7 +355,7 @@ export function woodland(
         uniform sampler2D boughs;
         uniform vec3 uWeather;
         ${canopyShader}
-        ${cabin ? aperture : ""}
+        ${cabin ? aperture + "\nuniform vec2 uTwilight;" : ""}
         vec3 shade(){
           ${cabin ? "if(!throughWindow(world)) discard;" : ""}
           float d=length(world-cameraPosition);
@@ -362,12 +369,15 @@ export function woodland(
           }
           col*=mix(vec3(1.),vec3(.49,.62,.77),uWeather.x);
           float haze=.64*(1.-exp(-d*${cabin ? ".005" : ".0011"}));
-          return mix(col,vec3(.129,.335,.594),haze);
+          col=mix(col,vec3(.129,.335,.594),haze);
+          ${cabin ? "col*=mix(vec3(1.),vec3(.055,.11,.29),uTwilight.y)*mix(vec3(1.),vec3(1.,.71,.4),uTwilight.x);" : ""}
+          return col;
         }`,
       time,
     )
     material.uniforms.boughs = atlas
     material.uniforms.uWeather = weather
+    if (twilight) material.uniforms.uTwilight = twilight
     for (const [kind, matrices] of plots) {
       const { geometry, full, far } = crown(kind, cabin, islandRadius > 0)
       const batch = new THREE.InstancedMesh(geometry, material, matrices.length)
@@ -401,6 +411,7 @@ export function cabinTerrace(
   atlas: { value: THREE.Texture | null },
   cove: { value: THREE.Texture | null },
   uWeather: { value: THREE.Vector3 },
+  uTwilight: { value: THREE.Vector2 },
 ) {
   function relief(x: number, z: number) {
     const cut = step(-x + 0.85 * z, 3, 68)
@@ -411,7 +422,7 @@ export function cabinTerrace(
       0.13 * Math.sin(x * 0.94) * Math.cos(0.68 * z)
     )
   }
-  const trees = woodland(time, atlas, uWeather, true)
+  const trees = woodland(time, atlas, uWeather, uTwilight)
   const ground = new THREE.PlaneGeometry(28, 22, 84, 66)
   ground.rotateX(-Math.PI / 2).translate(-4, 0, -6)
   const vertices = ground.getAttribute("position")
@@ -441,7 +452,7 @@ export function cabinTerrace(
     ground,
     new THREE.ShaderMaterial({
       toneMapped: false,
-      uniforms: { cove, uWeather },
+      uniforms: { cove, uWeather, uTwilight },
       vertexShader: `
       varying vec3 world;
       void main(){
@@ -459,8 +470,7 @@ export function cabinTerrace(
         float blend=(1.-smoothstep(6.,14.,length(world)))*smoothstep(-8.,-3.,world.x-world.z);
         vec3 origin=mix(cameraPosition,vec3(0.,1.68,0.),.38*blend);
         vec3 field=texture2D(cove,coveUV(world-origin)).rgb;
-        field=mix(field,field*vec3(.51,.57,.64)+vec3(.06,.09,.13),uWeather.x);
-        gl_FragColor=vec4(field,1.);
+        gl_FragColor=vec4(coveLight(field),1.);
       }`,
     }),
   )

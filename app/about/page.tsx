@@ -13,6 +13,7 @@ import rehypeStringify from "rehype-stringify"
 import "highlight.js/styles/atom-one-dark.css"
 import "katex/dist/katex.min.css"
 
+import { aboutSections } from "@/siteConfig"
 import PageTransition from "../../components/PageTransition"
 import AboutClient from "../../components/AboutClient"
 import styles from "../../components/AboutClient.module.css"
@@ -47,11 +48,9 @@ async function readAboutSection(filename: string) {
 }
 
 export default async function AboutPage() {
-  const [website, engineering, research] = await Promise.all([
-    readAboutSection("about.md"),
-    readAboutSection("engineering.md"),
-    readAboutSection("research.md"),
-  ])
+  const [website, engineering, research] = await Promise.all(
+    aboutSections.map((section) => readAboutSection(section.file)),
+  )
 
   return (
     <div data-page-palette="about" className={styles.page}>

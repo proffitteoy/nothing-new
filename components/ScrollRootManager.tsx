@@ -65,6 +65,19 @@ export default function ScrollRootManager() {
           (pathname === "/" || pathname === "/projects")
         )
           return
+        if (location.hash) {
+          // A cross-page result can name a section in the new document.
+          // Leave native anchor placement intact instead of resetting to zero.
+          try {
+            const target = document.getElementById(decodeURIComponent(location.hash.slice(1)))
+            if (target) {
+              target.scrollIntoView({ block: "start" })
+              return
+            }
+          } catch {
+            /* Malformed URL escapes are not an anchor. */
+          }
+        }
         scrollRoot.scrollTo({ top: nextScrollTop, behavior: "auto" })
       })
     })

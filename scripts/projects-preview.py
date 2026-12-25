@@ -20,6 +20,7 @@ parser.add_argument('--reference-url', help='Optional baseline desktop server fo
 parser.add_argument('--connection-only', action='store_true', help='Check the persistent world, reversible camera, and home/project interactions')
 parser.add_argument('--navigation-only', action='store_true', help='Check home text/preview links, keyboard access, and pending page navigation')
 parser.add_argument('--loading-only', action='store_true', help='Hold outdoor assets while exercising the live cabin, then check recovery and cancellation')
+parser.add_argument('--cabin-only', action='store_true', help='Test automatic ambience and desk gestures without music')
 parser.add_argument('--posters', action='store_true', help='Capture day/detail/mobile posters from the actual WebGL renderer')
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
@@ -51,6 +52,98 @@ def capture_canvas(target, name):
     return io.BytesIO(data)
 
 
+if args.cabin_only:
+    # Observe real Web Audio sources, including starts that reuse a decoded clip.
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, executable_path=args.browser,
+                                    args=['--enable-unsafe-swiftshader'])
+        page = browser.new_page(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
+        page.clock.set_fixed_time("2000-01-01T04:00:00Z")
+        page.route('**/*', lambda route: route.continue_() if route.request.url.startswith(
+            args.url + '/') else route.abort())
+        page.route('**/api/music**', lambda route: route.fulfill(json=[]))
+        page.route('**/anime/latest.json', lambda route: route.fulfill(status=503, json={}))
+        page.add_init_script("""
+            Object.defineProperty(navigator,'userActivation',{value:{hasBeenActive:false}});
+            window.clips=[];
+            const start=AudioBufferSourceNode.prototype.start;
+            AudioBufferSourceNode.prototype.start=function(...args){
+                const result=start.apply(this,args);
+                window.clips.push({loop:this.loop,seconds:this.buffer.duration});
+                window.cabinContext=this.context;
+                return result;
+            };
+        """)
+        requests = []
+        page.on('request', lambda r: requests.append(r.url.split('/')[-1]) if r.url.endswith('.mp3') else None)
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.goto(args.url + '/projects', wait_until='domcontentloaded', timeout=60000)
+        page.wait_for_selector('[data-room-status="ready"]', timeout=60000)
+        page.wait_for_function("document.documentElement.classList.contains('splash-seen')")
+        def button(name):
+            return page.get_by_role('button', name=name, exact=True)
+        expect(button("台灯")).to_have_count(0)
+        expect(page.locator('select:visible')).to_have_count(0)
+        assert not requests, requests
+        page.mouse.click(306, 405)
+        page.wait_for_function("clips.length===2 && cabinContext.state==='running'")
+        assert sorted(requests) == ['lamp.mp3', 'leaves.mp3'], requests
+        assert page.evaluate("clips.filter(c=>c.loop && c.seconds===32).length") == 1
+        page.mouse.click(345, 560)
+        page.wait_for_function("clips.length===3")
+        assert requests[-1] == 'coffee.mp3'
+        page.mouse.click(1028, 418)
+        page.wait_for_function("clips.length===4")
+        assert requests[-1] == 'book.mp3'
+        book = page.locator('dialog[data-book]')
+        expect(book).to_have_attribute("data-book", "14")
+        button('下一本').click()
+        expect(book).to_have_attribute("data-book", "15")
+        page.keyboard.press('PageUp')
+        expect(book).to_have_attribute("data-book", "14")
+        expect(page.locator("select:visible")).to_have_count(0)
+        page.keyboard.press('Escape')
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        page.mouse.move(880, 236)
+        page.mouse.down()
+        page.mouse.move(932, 208, steps=6)
+        page.mouse.up()
+        button("撤销").click()
+        expect(button("重做")).to_be_enabled()
+        page.keyboard.press("Control+y")
+        expect(button("擦除笔迹")).to_be_enabled()
+        button("擦除笔迹").click()
+        expect(button("擦除笔迹")).to_be_disabled()
+        button("撤销").click()
+        page.mouse.click(880, 236)
+        pad = page.get_by_role("dialog", name="白板")
+        expect(pad).to_be_visible()
+        expect(button("导出笔迹")).to_be_enabled()
+        button("清空笔迹").click()
+        expect(button("导出笔迹")).to_be_disabled()
+        button("撤销").click()
+        expect(button("导出笔迹")).to_be_enabled()
+        button("空白点阵纸").click()
+        expect(pad.locator("canvas")).to_have_attribute("data-grid", "true")
+        with page.expect_download() as download:
+            button("导出笔迹").click()
+        assert download.value.path().read_bytes()[:4] == b"\x89PNG"
+        page.keyboard.press("Escape")
+        expect(pad).not_to_be_visible()
+        button("静音").press("Enter")
+        page.wait_for_function("cabinContext.state==='closed'")
+        page.reload(wait_until='domcontentloaded')
+        page.wait_for_selector('[data-room-status="ready"]', timeout=60000)
+        expect(button("开启场景声音")).to_be_visible()
+        page.mouse.click(306, 405)
+        page.wait_for_timeout(350)
+        assert page.evaluate("clips.length===0")
+        assert not errors, errors
+        browser.close()
+    print('PASS cabin gestures / real audio / reading / whiteboard / mute')
+    raise SystemExit(0)
+
 if args.posters:
     with sync_playwright() as p:
         options = {'headless': True}
@@ -59,7 +152,7 @@ if args.posters:
         for name, width, height in [('day',1430,1000),('detail',1430,1000),('mobile',750,1100)]:
             page = browser.new_page(viewport={'width':width,'height':height}, device_scale_factor=1)
             # Day zero is sunny in cabin-weather.ts. Leave animation timing live.
-            page.clock.set_fixed_time(946699200000)
+            page.clock.set_fixed_time("2000-01-01T04:00:00Z")
             page_errors = []
             page.on('pageerror', lambda error: page_errors.append(str(error)))
             page.goto(args.url+'/projects', wait_until='domcontentloaded', timeout=60000)

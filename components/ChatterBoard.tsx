@@ -3,7 +3,7 @@
 import Link from "next/link"
 import Image from "next/image"
 import { useMemo, useRef, useState } from "react"
-import { ArrowUpRight, FolderOpen, Search, X } from "lucide-react"
+import { ArrowUpRight, FolderOpen, Search, X, List, Images, ChevronDown } from "lucide-react"
 import {
   useImageLoadingPolicy,
   useNearViewport,
@@ -27,6 +27,7 @@ function isNextOptimizableFolderCover(src: string) {
 }
 
 export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
+  const [compact, setCompact] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
   const [category, setCategory] = useState<"all" | ChatterItem["kind"]>("all")
   const loadingPolicy = useImageLoadingPolicy("chatter")
@@ -44,7 +45,7 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
 
   return (
     <main data-page-palette="chatter" className="journal-page" aria-labelledby="chatter-title">
-      <header className="journal-river">
+      <header className={`journal-river ${styles.river}`} data-compact={compact}>
         <h1 id="chatter-title" className="journal-title">
           杂谈
         </h1>
@@ -69,6 +70,17 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          className={styles.layout}
+          aria-label="时间轴"
+          aria-pressed={compact}
+          title={compact ? "切换到图文" : "切换到时间轴"}
+          onClick={() => setCompact(!compact)}
+        >
+          {compact ? <Images size={17} aria-hidden /> : <List size={17} aria-hidden />}
+          {compact ? "图文" : "时间轴"}
+        </button>
         <div className={`journal-search ${styles.search}`} role="search" aria-label="杂谈搜索">
           <Search size={17} aria-hidden="true" />
           <label className="sr-only" htmlFor="chatter-search">
@@ -93,12 +105,14 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
         找到 {filteredItems.length} 条
       </span>
       {filteredItems.length > 0 ? (
-        <div className={styles.entries}>
+        <div className={styles.entries} data-compact={compact}>
           {filteredItems.map(({ item, matches }) => (
             <ChatterCard
               key={item.route}
               item={item}
               matches={matches}
+              compact={compact}
+              browsing={!searchQuery.trim()}
               imageIndex={item.kind === "note" ? imageIndex++ : -1}
               loadingPolicy={loadingPolicy}
             />
@@ -140,11 +154,15 @@ function ChatterCard({
   item,
   matches,
   imageIndex,
+  compact,
+  browsing,
   loadingPolicy,
 }: {
   item: ChatterItem
   matches: { title: string; route: string }[]
   imageIndex: number
+  compact: boolean
+  browsing: boolean
   loadingPolicy: ImageLoadingPolicy
 }) {
   const [imageFailed, setImageFailed] = useState(false)
@@ -159,45 +177,47 @@ function ChatterCard({
   return (
     <article ref={elementRef} className={styles.article} data-kind={item.kind}>
       <Link href={item.route} prefetch={false} className={styles.card}>
-        <div className={styles.cover}>
-          {shouldLoad && item.cover && !imageFailed ? (
-            optimized ? (
-              <Image
-                src={item.cover}
-                alt=""
-                fill
-                sizes="(max-width: 639px) 30vw, 248px"
-                loading={immediate ? "eager" : "lazy"}
-                fetchPriority={lowPriorityImmediate ? "low" : undefined}
-                decoding="async"
-                className={styles.image}
-                onError={() => setImageFailed(true)}
-              />
-            ) : (
-              // Unknown third-party and legacy covers keep their URL and referrer policy.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={item.cover}
-                alt=""
-                loading={immediate ? "eager" : "lazy"}
-                fetchPriority={lowPriorityImmediate ? "low" : undefined}
-                decoding="async"
-                referrerPolicy={isSiteImage(item.cover) ? undefined : "no-referrer"}
-                className={styles.image}
-                onError={() => setImageFailed(true)}
-              />
-            )
-          ) : (
-            <span className={styles.placeholder} aria-hidden="true">
-              {folder ? (
-                <FolderOpen size={28} />
+        {!compact && (
+          <div className={styles.cover}>
+            {shouldLoad && item.cover && !imageFailed ? (
+              optimized ? (
+                <Image
+                  src={item.cover}
+                  alt=""
+                  fill
+                  sizes="(max-width: 639px) 31vw, (max-width: 1080px) 38vw, 408px"
+                  loading={immediate ? "eager" : "lazy"}
+                  fetchPriority={lowPriorityImmediate ? "low" : undefined}
+                  decoding="async"
+                  className={styles.image}
+                  onError={() => setImageFailed(true)}
+                />
               ) : (
-                <span className={styles.placeholderMark}>杂</span>
-              )}
-              <span>{imageFailed || !item.cover ? "封面暂缺 · 内容仍在" : "随笔与项目"}</span>
-            </span>
-          )}
-        </div>
+                // Unknown third-party and legacy covers keep their URL and referrer policy.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={item.cover}
+                  alt=""
+                  loading={immediate ? "eager" : "lazy"}
+                  fetchPriority={lowPriorityImmediate ? "low" : undefined}
+                  decoding="async"
+                  referrerPolicy={isSiteImage(item.cover) ? undefined : "no-referrer"}
+                  className={styles.image}
+                  onError={() => setImageFailed(true)}
+                />
+              )
+            ) : (
+              <span className={styles.placeholder} aria-hidden="true">
+                {folder ? (
+                  <FolderOpen size={28} />
+                ) : (
+                  <span className={styles.placeholderMark}>杂</span>
+                )}
+                <span>{imageFailed || !item.cover ? "封面暂缺 · 内容仍在" : "随笔与项目"}</span>
+              </span>
+            )}
+          </div>
+        )}
         <div className={styles.caption}>
           <div className={styles.meta}>
             <span>
@@ -220,16 +240,34 @@ function ChatterCard({
             {item.title}
             <ArrowUpRight className={styles.readArrow} size={18} aria-hidden="true" />
           </h2>
-          {item.kind === "note" && item.excerptHtml ? (
-            <div
-              className={styles.excerpt}
-              dangerouslySetInnerHTML={{ __html: item.excerptHtml }}
-            />
-          ) : item.excerpt && !matches.length ? (
-            <p className={styles.excerpt}>{item.excerpt}</p>
-          ) : null}
+          {!compact &&
+            (item.kind === "note" && item.excerptHtml ? (
+              <div
+                className={styles.excerpt}
+                dangerouslySetInnerHTML={{ __html: item.excerptHtml }}
+              />
+            ) : item.excerpt && !matches.length ? (
+              <p className={styles.excerpt}>{item.excerpt}</p>
+            ) : null)}
         </div>
       </Link>
+      {item.kind === "folder" && browsing && item.notes.length > 0 && (
+        <details className={styles.contents}>
+          <summary>
+            <ChevronDown size={15} aria-hidden />
+            <span>展开篇目</span>
+            <span>收起篇目</span>
+          </summary>
+          <div>
+            {item.notes.map((note, i) => (
+              <Link key={note.route} href={note.route} prefetch={false}>
+                <span>{String(i + 1).padStart(2, "0")}</span>
+                {note.title}
+              </Link>
+            ))}
+          </div>
+        </details>
+      )}
       {matches.length > 0 && (
         <ul className={styles.matches} aria-label={`${item.title} 中匹配的文章`}>
           {matches.map((note) => (

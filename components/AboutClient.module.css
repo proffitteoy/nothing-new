@@ -168,17 +168,6 @@
   margin-inline: var(--inset);
   border-top: 1px solid var(--about-line);
 }
-.sectionTitle {
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
-  padding-top: 36px;
-  font: 600 clamp(25px, 2.4vw, 34px) / 1.4 var(--journal-display);
-}
-.sectionTitle span {
-  color: var(--journal-rust);
-  font: italic 20px var(--journal-display);
-}
 .section:first-child .prose {
   padding-inline: var(--inset);
 }
@@ -380,9 +369,6 @@
   .section {
     scroll-margin-top: 108px;
   }
-  .sectionTitle {
-    padding-top: 24px;
-  }
   .prose {
     padding-block: 20px 32px;
     font-size: 16px;
@@ -398,4 +384,58 @@
   .indexButton {
     transition: none;
   }
+}
+
+/* Let the existing list of section links double as an illustrated directory. */
+.section:first-child .prose ul:has(a[href="/blog"]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 305px), 1fr));
+  gap: 0 32px;
+  padding: 0;
+  list-style: none;
+}
+.section:first-child .prose li:has(> strong > a[href^="/"]) {
+  position: relative;
+  margin: 0;
+  min-height: 98px;
+  padding: 17px 0 17px 102px;
+  border-top: 1px dashed var(--about-line);
+  font: 15px/1.95 var(--font-serif);
+}
+.section:first-child .prose li:has(a[href^="/"])::before {
+  content: "";
+  position: absolute;
+  inset: 16px auto auto 0;
+  width: 90px;
+  height: 60px;
+  background: url("/journal-sketches.webp") no-repeat 0 0/200% 200%;
+  mix-blend-mode: multiply;
+}
+.section:first-child .prose li:has(a[href="/chatter"])::before,
+.section:first-child .prose li:has(a[href="/projects"])::before {
+  background: url("/journal-river.webp") no-repeat 85% 50% / cover;
+  mask-image: radial-gradient(ellipse 60% 66%, black 58%, transparent);
+}
+.section:first-child .prose li:has(a[href="/projects"])::before {
+  background-image: url("/page-previews/projects.webp");
+  background-position: center;
+}
+.section:first-child .prose li:has(a[href="/anime"])::before {
+  background-position: 100% 100%;
+}
+.section:first-child .prose li:has(a[href="/friends"])::before {
+  background-position: 0 100%;
+}
+.section:first-child .prose li strong a {
+  font: 600 18px var(--journal-display);
+  text-decoration: none;
+}
+.section:first-child .prose li strong a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.section:first-child .prose li strong a:is(:hover, :focus-visible) {
+  color: var(--journal-rust);
+  text-decoration: underline;
 }
