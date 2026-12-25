@@ -2,7 +2,7 @@
 // MIT; copyright and source details: docs/licenses/MmzMing-Graph-MIT.txt.
 import { clamp, easeOutCubic } from "./geometry"
 import type { Scene } from "./scene"
-import type { GraphTier, PlaybackState, SceneNode } from "./types"
+import type { GraphTier, SceneNode } from "./types"
 
 /** 绽放收笔的硬上限（ms）：用户规格 1.5s 内完成 */
 const BLOOM_MAX_MS = 1_500
@@ -62,7 +62,6 @@ export type Playback = {
   /** 播放中 = 立即落地收尾；未播放 = 从头绽放一遍 */
   toggle(): void
   restart(): void
-  getState(): PlaybackState
   /** 推进绽放时间线并更新节点坐标与揭示进度；返回是否需要重绘 */
   tick(dt: number): boolean
   /** 立即收尾：跳到所有落点并结束播放（拖拽 / 筛选打断入场时用） */
@@ -79,7 +78,6 @@ export type Playback = {
  * 进度同源，所以节点是边飞边长、连线始终连着正在伸展的端点。
  */
 export function createPlayback(scene: Scene, onChange: () => void): Playback {
-  const state: PlaybackState = { playing: false, position: 1 }
   const specs = new Map<string, BloomSpec>()
   let reducedMotion = false
   let elapsed = 0
@@ -150,8 +148,6 @@ export function createPlayback(scene: Scene, onChange: () => void): Playback {
 
   const complete = (): void => {
     settle()
-    state.position = 1
-    state.playing = false
     onChange()
   }
 
@@ -189,15 +185,13 @@ export function createPlayback(scene: Scene, onChange: () => void): Playback {
     }
     total = Math.min(total, BLOOM_MAX_MS)
     elapsed = 0
-    state.position = 0
-    state.playing = true
     scene.blooming = true
     apply(0)
   }
 
   return {
     toggle() {
-      if (state.playing) {
+      if (scene.blooming) {
         complete()
         return
       }
@@ -208,13 +202,9 @@ export function createPlayback(scene: Scene, onChange: () => void): Playback {
       start()
       onChange()
     },
-    getState() {
-      return { ...state }
-    },
     tick(dt) {
-      if (!state.playing) return false
+      if (!scene.blooming) return false
       elapsed += dt
-      state.position = clamp(elapsed / Math.max(1, total), 0, 1)
       apply(elapsed)
       if (elapsed >= total) complete()
       return true

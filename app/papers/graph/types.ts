@@ -10,17 +10,12 @@ export type KGNode = {
   tier: GraphTier
   name: string
   searchText?: string
-  url: string
   /** 0-7 → --tag-graph-node-{n+1}；-1 = 未分类，渲染时走 muted */
   colorIndex: number
   /** 归属分类节点 id，筛选与配色都以它为准 */
   categoryId: string
   /** 半径映射权重：分类/标签 = 文章数，文章 = H2 数，标题 = 1 */
   value: number
-  /** 回放用毫秒时间戳；分类/标签取其下最早文章 */
-  publishedAt: number
-  /** heading 专用，当前恒为 2；保留字段以便将来放开 H3 */
-  depth?: number
   /** heading/post 专用，指向所属文章的 collection id */
   postId?: string
 }
@@ -33,33 +28,9 @@ export type KGLink = {
   value: number
 }
 
-export type KGCategoryMeta = {
-  id: string
-  name: string
-  url: string
-  colorIndex: number
-  postCount: number
-  tagCount: number
-}
-
-/**
- * 极小的元信息对象，会被内联进 HTML（约 400 字节），
- * 让筛选面板的分类图例与时间轴范围在首帧就能服务端渲染，
- * 不必等 /api/knowledge-graph.json 返回。
- */
-export type KGMeta = {
-  version: 1
-  categories: KGCategoryMeta[]
-  counts: Record<GraphTier, number>
-  timeRange: { from: number; to: number }
-  /** 构建期采纳的标题深度上限，当前为 2 */
-  headingDepth: number
-}
-
 export type KGData = {
   nodes: KGNode[]
   links: KGLink[]
-  meta: KGMeta
 }
 
 export interface SceneNode extends SimulationNodeDatum {
@@ -129,45 +100,20 @@ export type FilterState = {
   particles: boolean
 }
 
-export type PlaybackState = {
-  playing: boolean
-  /** 归一化播放头 0..1 */
-  position: number
-}
-
 /** 视图模式：力导向图 / 脑图（四列布局） */
 export type GraphLayoutMode = "graph" | "mindmap"
 
 export type GraphStrings = {
   loaded: string
-  failed: string
   tier: Record<GraphTier, string>
   posts: string
   sections: string
   relations: string
 }
 
-/** 详情面板的一组关联节点：同层列表，顺序按 byTier 的既定排序 */
-export type KGSelectionGroup = {
-  tier: GraphTier
-  items: KGNode[]
-}
-
-/** kg:select 事件载荷：选中节点 + 按层级分组的下钻信息 */
-export type KGSelection = {
-  node: KGNode
-  groups: KGSelectionGroup[]
-}
-
 export interface GraphController {
   destroy(): void
   patchFilters(patch: Partial<FilterState>): void
-  getFilters(): FilterState
-  playback: {
-    toggle(): void
-    restart(): void
-    getState(): PlaybackState
-  }
   resetView(): void
   /** 选中节点（传 id）；传 null 取消选中 */
   select(id: string | null): void

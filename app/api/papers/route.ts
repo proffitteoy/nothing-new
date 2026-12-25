@@ -82,6 +82,7 @@ export async function POST(request: Request) {
   }
   revalidateTag(PAPER_REPORTS_TAG, { expire: 0 })
   revalidatePath("/papers")
+  revalidatePath("/api/search-index")
   // Warm the rendered pages after invalidations commit. The API and RSC bundles
   // can have distinct unstable_cache keys, so warming only this bundle is insufficient.
   after(async () => {

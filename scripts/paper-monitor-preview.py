@@ -259,6 +259,41 @@ def check_search(browser):
     print("PASS paper search: delayed archive, issue scope, deduplication, folder counts and focus", flush=True)
 
 
+def check_graph(browser):
+    context, page, reader = visit(browser, 1440)
+    page.get_by_role("button", name="读过的论文").click()
+    expect(page.locator("[data-kg-surface]")).to_have_attribute("data-state", "ready")
+    canvas = page.locator("[data-kg-canvas]")
+    canvas.scroll_into_view_if_needed()
+    # Locate a real paper by its tooltip so the test does not depend on fixed graph coordinates.
+    x, y, title = canvas.evaluate("""canvas => {
+        const root = canvas.parentElement, rect = canvas.getBoundingClientRect()
+        for (let y = rect.top + 45; y < Math.min(rect.bottom - 40, innerHeight - 15); y += 12) {
+            for (let x = rect.left + 35; x < rect.right - 35; x += 12) {
+                canvas.dispatchEvent(new PointerEvent('pointermove', {clientX: x, clientY: y}))
+                if (!root.querySelector('[data-kg-tooltip]').hidden &&
+                    root.querySelector('[data-kg-tip-meta]').textContent.startsWith('论文 ·'))
+                    return [x, y, root.querySelector('[data-kg-tip-title]').textContent]
+            }
+        }
+        throw Error("No visible paper in graph")
+    }""")
+    page.mouse.move(x, y)
+    page.mouse.down()
+    canvas.dispatch_event("pointercancel", {"pointerId": 1, "clientX": x, "clientY": y})
+    page.mouse.up()
+    wait_for_paint(page)
+    expect(reader).to_be_hidden()
+    page.mouse.click(x, y)
+    expect(reader.locator("#library-paper-title")).to_have_text(title)
+    page.keyboard.press("Escape")
+    expect(canvas).to_be_focused()
+    canvas.press("Enter")
+    expect(reader.locator("#library-paper-title")).to_have_text(title)
+    context.close()
+    print("PASS graph: cancelled pointer, paper selection, focus and keyboard reopen", flush=True)
+
+
 def check_updates(browser):
     latest = reports[0]
     next_day = (date.fromisoformat(latest["date"]) + timedelta(days=7)).isoformat()
@@ -422,6 +457,7 @@ else:
         elif args.check_only or args.stage == "after":
             check_layout(browser)
             check_search(browser)
+            check_graph(browser)
             check_updates(browser)
         browser.close()
     assert not observed_errors, observed_errors

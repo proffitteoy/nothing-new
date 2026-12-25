@@ -59,7 +59,52 @@ def wait_for_settle(locator):
     }""")
 
 
+def check_search(browser):
+    context = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+    page = test_page(context)
+    page.route("**/__anime.json", lambda r: r.fulfill(json={
+        "version": 1, "username": "test", "items": [
+            {"id": i, "status": "watched", "name": "Example", "cover": None} for i in (42, 420)
+        ],
+    }))
+    visit(page, "/friends")
+    page.route("**/api/search-index", lambda r: r.fulfill(status=503), times=1)
+    page.keyboard.press("Control+k")
+    dialog = page.get_by_role("dialog", name="站内搜索")
+    search = dialog.get_by_role("searchbox")
+    for query in ["#42", "https://bgm.tv/subject/42?from=search"]:
+        search.fill(query)
+        expect(dialog.locator('ol a[href^="/anime#subject="]')).to_have_attribute("href", "/anime#subject=42")
+    with page.expect_response("**/api/search-index") as response:
+        dialog.get_by_role("button", name="重新加载栏目索引").click()
+    papers = [row for row in response.value.json() if row["label"] == "论文"]
+    assert all(ref.startswith(("doi:", "arxiv:")) for row in papers for ref in row["refs"])
+    paper, ref = next((row, ref) for row in papers for ref in row["refs"] if ref.startswith("arxiv:"))
+    for query in [ref[6:] + "v2", "arXiv: " + ref[6:], "https://arxiv.org/pdf/" + ref[6:] + "v3.pdf"]:
+        search.fill(query)
+        expect(dialog.locator('ol a[href^="/papers#paper="]')).to_have_attribute("href", paper["href"])
+    dialog.get_by_role("button", name="关闭站内搜索").click()
+    expect(dialog).not_to_be_visible()
+    field = page.get_by_role("searchbox", name="搜索友链")
+    field.fill("___no_match___")
+    page.get_by_role("link", name="交换友链", exact=True).click()
+    expect(page.locator("#friend-application")).to_be_in_viewport()
+    expect(field).to_have_value("___no_match___")
+    for name in ["失去理想的獾", "Halfcity"]:
+        field.fill("___no_match___")
+        expect(page.locator("li[id^='friend-']")).to_have_count(0)
+        page.keyboard.press("Control+k")
+        search.fill(name)
+        dialog.locator('ol a[href^="/friends#friend-"]').click()
+        row = page.locator('li[aria-current="location"]')
+        expect(row).to_contain_text(name)
+        expect(row).to_be_in_viewport()
+    context.close()
+    print("PASS search: partial failure, retry, exact paper/anime identifiers and encoded friend links", flush=True)
+
+
 def check_navigation(browser):
+    check_search(browser)
     context = browser.new_context(viewport={"width": 1440, "height": 900})
     page = test_page(context)
     nav = page.get_by_role("navigation", name="主导航", exact=True)
@@ -108,13 +153,13 @@ def check_navigation(browser):
     chapter = page.locator("[data-outline]:visible a").nth(2)
     chapter.click()
     expect(chapter).to_have_attribute("aria-current", "location")
+    assert chapter.evaluate("""a => JSON.parse(sessionStorage.getItem('journal-read-v1') || '[]')[0]?.anchor
+        === decodeURIComponent(a.hash.slice(1))"""), "New chapter was not saved on selection"
     target = page.url
     page.get_by_role("button", name="专注阅读", exact=True).click()
     page.get_by_role("button", name="字号", exact=True).click()
     page.get_by_role("button", name="放大字号").click()
     page.keyboard.press("Escape")
-    page.wait_for_function("""() => JSON.parse(sessionStorage.getItem('journal-read-v1') || '[]')[0]?.anchor
-        === decodeURIComponent(location.hash.slice(1))""")
     page.keyboard.press("Control+k")
     search = page.get_by_role("searchbox", name="搜索全站")
     search.fill("homology")

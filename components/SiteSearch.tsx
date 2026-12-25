@@ -7,11 +7,12 @@ import { navigationLinks } from "../siteConfig"
 import { loadNoteSearch, searchNotes, readingTrail, saveTrail } from "@/lib/notes/search"
 import { foldSearchText, searchTerms } from "@/lib/search"
 import { loadAnimeSnapshot } from "@/lib/anime/client"
-import { normalizePaperRef } from "@/lib/paper-library"
+import { paperSearchRef } from "@/lib/paper-library"
+import { animeSubjectId } from "@/app/anime/collection"
 import { getAnimeTitle } from "@/lib/anime/schema"
 import styles from "./Navbar.module.css"
 
-type Hit = { title: string; label: string; info: string; href: string }
+type Hit = { title: string; label: string; info: string; href: string; refs?: string[] }
 type Notes = Awaited<ReturnType<typeof loadNoteSearch>>
 const groups = ["全部", "笔记", "杂谈", "论文", "番剧", "友链", "项目", "关于"]
 let index: Promise<Hit[]> | undefined
@@ -31,6 +32,9 @@ function loadDirectory() {
               groups.includes(row.label) &&
               typeof row.title === "string" &&
               typeof row.info === "string" &&
+              (row.label !== "论文" ||
+                (Array.isArray(row.refs) &&
+                  row.refs.every((ref: unknown) => typeof ref === "string"))) &&
               typeof row.href === "string" &&
               /^\/(papers|friends|projects|about)#/.test(row.href),
           )
@@ -115,25 +119,34 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
       current = false
     }
   }, [attempt])
+  const directory = useMemo(
+    () =>
+      [...library, ...anime]
+        .filter((row) => !mobile || row.label !== "项目")
+        .map((row) => ({
+          row,
+          name: foldSearchText(row.title),
+          info: foldSearchText(row.info),
+        })),
+    [library, anime, mobile],
+  )
   const matches = useMemo(() => {
-    const ref = normalizePaperRef(query)
-    const words =
-      ref?.startsWith("doi:") || ref?.startsWith("arxiv:")
-        ? [ref.slice(ref.indexOf(":") + 1)]
-        : searchTerms(query)
+    const words = searchTerms(query)
     if (!words.length) return []
-    const records = [...library, ...anime].flatMap((row) => {
-      if (mobile && row.label === "项目") return []
-      const name = foldSearchText(row.title),
-        all = name + " " + foldSearchText(row.info)
-      if (!words.every((word) => all.includes(word))) return []
-      return [
-        {
-          ...row,
-          rank: name === words.join(" ") ? 0 : words.every((w) => name.includes(w)) ? 1 : 2,
-        },
-      ]
-    })
+    const phrase = words.join(" ")
+    const ref = paperSearchRef(query)
+    const subject = animeSubjectId(words)
+    const records: (Hit & { rank: number })[] = []
+    for (const { row, name, info } of directory) {
+      if (row.label === "论文" && ref) {
+        if (row.refs?.includes(ref)) records.push({ ...row, rank: 0 })
+      } else if (row.label === "番剧" && subject !== null) {
+        if (row.href === "/anime#subject=" + subject) records.push({ ...row, rank: 0 })
+      } else if (words.every((word) => name.includes(word) || info.includes(word))) {
+        const rank = name === phrase ? 0 : words.every((word) => name.includes(word)) ? 1 : 2
+        records.push({ ...row, rank })
+      }
+    }
     for (const [label, rows] of [
       ["笔记", blog],
       ["杂谈", chatter],
@@ -150,19 +163,22 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
       }
     }
     return records.sort((a, b) => a.rank - b.rank)
-  }, [query, library, anime, blog, chatter, mobile])
-  const trail: Hit[] = recent.flatMap((item) => {
-    const hit = [...blog, ...chatter].find((note) => note.route === item.route)
-    if (!hit) return []
-    return [
-      {
-        title: hit.title,
-        info: item.heading,
-        label: "续读",
-        href: encodeURI(hit.route) + (item.anchor ? "#" + encodeURIComponent(item.anchor) : ""),
-      },
-    ]
-  })
+  }, [query, directory, blog, chatter])
+  const trail = useMemo(() => {
+    const notes = [...blog, ...chatter]
+    return recent.flatMap((item) => {
+      const hit = notes.find((note) => note.route === item.route)
+      if (!hit) return []
+      return [
+        {
+          title: hit.title,
+          info: item.heading,
+          label: "续读",
+          href: encodeURI(hit.route) + (item.anchor ? "#" + encodeURIComponent(item.anchor) : ""),
+        },
+      ]
+    })
+  }, [recent, blog, chatter])
   const sections = navigationLinks.filter((x) => !mobile || x.href !== "/projects")
   const typed = !!query.trim()
   // Highlight literal matches without rewriting the displayed spelling.

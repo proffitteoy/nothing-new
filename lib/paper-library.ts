@@ -97,6 +97,10 @@ export function paperCitation(paper: ZoteroPaper) {
     .trim()
 }
 
+export function publicPaperRefs(paper: LibraryPaper) {
+  return paper.refs.filter((ref) => ref.startsWith("doi:") || ref.startsWith("arxiv:"))
+}
+
 export function paperSearchText(paper: LibraryPaper) {
   return [
     paper.title,
@@ -105,16 +109,20 @@ export function paperSearchText(paper: LibraryPaper) {
     paper.doi,
     paper.arxiv,
     ...paper.collections.map((item) => item.name),
-    ...paper.refs.filter((ref) => ref.startsWith("doi:") || ref.startsWith("arxiv:")),
+    ...publicPaperRefs(paper),
   ].join(" ")
 }
 
-export function createPaperSearch(query: string) {
+export function paperSearchRef(query: string) {
   const input = query
     .trim()
     .replace(/^arxiv:\s*/i, "arxiv:")
     .replace(/[?#].*$/, "")
-  const ref = normalizePaperRef(input) ?? normalizePaperRef(`arxiv:${input}`)
+  return normalizePaperRef(input) ?? normalizePaperRef(`arxiv:${input}`)
+}
+
+export function createPaperSearch(query: string) {
+  const ref = paperSearchRef(query)
   // Match the entire canonical identifier, even if another paper shares its prefix.
   if (ref) return (text: string) => ` ${text} `.includes(` ${ref} `)
   const terms = searchTerms(query)

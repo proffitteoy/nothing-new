@@ -2,18 +2,22 @@ import type { AnimeItem } from "../../lib/anime/schema"
 import { normalizeAnimeScore } from "../../lib/anime/normalize"
 import { foldSearchText, searchTerms } from "../../lib/search"
 
+export function animeSubjectId(terms: string[]) {
+  // A bare number may be a year or part of a title. #42 is an explicit ID.
+  if (terms.length !== 1) return null
+  const subject = terms[0].match(
+    /^(?:#|(?:https?:\/\/)?(?:bgm\.tv|bangumi\.tv|chii\.in)\/subject\/)(\d+)\/?(?:[?#].*)?$/,
+  )
+  return subject ? Number(subject[1]) : null
+}
+
 export function searchAnime<
   T extends Pick<AnimeItem, "name" | "id" | "nameCn" | "tags" | "airDate">,
 >(items: T[], query: string) {
   const terms = searchTerms(query)
   if (!terms.length) return items
-  // A bare number may be a year or part of a title. #42 is an explicit ID.
-  const subject =
-    terms.length === 1 &&
-    terms[0].match(
-      /^(?:#|(?:https?:\/\/)?(?:bgm\.tv|bangumi\.tv|chii\.in)\/subject\/)(\d+)\/?(?:[?#].*)?$/,
-    )
-  if (subject) return items.filter((item) => item.id === Number(subject[1]))
+  const subject = animeSubjectId(terms)
+  if (subject !== null) return items.filter((item) => item.id === subject)
   return items.filter((item) => {
     const text = foldSearchText(
       [item.name, item.nameCn, item.airDate, ...(item.tags ?? [])].join(" "),
