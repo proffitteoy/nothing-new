@@ -934,6 +934,102 @@
     color: #f2dec3;
   }
 }
+.pad {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: none;
+  background: transparent;
+  color: #362a20;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.pad::backdrop {
+  background: transparent;
+}
+.pad canvas {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(88vw, 126dvh, 1780px);
+  height: auto;
+  aspect-ratio: 1438/817;
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+  opacity: 0;
+}
+.pad canvas[data-grid="true"] {
+  opacity: 1;
+  background:
+    radial-gradient(#aea58f88 1px, transparent 1.3px) center/2% 3.52%,
+    #fff9eb;
+}
+.pad canvas[data-eraser="true"] {
+  cursor: cell;
+}
+.pad .putBack,
+.markers {
+  border: 1px solid #fff4d594;
+  background: #fff5e3;
+  box-shadow: 0 4px 28px #190f0973;
+  border-radius: 42px;
+}
+.markers {
+  display: flex;
+  position: absolute;
+  left: 50%;
+  bottom: clamp(8px, 2.8dvh, 32px);
+  transform: translateX(-50%);
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  flex-wrap: wrap;
+  padding: 4px;
+}
+.pad button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  cursor: pointer;
+  color: inherit;
+}
+.pad button:is(:hover, [aria-pressed="true"]) {
+  background: #dfcaab;
+}
+.pad button:focus-visible {
+  outline-color: #a6541d;
+}
+.markers i {
+  display: block;
+  border-radius: 50%;
+  width: 21px;
+  height: 21px;
+}
+@media (max-height: 540px) {
+  .pad canvas {
+    width: min(82vw, 110dvh);
+    top: 44%;
+  }
+  .pad button {
+    width: 36px;
+    height: 36px;
+  }
+}
+@media (max-width: 510px) {
+  .markers {
+    width: 230px;
+    border-radius: 23px;
+  }
+}
 .items,
 .soundPanel {
   position: fixed;

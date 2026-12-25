@@ -4,7 +4,6 @@ import { memo, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import {
   Coffee,
-  Eraser,
   Frame,
   LampDesk,
   RotateCcw,
@@ -15,8 +14,15 @@ import {
   Minus,
   ChevronLeft,
   ChevronRight,
+  Undo2,
+  Redo2,
+  Eraser,
   Focus,
   MapPin,
+  Grid2X2,
+  Trash2,
+  Download,
+  Presentation,
 } from "lucide-react"
 import * as THREE from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
@@ -35,6 +41,11 @@ import { useHomeProjectState } from "../../components/HomeProjectNavigation"
 import { buildCabinWorld, clearRearWindow, floorOcclusion } from "../../lib/cabin-world"
 import { directWorldCamera, DESK_TARGET, OUTDOOR_FAR } from "../../lib/world-camera"
 
+const pens = [
+  ["朱红", "#a43722"],
+  ["松绿", "#16594f"],
+  ["靛蓝", "#264584"],
+] as const
 const frameTitle = "终将成为你"
 
 type RoomSceneProps = {
@@ -130,7 +141,33 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [lampOn, setLampOn] = useState(true)
   const [marked, setMarked] = useState(false)
+  const [canRedo, setCanRedo] = useState(false)
   const [pins, setPins] = useState(false)
+  const [pen, setPen] = useState<string>(pens[0][1])
+  const penColor = useRef<string>(pens[0][1])
+  const pad = useRef<HTMLDialogElement>(null)
+  const paper = useRef<HTMLCanvasElement>(null)
+  const writer = useRef<number | null>(null)
+  const [grid, setGrid] = useState(false)
+  const [weight, setWeight] = useState(1)
+  const tip = useRef(1)
+  const [canUndo, setCanUndo] = useState(false)
+  function selectPen(color: string) {
+    penColor.current = color
+    setPen(color)
+  }
+  const swatches = pens.map(([name, color]) => (
+    <button
+      key={name}
+      type="button"
+      title={name}
+      aria-label={name}
+      aria-pressed={pen === color}
+      onClick={() => selectPen(color)}
+    >
+      <i style={{ background: color }} />
+    </button>
+  ))
   const hint = useRef<HTMLDivElement>(null)
   const [held, setHeld] = useState("")
   const [bookNumber, setBookNumber] = useState<number | null>(null)
@@ -140,11 +177,14 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
   const controller = useRef<{
     update: () => void
     highlight: (id: RoomTarget | null) => void
-    activateDesk: (action: "lamp" | "coffee" | "erase") => void
+    activateDesk: (action: "lamp" | "coffee" | "erase" | "undo" | "redo") => void
     zoom: (delta: number) => void
     pickUp: (item: number | "frame") => void
     turn: (x: number, y: number) => void
     putBack: () => void
+    openBoard: () => void
+    stroke: (u: number, v: number, event: PointerEvent) => void
+    lift: () => void
   } | null>(null)
 
   useEffect(() => {
@@ -252,6 +292,12 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     let liftProgress = 0
     let returning = false
     let warmedAt = -Infinity
+    let inkTimer: ReturnType<typeof setTimeout>
+    function showInkTools() {
+      clearTimeout(inkTimer)
+      host!.dataset.writing = "true"
+      inkTimer = setTimeout(() => delete host!.dataset.writing, 6000)
+    }
     const camera = new THREE.PerspectiveCamera(47, 1, 0.05, 700)
     const controls = new OrbitControls(camera, canvas)
     controls.enablePan = false
@@ -584,7 +630,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           0.625 * dark,
           0.176 * dark,
           0.26 * dark,
-          0,
+          pad.current?.open ? Math.max(dark, pose.shade * 0.45) : 0,
         )
         daylight.intensity = sunIntensity * (1 - 0.74 * pose.shade) * (0.139 + 0.861 * light)
         scene.environmentIntensity =
@@ -691,7 +737,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         daylight.visible = !outdoors
         taskLight.visible = !outdoors
         renderer.info.reset()
-        renderer.render(scene, camera)
+        const view =
+          pad.current?.open && ink && paper.current
+            ? ink.camera(canvas!.getBoundingClientRect(), paper.current.getBoundingClientRect())
+            : camera
+        renderer.render(scene, view)
         if (!reportedReady) {
           reportedReady = true
           latest.current.onReady()
@@ -703,11 +753,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         canvas!.dataset.drawCalls = String(renderer.info.render.calls)
         canvas!.dataset.renderScale = renderer.getPixelRatio().toFixed(2)
         canvas!.dataset.renderFrames = String(Number(canvas!.dataset.renderFrames ?? 0) + 1)
-        canvas!.dataset.cameraPosition = camera.position
+        canvas!.dataset.cameraPosition = view.position
           .toArray()
           .map((n) => n.toFixed(5))
           .join(",")
-        canvas!.dataset.cameraQuaternion = camera.quaternion
+        canvas!.dataset.cameraQuaternion = view.quaternion
           .toArray()
           .map((n) => n.toFixed(6))
           .join(",")
@@ -767,7 +817,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         returnStarted = performance.now()
       }
       previousFree = free
-      controls.enabled = interactive && !carried
+      controls.enabled = interactive && !carried && !pad.current?.open
       controls.enableZoom = free
       controls.enableDamping = !isReduced()
       canvas!.style.touchAction = mobile && !free ? "pan-y" : "none"
@@ -843,7 +893,28 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function playSound(detail: CabinSound) {
       scrollRoot?.dispatchEvent(new CustomEvent("home-sound", { detail }))
     }
-    function activateDesk(action: "lamp" | "coffee" | "erase") {
+    function syncInk() {
+      setMarked(!!ink?.marked)
+      setCanUndo(!!ink?.canUndo)
+      setCanRedo(!!ink?.canRedo)
+      schedule()
+    }
+    function stroke(u: number, v: number, event: PointerEvent) {
+      const pressure = event.pointerType === "pen" ? 0.28 + 1.44 * event.pressure : 1
+      const color = penColor.current
+      ink ??= whiteboardInk(scene, paper.current!)
+      ink.draw(u, v, color, (color ? [4, 8, 14][tip.current] : 44) * pressure)
+      syncInk()
+    }
+    function openBoard() {
+      ink ??= whiteboardInk(scene, paper.current!)
+      ink.lift()
+      highlight(null)
+      if (hint.current) hint.current.hidden = true
+      pad.current?.showModal()
+      update()
+    }
+    function activateDesk(action: "lamp" | "coffee" | "erase" | "undo" | "redo") {
       if (latest.current.paused || carried || navigationRef.current.progress.current >= 0) return
       if (action === "lamp") {
         lit = !lit
@@ -855,9 +926,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           warmedAt = visibleTime
         }
         playSound("coffee")
-      } else if (action === "erase") {
-        ink?.clear()
-        setMarked(false)
+      } else if (ink) {
+        showInkTools()
+        if (action === "erase") ink.clear()
+        else ink[action]()
+        syncInk()
       }
       schedule()
     }
@@ -953,9 +1026,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       if (drawing) {
         // Whiteboard strokes take priority over OrbitControls on this surface.
         event.stopImmediatePropagation()
-        ink ??= whiteboardInk(scene)
-        ink.draw(item.u, item.v)
-        setMarked(true)
+        showInkTools()
+        // A tap brings the board closer. Only a drag commits ink.
         canvas!.dataset.projectNavigationBlocked = "true"
         schedule()
       }
@@ -980,11 +1052,17 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const view = playableWorld()
       if (pointerDown && pointerDown.id === event.pointerId) {
         if (pointerDown.gesture === "draw") {
+          if (!dragged) {
+            if (Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) < 3) return
+            dragged = true
+            const start = pointerDown.item
+            if (start && typeof start !== "string" && start.action === "draw")
+              stroke(start.u, start.v, event)
+          }
           const item = roomHit()
-          if (item && typeof item !== "string" && item.action === "draw") {
-            ink?.draw(item.u, item.v)
-            schedule()
-          } else ink?.lift()
+          if (item && typeof item !== "string" && item.action === "draw")
+            stroke(item.u, item.v, event)
+          else ink?.lift()
           return
         }
         const distance = Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y)
@@ -1009,6 +1087,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       }
       if (event.pointerType === "mouse" && !pointerDown && !latest.current.paused) {
         const item = roomHit()
+        if (ink && item && typeof item !== "string" && item.action === "draw") showInkTools()
         highlight(typeof item === "string" ? item : null)
         const label = hint.current
         if (label) {
@@ -1018,7 +1097,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
               text = item.title + (item.book ? " · " + item.book.author : "")
             if (item.action === "lamp") text = lit ? "关灯" : "开灯"
             if (item.action === "coffee") text = "热咖啡"
-            if (item.action === "erase") text = "板擦"
+            if (item.action === "erase" && ink?.marked) text = "板擦"
           }
           label.hidden = !text
           if (text) {
@@ -1040,6 +1119,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
     function up(event: PointerEvent) {
       if (pointerDown?.id !== event.pointerId) return
+      if (pointerDown.gesture === "draw" && !dragged && !latest.current.paused) openBoard()
       if (pointerDown.gesture === "select" && !dragged && !latest.current.paused) {
         // Resolve the object on press. The camera may have moved by release.
         const item = pointerDown.item
@@ -1054,6 +1134,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function finishGesture() {
       if (pointerDown?.gesture === "draw") {
         ink?.lift()
+        showInkTools()
         delete canvas!.dataset.projectNavigationBlocked
       }
       pointerDown = null
@@ -1113,11 +1194,42 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function change() {
       schedule()
     }
-    controller.current = { update, highlight, activateDesk, pickUp, turn, zoom, putBack }
+    function editBoard(event: KeyboardEvent) {
+      if (
+        !(event.ctrlKey || event.metaKey) ||
+        !ink ||
+        (!pad.current?.open && document.querySelector("dialog[open]")) ||
+        carried ||
+        latest.current.paused ||
+        navigationRef.current.progress.current > -0.95 ||
+        event.altKey ||
+        (event.target as Element)?.closest?.("input,textarea,select,[contenteditable]")
+      )
+        return
+      const key = event.key.toLowerCase()
+      if (key !== "z" && key !== "y") return
+      const redo = key === "y" || event.shiftKey
+      if (!(redo ? ink.canRedo : ink.canUndo)) return
+      event.preventDefault()
+      activateDesk(redo ? "redo" : "undo")
+    }
+    controller.current = {
+      update,
+      highlight,
+      activateDesk,
+      pickUp,
+      turn,
+      zoom,
+      putBack,
+      openBoard,
+      stroke,
+      lift: () => ink?.lift(),
+    }
     // Reduced-motion frames normally sleep. Refresh for clock and weather changes.
     const clockTimer = window.setInterval(() => {
       if (isReduced() && !document.hidden) schedule()
     }, 60000)
+    window.addEventListener("keydown", editBoard)
     controls.addEventListener("change", change)
     const scrollRoot = document.getElementById("app-scroll-root")
     scrollRoot?.addEventListener("home-project-frame", schedule)
@@ -1340,6 +1452,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     return () => {
       disposed = true
       clearTimeout(riverTimer)
+      clearTimeout(inkTimer)
       clearTimeout(idleTimer)
       cancelAnimationFrame(frame)
       observer.disconnect()
@@ -1347,6 +1460,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       controls.removeEventListener("change", change)
       controls.dispose()
       window.clearInterval(clockTimer)
+      window.removeEventListener("keydown", editBoard)
       controller.current = null
       carried?.putBack()
       canvas.removeEventListener("pointerdown", down, true)
@@ -1389,11 +1503,18 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
   }, [])
 
+  function write(event: PointerEvent) {
+    const bounds = paper.current!.getBoundingClientRect()
+    const u = (event.clientX - bounds.left) / bounds.width
+    const v = (event.clientY - bounds.top) / bounds.height
+    if (u < 0 || u > 1 || v < 0 || v > 1) controller.current?.lift()
+    else controller.current?.stroke(u, v, event)
+  }
   function browse(step: number) {
     if (bookNumber !== null)
       controller.current?.pickUp((bookNumber + step + bookshelf.length) % bookshelf.length)
   }
-  function boardAction(action: "lamp" | "coffee" | "erase") {
+  function boardAction(action: "lamp" | "coffee" | "erase" | "undo" | "redo") {
     controller.current?.activateDesk(action)
   }
   return (
@@ -1414,6 +1535,133 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       />
       <div className={styles.objectHint} ref={hint} hidden />
       {navigation.sceneStatus === "ready" && <CabinSounds />}
+      <dialog
+        ref={pad}
+        className={styles.pad}
+        data-home-project-controls
+        aria-label="白板"
+        onClose={() => {
+          writer.current = null
+          controller.current?.lift()
+          controller.current?.update()
+        }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) e.currentTarget.close()
+        }}
+      >
+        <button
+          type="button"
+          className={styles.putBack}
+          aria-label="退出白板"
+          title="退出白板 (Esc)"
+          onClick={() => pad.current?.close()}
+        >
+          <X size={21} />
+        </button>
+        <canvas
+          ref={paper}
+          aria-label="白板笔迹"
+          data-grid={grid}
+          data-eraser={!pen}
+          onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0 || writer.current !== null) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            writer.current = e.pointerId
+            write(e.nativeEvent)
+          }}
+          onPointerMove={(e) => {
+            if (writer.current !== e.pointerId) return
+            const batch = e.nativeEvent.getCoalescedEvents?.()
+            if (batch?.length) batch.forEach(write)
+            else write(e.nativeEvent)
+          }}
+          onLostPointerCapture={(e) => {
+            if (writer.current !== e.pointerId) return
+            writer.current = null
+            controller.current?.lift()
+          }}
+        />
+        <div className={styles.markers} role="group" aria-label="白板工具">
+          {swatches}
+          <button
+            type="button"
+            aria-label="调整笔宽"
+            title={["细笔", "中笔", "粗笔"][weight]}
+            onClick={() => {
+              tip.current = (tip.current + 1) % 3
+              setWeight(tip.current)
+            }}
+          >
+            <i
+              style={{ background: "currentColor", width: 6 + weight * 4, height: 6 + weight * 4 }}
+            />
+          </button>
+          <button
+            type="button"
+            title="局部橡皮"
+            aria-label="局部橡皮"
+            aria-pressed={!pen}
+            onClick={() => selectPen("")}
+          >
+            <Eraser size={19} />
+          </button>
+          <button
+            type="button"
+            title="撤销 (Ctrl Z)"
+            aria-label="撤销"
+            disabled={!canUndo}
+            onClick={() => boardAction("undo")}
+          >
+            <Undo2 size={19} />
+          </button>
+          <button
+            type="button"
+            title="重做 (Ctrl Y)"
+            aria-label="重做"
+            disabled={!canRedo}
+            onClick={() => boardAction("redo")}
+          >
+            <Redo2 size={19} />
+          </button>
+          <button
+            type="button"
+            title="清空笔迹"
+            aria-label="清空笔迹"
+            disabled={!marked}
+            onClick={() => boardAction("erase")}
+          >
+            <Trash2 size={18} />
+          </button>
+          <button
+            type="button"
+            title="空白点阵纸"
+            aria-label="空白点阵纸"
+            aria-pressed={grid}
+            onClick={() => setGrid(!grid)}
+          >
+            <Grid2X2 size={18} />
+          </button>
+          <button
+            type="button"
+            title="导出笔迹 PNG"
+            aria-label="导出笔迹"
+            disabled={!marked}
+            onClick={() => {
+              paper.current?.toBlob((blob) => {
+                if (!blob) return
+                const url = URL.createObjectURL(blob)
+                const link = document.createElement("a")
+                link.download = "白板笔迹.png"
+                link.href = url
+                link.click()
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+              })
+            }}
+          >
+            <Download size={18} />
+          </button>
+        </div>
+      </dialog>
       <dialog
         className={styles.inspect}
         data-book={bookNumber !== null ? bookNumber + 1 : undefined}
@@ -1589,14 +1837,46 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
                 <Frame size={16} />
                 相框
               </button>
-              {marked && (
-                <button type="button" onClick={() => boardAction("erase")}>
-                  <Eraser size={16} />
-                  擦除笔迹
-                </button>
-              )}
+              <button type="button" onClick={() => controller.current?.openBoard()}>
+                <Presentation size={16} />
+                白板
+              </button>
+              <div role="group" aria-label="白板笔色">
+                {swatches}
+              </div>
             </div>
           </div>
+          {(canUndo || canRedo) && (
+            <div className={styles.inkActions} data-home-project-controls>
+              <button
+                type="button"
+                aria-label="撤销"
+                title="撤销 (Ctrl Z)"
+                disabled={!canUndo}
+                onClick={() => boardAction("undo")}
+              >
+                <Undo2 size={17} />
+              </button>
+              <button
+                type="button"
+                aria-label="重做"
+                title="重做 (Ctrl Y)"
+                disabled={!canRedo}
+                onClick={() => boardAction("redo")}
+              >
+                <Redo2 size={17} />
+              </button>
+              <button
+                type="button"
+                aria-label="擦除笔迹"
+                title="擦除笔迹"
+                disabled={!marked}
+                onClick={() => boardAction("erase")}
+              >
+                <Eraser size={17} />
+              </button>
+            </div>
+          )}
         </>
       )}
       <svg className={styles.leaders} aria-hidden="true">

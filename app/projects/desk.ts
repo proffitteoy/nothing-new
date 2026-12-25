@@ -200,18 +200,18 @@ export function deskHit(mesh: THREE.Mesh, point: THREE.Vector3, writing: boolean
   return null
 }
 
-// A transparent sheet in front of the printed board. Erasing never
-// modifies the original atlas shared with the rest of the room.
-export function whiteboardInk(scene: THREE.Scene) {
-  const sheet = document.createElement("canvas")
-  sheet.width = 1024
+// The scene and the enlarged board share a single transparent sheet. The
+// printed formulae remain in the original atlas, separate from personal ink.
+export function whiteboardInk(scene: THREE.Scene, sheet: HTMLCanvasElement) {
+  sheet.width = 1600
   sheet.height = Math.round((sheet.width * boardHeight) / boardWidth)
   const pen = sheet.getContext("2d")!
-  pen.lineWidth = 7
   pen.lineCap = "round"
-  pen.strokeStyle = "#b33923"
+  pen.lineJoin = "round"
   const map = new THREE.CanvasTexture(sheet)
   map.colorSpace = THREE.SRGBColorSpace
+  map.generateMipmaps = false
+  map.minFilter = THREE.LinearFilter
   const layer = new THREE.Mesh(
     new THREE.PlaneGeometry(boardWidth, boardHeight),
     new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }),
@@ -220,26 +220,87 @@ export function whiteboardInk(scene: THREE.Scene) {
   layer.position.z += 0.0015
   layer.name = "whiteboard-ink"
   scene.add(layer)
-  let last: THREE.Vector2 | null = null
+  // Store points and pressure instead of a full bitmap per step. A null
+  // entry clears the sheet. Undoing it restores all preceding strokes.
+  type Stroke = { color: string; points: number[] }
+  const history: (Stroke | null)[] = []
+  const undone: (Stroke | null)[] = []
+  let line: Stroke | undefined
+  function segment(stroke: Stroke, i: number) {
+    const { color, points: p } = stroke
+    pen.globalCompositeOperation = color ? "source-over" : "destination-out"
+    pen.strokeStyle = color || "#000"
+    pen.lineWidth = p[i + 2]
+    pen.beginPath()
+    pen.moveTo(i ? p[i - 3] : p[i] - 0.1, i ? p[i - 2] : p[i + 1])
+    pen.lineTo(p[i], p[i + 1])
+    pen.stroke()
+  }
+  function repaint() {
+    line = undefined
+    pen.clearRect(0, 0, sheet.width, sheet.height)
+    for (let k = history.lastIndexOf(null) + 1; k < history.length; k++) {
+      const stroke = history[k]!
+      for (let i = 0; i < stroke.points.length; i += 3) segment(stroke, i)
+    }
+    layer.visible = !!history.at(-1)
+    map.needsUpdate = true
+  }
+  layer.visible = false
+  const closeup = new THREE.PerspectiveCamera(40, 1, 0.02, 15)
   return {
-    draw(u: number, v: number) {
-      const x = u * sheet.width,
-        y = v * sheet.height
-      pen.beginPath()
-      pen.moveTo(last?.x ?? x, last?.y ?? y)
-      pen.lineTo(x, y)
-      pen.stroke()
-      last = new THREE.Vector2(x, y)
+    camera(frame: DOMRect, surface: DOMRect) {
+      // Match a front-on camera to the hit area in CSS pixels, even when
+      // the site scrollbar changes the width of the WebGL canvas.
+      const pixel = boardWidth / surface.width
+      closeup.aspect = frame.width / frame.height
+      closeup.position.copy(layer.position)
+      closeup.position.x +=
+        (frame.left + frame.width / 2 - surface.left - surface.width / 2) * pixel
+      closeup.position.y +=
+        (surface.top + surface.height / 2 - frame.top - frame.height / 2) * pixel
+      closeup.position.z +=
+        (pixel * frame.height) / (2 * Math.tan(THREE.MathUtils.degToRad(closeup.fov / 2)))
+      closeup.updateProjectionMatrix()
+      return closeup
+    },
+    get marked() {
+      return !!history.at(-1)
+    },
+    get canUndo() {
+      return !!history.length
+    },
+    get canRedo() {
+      return !!undone.length
+    },
+    draw(u: number, v: number, color: string, width: number) {
+      if (!line) {
+        if (!color && !this.marked) return
+        line = { color, points: [] }
+        history.push(line)
+        undone.length = 0
+      }
+      const i = line.points.push(u * sheet.width, v * sheet.height, width) - 3
+      segment(line, i)
       map.needsUpdate = true
       layer.visible = true
     },
     lift() {
-      last = null
+      line = undefined
+    },
+    undo() {
+      if (history.length) undone.push(history.pop()!)
+      repaint()
+    },
+    redo() {
+      if (undone.length) history.push(undone.pop()!)
+      repaint()
     },
     clear() {
-      last = null
-      pen.clearRect(0, 0, sheet.width, sheet.height)
-      layer.visible = false
+      if (!this.marked) return
+      history.push(null)
+      undone.length = 0
+      repaint()
     },
   }
 }
