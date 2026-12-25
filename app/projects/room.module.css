@@ -157,22 +157,29 @@
   color: var(--muted);
   border-color: var(--line);
 }
-.hotspot:not(:hover, :focus-visible, [data-active="true"]) .dot {
-  color: transparent;
-  width: 9px;
-  height: 9px;
-  border: 1px solid #fff9e4;
-  background: #fbdd97;
-  box-shadow:
-    0 0 0 3px #2d302b57,
-    0 1px 6px #15160f4a;
+.hotspot:not(:hover, :focus-visible, [data-active="true"]) .dot,
+.leaders {
+  opacity: 0;
 }
-.hotspot:hover .dot,
-.hotspot:focus-visible .dot,
-.hotspot[data-active="true"] .dot {
-  background: var(--surface);
-  color: var(--ink);
-  scale: 1.12;
+.scene[data-pins="true"] .leaders,
+.scene:has(.hotspot:focus-visible) .leaders,
+.scene[data-pins="true"] .hotspot .dot {
+  opacity: 1;
+}
+.dot,
+.lifeHotspot .dot {
+  border: 1px solid #ffe9beab;
+  background: #292018d9;
+  color: #fff1ce;
+  box-shadow: 0 2px 8px #1c0f0840;
+  transition:
+    opacity 0.18s,
+    scale 0.18s;
+}
+.hotspot:is(:hover, :focus-visible, [data-active="true"]) .dot {
+  color: #432914;
+  background: #ffe1a5;
+  scale: 1.13;
 }
 .hotspotLabel {
   position: absolute;
@@ -180,17 +187,29 @@
   bottom: 44px;
   display: none;
   width: max-content;
-  max-width: 190px;
-  transform: translateX(-50%);
+  max-width: 188px;
+  transform: translateX(calc(-50% + var(--label-offset, 0px)));
+}
+.hotspot[data-below] .hotspotLabel {
+  top: 44px;
+  bottom: auto;
+}
+.hotspotLabel,
+.objectHint {
   padding: 9px 13px;
   text-align: left;
-  border: 1px solid var(--line);
-  border-radius: 0;
-  border-bottom: 2px solid var(--pink);
-  color: var(--ink);
-  background: var(--surface);
-  box-shadow: 0 4px 14px #1419230a;
+  border: 1px solid #f5dcad55;
+  border-radius: 5px;
+  color: #fff5dc;
+  background: #231c15eb;
+  box-shadow: 0 5px 14px #20150d36;
   pointer-events: none;
+}
+.objectHint {
+  position: absolute;
+  z-index: 4;
+  max-width: min(300px, 80%);
+  font-size: 13px;
 }
 .hotspotLabel strong {
   display: block;
@@ -199,7 +218,7 @@
 .hotspotLabel small {
   display: block;
   margin-top: 3px;
-  color: var(--muted);
+  color: #e0c8a3;
   font-size: 11px;
 }
 .hotspot:hover .hotspotLabel,
@@ -668,9 +687,9 @@
   overflow: visible;
 }
 .leaders line {
-  stroke: var(--muted);
-  stroke-width: 1;
-  opacity: 0.7;
+  stroke: #ffeaba;
+  stroke-width: 1.25;
+  opacity: 0.86;
 }
 
 .directoryBody h2 {
@@ -1118,67 +1137,5 @@
   .scene *,
   .scene::after {
     transition: none !important;
-  }
-}
-.deskTools {
-  display: none;
-  position: absolute;
-  left: 24px;
-  bottom: 80px;
-  gap: 2px;
-  padding: 2px;
-  background: var(--surface);
-  border-block: 1px solid var(--line);
-  color: var(--ink);
-  font: 13px/1.2 var(--ui-font);
-}
-:global([data-home-project-stage="room"]) .deskTools {
-  display: flex;
-}
-.deskTools :is(button, span) {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 44px;
-  padding: 0 12px;
-}
-.deskTools button {
-  cursor: pointer;
-}
-.deskTools button:hover,
-.deskTools button:focus-visible {
-  color: var(--accent);
-  background: var(--site-wash);
-}
-.deskTools [aria-pressed="true"] svg {
-  color: #a04a19;
-  fill: #f9c46d;
-}
-.deskTools span {
-  color: var(--muted);
-  font-size: 12px;
-}
-@media (max-width: 690px) {
-  .deskTools span,
-  .inspect span {
-    display: none;
-  }
-}
-@media (max-width: 600px) {
-  .sceneTools {
-    right: 8px;
-  }
-  .deskTools {
-    left: 8px;
-    /* Leave room for both view controls when the eraser appears. */
-    max-width: calc(100% - 120px);
-    flex-wrap: wrap;
-  }
-  .deskTools button svg {
-    display: none;
-  }
-  .deskTools button {
-    padding: 0 6px;
-    gap: 4px;
   }
 }
