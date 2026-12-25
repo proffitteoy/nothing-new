@@ -640,3 +640,63 @@ input[type="range"]::-webkit-slider-thumb {
     display: none;
   }
 }
+
+.anime-scores {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 4px 2px;
+  gap: 4px;
+  background: linear-gradient(var(--site-line), var(--site-line)) 0 calc(100% - 32px) / 100% 1px
+    no-repeat;
+}
+.anime-scores button {
+  min-width: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--site-accent);
+  font: 14px/1.5 var(--journal-ui);
+  cursor: pointer;
+}
+.anime-scores button:focus-visible {
+  outline-offset: -1px;
+}
+.anime-scores i {
+  display: block;
+  width: 18px;
+  margin-top: 3px;
+  border-radius: 3px 3px 0 0;
+  background: repeating-linear-gradient(-40deg, currentColor 0 2px, transparent 2px 4px);
+  border: 1px solid currentColor;
+}
+.anime-scores span {
+  color: var(--site-muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.anime-scores strong {
+  height: 28px;
+  padding-top: 4px;
+}
+.anime-scores button:is(:hover, [aria-pressed="true"]) {
+  color: var(--journal-rust);
+}
+.anime-scores button:is(:hover, [aria-pressed="true"]) i {
+  background: currentColor;
+}
+@media (max-width: 950px) {
+  .anime-masthead {
+    flex-wrap: wrap;
+  }
+  .anime-scores {
+    order: 1;
+    width: 100%;
+  }
+  .anime-scores button {
+    flex: 1;
+  }
+}

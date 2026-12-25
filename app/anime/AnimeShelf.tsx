@@ -106,6 +106,7 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
     () => groupAnimeByScore(snapshot.items.filter((item) => item.status === "watched")),
     [snapshot.items],
   )
+  const peak = Math.max(1, ...scores.map((group) => group.items.length))
   const matches = useMemo(
     () =>
       searchAnime(snapshot.items, query).filter((item) => {
@@ -180,7 +181,7 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
 
   return (
     <main data-page-palette="anime" className="journal-page">
-      <header className="journal-plate">
+      <header className="journal-plate anime-masthead">
         <div>
           <h1 className="journal-title">番剧</h1>
           <div className="journal-heading">
@@ -194,6 +195,29 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
             )}
           </div>
         </div>
+        {scores.length > 0 && (
+          <div className="anime-scores" role="group" aria-label="看过的番剧评分分布">
+            {scores.map(({ score, items }) => {
+              const value = String(score ?? "unrated")
+              const label =
+                (score === null ? "未评分" : score + " 分") + "，" + items.length + " 部"
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={filter === value}
+                  onClick={() => update(query, filter === value ? "all" : value)}
+                >
+                  <span>{items.length}</span>
+                  <i style={{ height: Math.max(3, (items.length / peak) * 52) }} />
+                  <strong>{score ?? "未评"}</strong>
+                </button>
+              )
+            })}
+          </div>
+        )}
         <span aria-hidden="true" className="journal-sketch" />
       </header>
       <div
