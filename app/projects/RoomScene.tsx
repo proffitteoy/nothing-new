@@ -11,6 +11,12 @@ import {
   PencilLine,
   RotateCcw,
   RotateCw,
+  X,
+  Plus,
+  Minus,
+  ChevronLeft,
+  ChevronRight,
+  Focus,
 } from "lucide-react"
 import * as THREE from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
@@ -22,7 +28,7 @@ import { compileScene, preloadRoomAssets, preloadRoomLight } from "./room-preloa
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { lifeObjects, projects, roomTargets, type RoomTarget } from "./projects"
 import { coffeeSteam, deskHit, findBooks, takeFromDesk, whiteboardInk, windowLights } from "./desk"
-import { bookshelf, printSpines } from "./books"
+import { bookshelf, printSpines, subject } from "./books"
 import styles from "./room.module.css"
 import CabinSounds, { type CabinSound } from "../../components/CabinSounds"
 import { useHomeProjectState } from "../../components/HomeProjectNavigation"
@@ -133,6 +139,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     update: () => void
     highlight: (id: RoomTarget | null) => void
     activateDesk: (action: "lamp" | "coffee" | "erase") => void
+    zoom: (delta: number) => void
     pickUp: (item: number | "frame") => void
     turn: (x: number, y: number) => void
     putBack: () => void
@@ -296,6 +303,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     let animateUntil = 0
     let highlighted: RoomTarget | null = null
     let mobile = false
+    const wideView = window.matchMedia("(min-width: 800px) and (min-aspect-ratio: 5/4)")
     const media = window.matchMedia("(max-width: 767px), (pointer: coarse)")
     const ray = new THREE.Raycaster()
     const pointer = new THREE.Vector2()
@@ -597,7 +605,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       if (carried) {
         const step = isReduced() ? 1 : dt / 0.36
         liftProgress = THREE.MathUtils.clamp(liftProgress + (returning ? -step : step), 0, 1)
-        carried.place(camera, THREE.MathUtils.smootherstep(liftProgress, 0, 1))
+        carried.place(camera, THREE.MathUtils.smootherstep(liftProgress, 0, 1), wideView.matches)
         changing ||= returning || liftProgress < 1
         if (returning && liftProgress === 0) {
           finishInspection()
@@ -872,6 +880,12 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       carried.rotation.x = THREE.MathUtils.clamp(carried.rotation.x + y, -Math.PI / 2, Math.PI / 2)
       schedule()
     }
+    function zoom(delta: number) {
+      if (!carried || returning) return
+      if (!delta) carried.reset()
+      else carried.zoom = THREE.MathUtils.clamp(carried.zoom + delta, 0.68, 1.27)
+      schedule()
+    }
     function putBack() {
       returning = true
       schedule()
@@ -1071,7 +1085,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function change() {
       schedule()
     }
-    controller.current = { update, highlight, activateDesk, pickUp, turn, putBack }
+    controller.current = { update, highlight, activateDesk, pickUp, turn, zoom, putBack }
     // Reduced-motion frames normally sleep. Refresh for clock and weather changes.
     const clockTimer = window.setInterval(() => {
       if (isReduced() && !document.hidden) schedule()
@@ -1347,6 +1361,10 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
   }, [])
 
+  function browse(step: number) {
+    if (bookNumber !== null)
+      controller.current?.pickUp((bookNumber + step + bookshelf.length) % bookshelf.length)
+  }
   return (
     <div ref={hostRef} className={styles.scene} data-unified-scene inert={props.paused}>
       <canvas
@@ -1360,16 +1378,29 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       {navigation.sceneStatus === "ready" && <CabinSounds />}
       <dialog
         className={styles.inspect}
+        data-book={bookNumber !== null ? bookNumber + 1 : undefined}
         ref={inspection}
         aria-label={held || "查看物件"}
         onCancel={(event) => {
           event.preventDefault()
           controller.current?.putBack()
         }}
+        onWheel={(event) => {
+          if (!event.ctrlKey && event.deltaY)
+            controller.current?.zoom(-Math.sign(event.deltaY) * 0.07)
+        }}
+        onDoubleClick={(event) => {
+          if (event.target === event.currentTarget) controller.current?.zoom(0)
+        }}
         onKeyDown={(event) => {
           event.stopPropagation()
-          if (event.target instanceof HTMLSelectElement) return
-          if (event.key.startsWith("Arrow")) {
+          if (event.key === "PageUp" || event.key === "PageDown") {
+            event.preventDefault()
+            browse(event.key === "PageUp" ? -1 : 1)
+          } else if (["+", "=", "-", "0"].includes(event.key) && !event.ctrlKey && !event.metaKey) {
+            event.preventDefault()
+            controller.current?.zoom(event.key === "0" ? 0 : event.key === "-" ? -0.1 : 0.1)
+          } else if (event.key.startsWith("Arrow")) {
             event.preventDefault()
             controller.current?.turn(
               event.key === "ArrowLeft" ? -0.22 : event.key === "ArrowRight" ? 0.22 : 0,
@@ -1394,42 +1425,90 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           drag.current = null
         }}
       >
-        <div data-home-project-controls>
-          {bookNumber !== null ? (
-            <select
-              aria-label="选择书架上的书"
-              value={bookNumber}
-              onChange={(event) => controller.current?.pickUp(Number(event.target.value))}
-            >
-              {bookshelf.map(([title, author], i) => (
-                <option key={i} value={i}>
-                  {String(i + 1).padStart(2, "0")}　{title} · {author}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <strong>{held}</strong>
+        <div className={styles.inspectionTitle} aria-live="polite">
+          {bookNumber !== null && (
+            <small>
+              {subject(bookNumber)}　·　{String(bookNumber + 1).padStart(2, "0")} /{" "}
+              {bookshelf.length}
+            </small>
           )}
-          <span>拖动或用方向键旋转</span>
+          <strong>{held}</strong>
+          {bookNumber !== null && <span>{bookshelf[bookNumber][1]}</span>}
+        </div>
+        <button
+          type="button"
+          className={styles.putBack}
+          onClick={() => controller.current?.putBack()}
+          aria-label="放回"
+          title="放回 (Esc)"
+        >
+          <X size={21} />
+        </button>
+        {bookNumber !== null && (
+          <>
+            <button
+              type="button"
+              className={styles.prev}
+              aria-label="上一本"
+              title="上一本 (Page Up)"
+              onClick={() => browse(-1)}
+            >
+              <ChevronLeft />
+            </button>
+            <button
+              type="button"
+              className={styles.next}
+              aria-label="下一本"
+              title="下一本 (Page Down)"
+              onClick={() => browse(1)}
+            >
+              <ChevronRight />
+            </button>
+          </>
+        )}
+        <div className={styles.inspectionBar} data-home-project-controls>
           <button
             type="button"
             aria-label="向左转"
+            title="向左转"
             onClick={() => controller.current?.turn(-Math.PI / 4, 0)}
           >
-            <RotateCcw size={17} aria-hidden />
+            <RotateCcw size={17} />
+          </button>
+          <button
+            type="button"
+            aria-label="缩小"
+            title="缩小"
+            onClick={() => controller.current?.zoom(-0.1)}
+          >
+            <Minus size={17} />
+          </button>
+          <button
+            type="button"
+            aria-label="复位"
+            title="复位 (0)"
+            onClick={() => controller.current?.zoom(0)}
+          >
+            <Focus size={18} />
+          </button>
+          <button
+            type="button"
+            aria-label="放大"
+            title="放大"
+            onClick={() => controller.current?.zoom(0.1)}
+          >
+            <Plus size={17} />
           </button>
           <button
             type="button"
             aria-label="向右转"
+            title="向右转"
             onClick={() => controller.current?.turn(Math.PI / 4, 0)}
           >
-            <RotateCw size={17} aria-hidden />
+            <RotateCw size={17} />
           </button>
           {held === frameTitle && <Link href="/anime">看番剧</Link>}
           {held === "研究笔记" && <Link href="/blog">读笔记</Link>}
-          <button type="button" onClick={() => controller.current?.putBack()} title="Esc">
-            放回
-          </button>
         </div>
       </dialog>
       {navigation.sceneStatus === "ready" && !held && (

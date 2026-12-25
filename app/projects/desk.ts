@@ -113,22 +113,45 @@ export function takeFromDesk(source: THREE.Mesh, book?: ReturnType<typeof findBo
   if (cover) object.add(cover)
   const shade = new THREE.Mesh(
     new THREE.PlaneGeometry(8, 8),
-    new THREE.MeshBasicMaterial({ color: 0x101c29, transparent: true, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0x100f0d, transparent: true, depthWrite: false }),
   )
   shade.renderOrder = 100
-  const rotation = new THREE.Euler(-0.12, book ? -1.08 : -0.1, 0, "YXZ")
+  const rotation = new THREE.Euler(
+    book ? -0.02 : -0.06,
+    book ? -Math.PI / 2 + 0.124 : -0.1,
+    0,
+    "YXZ",
+  )
+  const initial = rotation.clone()
   const turn = new THREE.Quaternion()
   return {
     object,
     shade,
     rotation,
-    place(camera: THREE.PerspectiveCamera, t: number) {
-      const span =
-        0.84 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.min(1, camera.aspect)
-      const scale = (span * 0.51) / Math.max(size.x, size.y, size.z)
+    zoom: 1,
+    reset() {
+      rotation.copy(initial)
+      this.zoom = 1
+    },
+    place(camera: THREE.PerspectiveCamera, t: number, wideLayout = false) {
+      // Reserve the title column on wide desks. Constrain the largest binding
+      // to the space between the page arrows and the top and bottom margins.
+      const a = camera.aspect
+      const wide = book && wideLayout
+      const span = 0.84 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+      const extent = wide
+        ? Math.min(0.422 * a, 0.68)
+        : book
+          ? Math.min(0.45, 0.56 * a)
+          : 0.48 * Math.min(1, a)
+      const scale = (span * extent * this.zoom) / Math.max(size.x, size.y, size.z)
       object.scale.setScalar(THREE.MathUtils.lerp(1, scale, t))
       object.position
-        .set(0, 0, -0.42)
+        .set(
+          wide ? -span * Math.min(0.405, 0.168 * a) : 0,
+          book && !wide ? -0.043 * span : 0,
+          -0.42,
+        )
         .applyMatrix4(camera.matrixWorld)
         .lerp(origin, 1 - t)
       object.position.y += 0.08 * Math.sin(t * Math.PI)
@@ -139,7 +162,7 @@ export function takeFromDesk(source: THREE.Mesh, book?: ReturnType<typeof findBo
         .slerp(home, 1 - t)
       shade.position.set(0, 0, -0.72).applyMatrix4(camera.matrixWorld)
       shade.quaternion.copy(camera.quaternion)
-      shade.material.opacity = 0.62 * t ** 8
+      shade.material.opacity = 0.78 * t ** 4
     },
     putBack() {
       restore()

@@ -703,56 +703,33 @@
 .scene[inert] :is(.sound, .explore, .inkActions) {
   visibility: hidden;
 }
-.inspect > div {
-  display: flex;
-  align-items: center;
+.inspect {
+  color: #fff6e0;
+  background: linear-gradient(#19120ec7, transparent 27%, transparent 70%, #120b08a1);
+}
+.inspectionTitle {
+  text-align: center;
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: max(24px, env(safe-area-inset-bottom));
-  max-width: calc(100% - 16px);
-  padding: 4px;
-  background: var(--site-surface);
-  color: var(--site-ink);
-  box-shadow: 0 8px 36px #0e162534;
-  font: 14px/1.4 var(--ui-font);
-  white-space: nowrap;
-  cursor: default;
+  top: clamp(14px, 5dvh, 62px);
+  width: min(72%, 650px);
+  pointer-events: none;
+  text-shadow: 0 1px 5px #130e0c;
+  text-wrap: balance;
 }
-.inspect strong {
-  padding: 0 12px;
-}
-.inspect select {
-  margin: 0 10px;
-  min-width: 0;
-  width: min(34vw, 380px);
-  height: 40px;
-  font: inherit;
-  text-overflow: ellipsis;
-  color: inherit;
-  background: var(--site-surface);
-  cursor: pointer;
-}
-.inspect span {
-  padding-right: 16px;
+.inspectionTitle small {
+  color: #ffdc93;
   font-size: 12px;
-  color: var(--site-muted);
+  letter-spacing: 0.2em;
 }
-.inspect :is(button, a) {
-  display: grid;
-  place-items: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 10px;
-  cursor: pointer;
+.inspectionTitle strong {
+  display: block;
+  font: 500 clamp(19px, min(3vw, 3.7dvh), 38px) / 1.13 var(--title-font);
+  margin: 8px auto;
 }
-.inspect :is(button, a):hover {
-  background: var(--site-wash);
-}
-.inspect button:last-child {
-  background: var(--site-ink);
-  color: var(--site-surface);
-  padding-inline: 17px;
+.inspectionTitle span {
+  font: 15px var(--title-font);
 }
 .inspectionBar,
 .inkActions,
@@ -893,6 +870,50 @@
 .scene button:disabled {
   opacity: 0.38;
   cursor: default;
+}
+.inspectionBar a {
+  padding: 0 12px;
+  text-decoration: none;
+  font-size: 14px;
+}
+.inspect[data-book] {
+  background: radial-gradient(ellipse at 34% 42%, transparent 22%, #1a0e0678 84%);
+}
+.inspect[data-book] .inspectionTitle strong {
+  font-size: clamp(15px, min(3.2vw, 3.1dvh), 30px);
+}
+.inspect[data-book] .prev {
+  left: 2.2vw;
+}
+.inspect[data-book] .next {
+  right: 2.2vw;
+}
+@media (min-width: 800px) and (min-aspect-ratio: 5/4) {
+  .inspect[data-book] .inspectionTitle {
+    text-align: left;
+    top: 48%;
+    left: 57%;
+    transform: translateY(-50%);
+    width: min(33vw, 560px);
+  }
+  .inspect[data-book] .inspectionTitle small {
+    letter-spacing: 0.16em;
+    font: 500 clamp(13px, 1.2vw, 17px) var(--title-font);
+    color: #edc588;
+  }
+  .inspect[data-book] .inspectionTitle strong {
+    margin: clamp(10px, 2dvh, 32px) 0;
+    font: 500 clamp(21px, min(3.4vw, 5.2dvh), 54px) / 1.16 var(--title-font);
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  .inspect[data-book] .inspectionTitle span {
+    display: block;
+    border-top: 1px solid #d9b78577;
+    font-size: clamp(14px, min(1.55vw, 2.8dvh), 22px);
+    padding-top: 1em;
+    color: #f2dec3;
+  }
 }
 .items,
 .soundPanel {
@@ -1049,6 +1070,22 @@
   }
   .panelFoot {
     margin-top: 5px;
+  }
+}
+@media (max-height: 560px) {
+  .inspectionTitle {
+    top: 8px;
+  }
+  .inspectionTitle strong {
+    font-size: 18px;
+    margin: 2px;
+  }
+  .inspectionTitle small,
+  .inspectionTitle span {
+    font-size: 11px;
+  }
+  .inspectionBar {
+    bottom: 5px;
   }
 }
 @media (max-width: 460px) {
