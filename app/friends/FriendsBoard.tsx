@@ -19,6 +19,7 @@ function getAvatarFallbackText(name: string) {
 
 export default function FriendsBoard() {
   const [query, setQuery] = useState("")
+  const [highlight, setHighlight] = useState("")
   const search = useRef<HTMLInputElement>(null)
   const terms = searchTerms(query)
   const friends = terms.length
@@ -48,6 +49,27 @@ export default function FriendsBoard() {
   const previewId = preview?.friend.id
   const previewAttempt = preview?.attempt
   const loading = preview?.status === "loading"
+
+  useEffect(() => {
+    let frame = 0
+    function locate() {
+      const target = location.hash.slice(1)
+      cancelAnimationFrame(frame)
+      setHighlight(target)
+      if (!target.startsWith("friend-")) return
+      setQuery("")
+      frame = requestAnimationFrame(() =>
+        document.getElementById(target)?.scrollIntoView({ block: "center" }),
+      )
+    }
+    // Client navigation uses pushState, which does not update CSS :target.
+    frame = requestAnimationFrame(locate)
+    window.addEventListener("hashchange", locate)
+    return () => {
+      window.removeEventListener("hashchange", locate)
+      cancelAnimationFrame(frame)
+    }
+  }, [])
 
   const cancelClose = useCallback(() => {
     if (closeTimer.current) clearTimeout(closeTimer.current)
@@ -272,6 +294,9 @@ export default function FriendsBoard() {
               value={query}
               onChange={(event) => {
                 dismiss()
+                if (location.hash.startsWith("#friend-"))
+                  history.replaceState(null, "", location.pathname + location.search)
+                setHighlight("")
                 setQuery(event.target.value)
               }}
             />
@@ -310,6 +335,8 @@ export default function FriendsBoard() {
               return (
                 <li
                   key={friend.id}
+                  id={"friend-" + friend.id}
+                  aria-current={highlight === "friend-" + friend.id ? "location" : undefined}
                   className={styles.friendRow}
                   onPointerDownCapture={cancelOpen}
                   onPointerMove={(event) => {
@@ -344,13 +371,17 @@ export default function FriendsBoard() {
                     rel="noopener noreferrer"
                     className={styles.friend}
                   >
-                    <span className={styles.avatar}>
+                    <span className={styles.avatar} data-local={!!avatarFallback || !friend.avatar}>
+                      {(avatarFallback === "site" || !friend.avatar) &&
+                        avatarFallback !== "text" && (
+                          <b aria-hidden="true">{getAvatarFallbackText(friend.name)}</b>
+                        )}
                       {avatarSrc && avatarFallback !== "text" ? (
                         // External avatar hosts retain native images and their two-stage fallback.
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={avatarSrc}
-                          alt={`${friend.name} 头像`}
+                          alt={avatarFallback || !friend.avatar ? "" : `${friend.name} 头像`}
                           width={48}
                           height={48}
                           loading="lazy"

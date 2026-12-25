@@ -94,6 +94,7 @@ def normalize_url(url):
 
 def visit(context):
     page = context.new_page()
+    page.route("**/api/music**", lambda route: route.fulfill(json=[]))
     page.on("pageerror", lambda error: report["page_errors"].append(str(error)))
     page.on("console", lambda message: report["console_errors"].append(message.text)
             if message.type == "error" else None)
@@ -355,6 +356,7 @@ with sync_playwright() as playwright:
                 link.locator("img").wait_for(state="detached")
                 assert link.locator("span[aria-hidden=true]").first.inner_text().strip()
             else:
+                assert link.locator('b[aria-hidden=true]').inner_text().strip()
                 page.wait_for_function("el => { const img = el.querySelector('img'); return img && img.getAttribute('src') === '" + expected["avatar"] + "' && img.complete && img.naturalWidth > 0 }", arg=link.element_handle())
         screenshot(page, "avatar-text-fallback.jpg" if text_fallback else "avatar-site-fallback.jpg")
         passed("all 16 avatars: " + ("text fallback when both sources fail" if text_fallback else "site avatar fallback when external sources fail"))

@@ -379,3 +379,45 @@
     animation: none;
   }
 }
+
+.friendRow {
+  scroll-margin-block-start: 110px;
+}
+.friendRow[aria-current="location"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.avatar[data-local="true"] {
+  position: relative;
+  font: 600 16px var(--journal-display);
+  background: linear-gradient(142deg, var(--site-surface), var(--core-selected));
+}
+.avatar[data-local="true"] b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+}
+.avatar[data-local="true"] img {
+  position: absolute;
+  right: -5px;
+  bottom: -6px;
+  width: 19px;
+  height: 19px;
+  border: 2px solid var(--site-surface);
+  border-radius: 50%;
+}
+.friendRow:nth-child(3n + 1) .avatar[data-local="true"] {
+  color: #28565c;
+  background: linear-gradient(145deg, #fff, #d4ede9);
+}
+.friendRow:nth-child(3n) .avatar[data-local="true"] {
+  color: #495382;
+  background: linear-gradient(145deg, #fbfcff, #dce3f1);
+}
+
+.avatar[data-local="true"] > span {
+  font-size: 14px;
+  font-weight: 600;
+}
