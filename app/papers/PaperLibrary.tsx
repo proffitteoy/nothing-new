@@ -48,14 +48,17 @@ function Badges({ paper, weekly = false }: { paper: LibraryPaper; weekly?: boole
   )
 }
 
-function CopyCitation({ paper }: { paper: LibraryPaper }) {
+function CopyPaperText({ paper, link = false }: { paper: LibraryPaper; link?: boolean }) {
   const [status, setStatus] = useState<"ready" | "copying" | "copied" | "manual">("ready")
-  const citation = paperCitation(paper)
+  const label = link ? "链接" : "引用"
+  const content = link
+    ? new URL("/papers#paper=" + encodeURIComponent(paper.id), location.origin).href
+    : paperCitation(paper)
   async function copy() {
     if (status === "copying") return
     setStatus("copying")
     try {
-      await navigator.clipboard.writeText(citation)
+      await navigator.clipboard.writeText(content)
       setStatus("copied")
     } catch {
       setStatus("manual")
@@ -71,15 +74,21 @@ function CopyCitation({ paper }: { paper: LibraryPaper }) {
         onClick={copy}
       >
         {status === "copied" ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}
-        {status === "copied" ? "引用已复制" : status === "copying" ? "复制中…" : "复制引用"}
+        {status === "copied"
+          ? label + "已复制"
+          : status === "copying"
+            ? "复制中…"
+            : link
+              ? "复制站内链接"
+              : "复制引用"}
       </button>
       {status === "manual" && (
         <label className={styles.manual}>
-          无法访问剪贴板，请手动复制引用
+          无法访问剪贴板，请手动复制{label}
           <textarea
             readOnly
             autoFocus
-            value={citation}
+            value={content}
             onFocus={(event) => event.currentTarget.select()}
           />
         </label>
@@ -222,7 +231,47 @@ export default function PaperLibrary({
     setTab(value)
     setLimit(30)
   }
-  const close = () => setPreview(null)
+  // Stable links open the same preview as the catalogue. Keep the selected
+  // snapshot intact when the weekly report refreshes in the background.
+  useEffect(() => {
+    function followPaper(event?: HashChangeEvent) {
+      if (!location.hash.startsWith("#paper=")) {
+        if (event && new URL(event.oldURL).hash.startsWith("#paper=")) setPreview(null)
+        return
+      }
+      const id = new URLSearchParams(location.hash.slice(1)).get("paper")
+      if (!id) return
+      const paper = library.find((p) => p.id === id || p.refs.includes(id))
+      if (!paper) return
+      const read = paper.readingStatus === "read"
+      const day = paper.reports[0]?.date
+      if (!read && !day) return
+      const ordered = read
+        ? readPapers.map((paper) => ({ paper, date: paper.reports[0]?.date }))
+        : weeklyPapers(library, "", day).entries
+      const index = ordered.findIndex((entry) => entry.paper === paper)
+      if (index < 0) return
+      if (!read && day) {
+        chosenDate.current = true
+        setDate(day)
+      }
+      setTab(read ? "read" : "weekly")
+      setPreview((old) =>
+        old?.entries[old.index].paper.id === paper.id ? old : { entries: ordered, index, reports },
+      )
+    }
+    const frame = requestAnimationFrame(() => followPaper())
+    window.addEventListener("hashchange", followPaper)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener("hashchange", followPaper)
+    }
+  }, [library, readPapers, reports])
+  const close = () => {
+    if (location.hash.startsWith("#paper="))
+      history.replaceState(null, "", location.pathname + location.search)
+    setPreview(null)
+  }
   function openPaper(paper: LibraryPaper, target: HTMLElement, folderPapers?: LibraryPaper[]) {
     trigger.current = target
     if (tab === "weekly") chosenDate.current = true
@@ -239,6 +288,10 @@ export default function PaperLibrary({
 
   function move(delta: number) {
     if (!preview?.entries[preview.index + delta]) return
+    if (location.hash.startsWith("#paper=")) {
+      const next = preview.entries[preview.index + delta].paper
+      history.replaceState(null, "", "#paper=" + encodeURIComponent(next.id))
+    }
     // A focused link in the outgoing article disappears on navigation.
     if (dialog.current?.querySelector("article")?.contains(document.activeElement)) {
       closeButton.current?.focus({ preventScroll: true })
@@ -626,7 +679,8 @@ export default function PaperLibrary({
                       阅读原文 <ArrowUpRight size={14} aria-hidden />
                     </a>
                   )}
-                  <CopyCitation paper={selected.paper} />
+                  <CopyPaperText paper={selected.paper} />
+                  <CopyPaperText paper={selected.paper} link />
                 </div>
                 {selected.paper.abstract && (
                   <section className={styles.previewSection}>
