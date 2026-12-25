@@ -501,7 +501,9 @@ input[type="range"]::-webkit-slider-thumb {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    /* A nonzero duration animates even inherited font-size through every
+       KaTeX span and repeatedly reflows the reading position. */
+    transition-duration: 0s !important;
   }
 
   .rotating-disc,
@@ -511,5 +513,130 @@ input[type="range"]::-webkit-slider-thumb {
   .animate-pulse,
   .animate-bounce {
     animation: none !important;
+  }
+}
+
+/* Keep Quartz in charge of the typeset body. The reading controls and the
+   table of contents use the same scroll owner as the rest of the site. */
+.reading-tools {
+  position: sticky;
+  top: 72px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  background: color-mix(in srgb, var(--journal-canvas) 97%, transparent);
+  color: var(--site-muted);
+  font: 14px var(--journal-ui);
+  border-bottom: 1px solid var(--site-line);
+}
+.reading-tools [role="progressbar"] {
+  position: absolute;
+  bottom: -1px;
+  inset-inline: 0;
+  height: 2px;
+  background: var(--journal-rust);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+.reading-tools [data-section] {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reading-tools button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 38px;
+  cursor: pointer;
+  color: var(--site-accent);
+}
+.reading-tools button:is(:hover, [aria-pressed="true"]) {
+  background: var(--core-selected);
+  color: var(--journal-rust);
+}
+.reading-tools button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.reading-tools input {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(100%, 360px);
+  background: white;
+  padding: 12px;
+  border: 1px solid var(--site-line);
+}
+.reading-tools [popovertarget] {
+  anchor-name: --type-trigger;
+}
+#reader-type {
+  position: fixed;
+  inset: auto;
+  position-anchor: --type-trigger;
+  position-area: bottom;
+  margin: 6px auto;
+  padding: 4px 10px;
+  border: 1px solid var(--site-line);
+  background: white;
+  box-shadow: 0 5px 25px #16364724;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+#reader-type:popover-open {
+  display: flex;
+}
+@supports not (position-area: bottom) {
+  #reader-type {
+    inset: 20% auto auto 50%;
+    transform: translateX(-50%);
+  }
+}
+.note-native-shell[data-reading] main {
+  display: block;
+  max-width: 880px;
+}
+.note-native-shell[data-reading] main > aside,
+.note-native-shell[data-reading] main > details {
+  display: none;
+}
+.note-native-shell[data-reading] main > section {
+  border: 0;
+}
+.note-native-shell #main-content {
+  font-size: calc(17px + var(--reader-size, 0px));
+}
+.note-native-shell #main-content :is(h1, h2, h3, h4, h5, h6)[id] {
+  scroll-margin-top: 64px;
+}
+.note-native-shell [data-outline] {
+  border-inline-start: 1px solid var(--site-line);
+}
+.note-native-shell [data-outline] a {
+  display: block;
+  padding: 4px 8px 4px 12px;
+  margin-left: -1px;
+  border-inline-start: 2px solid transparent;
+}
+.note-native-shell [data-outline] [aria-current="location"] {
+  color: var(--site-accent);
+  background: var(--core-selected);
+  border-color: var(--journal-rust);
+  font-weight: 600;
+}
+@media (max-width: 767px) {
+  .reading-tools {
+    top: 56px;
+  }
+  .note-native-shell #main-content :is(h1, h2, h3, h4, h5, h6)[id] {
+    scroll-margin-top: 110px;
+  }
+}
+@media print {
+  .reading-tools {
+    display: none;
   }
 }

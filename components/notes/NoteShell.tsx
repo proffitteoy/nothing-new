@@ -6,6 +6,7 @@ import { getNoteManifest, noteNeighbors } from "@/lib/notes/server"
 import type { NoteArtifact } from "@/lib/notes/types"
 import PageTransition from "../PageTransition"
 import NoteExplorer from "./NoteExplorer"
+import ReadingTools from "./ReadingTools"
 import NoteDate from "./NoteDate"
 
 export default async function NoteShell({ note }: { note: NoteArtifact }) {
@@ -18,7 +19,10 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
   const { previous, next } = noteNeighbors(manifest.trees[note.section], note.route)
 
   const toc = note.toc.length > 0 && (
-    <ol className="space-y-2 text-sm leading-6 text-[var(--site-muted)] [overflow-wrap:anywhere]">
+    <ol
+      data-outline
+      className="space-y-2 text-sm leading-6 text-[var(--site-muted)] [overflow-wrap:anywhere]"
+    >
       {note.toc.map((entry) => (
         <li key={entry.slug} style={{ paddingLeft: entry.depth * 7 }}>
           <a
@@ -125,6 +129,7 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
                 <span className="journal-sketch" aria-hidden="true" />
               )}
             </header>
+            <ReadingTools key={note.route} route={note.route} />
 
             {toc && (
               <details className="group border-b border-[var(--site-line)] open:pb-4 lg:hidden">
