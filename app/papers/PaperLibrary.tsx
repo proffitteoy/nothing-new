@@ -18,6 +18,7 @@ import {
   paperCitation,
   paperLinks,
   weeklyPapers,
+  yearlyPapers,
   type LibraryPaper,
   type PublicPaperNote,
   type ZoteroPaper,
@@ -107,6 +108,8 @@ export default function PaperLibrary({
   const [retry, setRetry] = useState(0)
   const [tab, setTab] = useState("weekly")
   const [query, setQuery] = useState("")
+  const [year, setYear] = useState("")
+  const byYear = tab === "years"
   const [searchThisIssue, setSearchThisIssue] = useState(false)
   const [date, setDate] = useState(initialReports[0]?.date ?? "")
   const [limit, setLimit] = useState(30)
@@ -134,16 +137,20 @@ export default function PaperLibrary({
   )
   const issue = reports.find((report) => report.date === date) ?? reports[0]
   const search = query.trim()
-  const allIssues = !!search && !searchThisIssue
+  const allIssues = tab === "weekly" && !!search && !searchThisIssue
   const issueDate = allIssues ? undefined : issue?.date
   const { entries, counts, total } = useMemo(
-    () => weeklyPapers(tab === "weekly" ? library : [], search, issueDate),
-    [library, tab, search, issueDate],
+    () =>
+      byYear
+        ? yearlyPapers(readPapers, search, year)
+        : weeklyPapers(tab === "weekly" ? library : [], search, issueDate),
+    [library, readPapers, byYear, year, tab, search, issueDate],
   )
 
+  const peak = Math.max(1, ...counts.values())
   useEffect(() => {
     if (list.current) list.current.scrollTop = 0
-  }, [search, issueDate])
+  }, [search, issueDate, year, tab])
 
   useEffect(() => {
     let subscribed = true
@@ -254,6 +261,7 @@ export default function PaperLibrary({
             {[
               ["weekly", "TDA 周报"],
               ["read", "读过的论文"],
+              ["years", "年份索引"],
             ].map(([value, label]) => (
               <button
                 type="button"
@@ -274,13 +282,14 @@ export default function PaperLibrary({
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value)
+                setYear("")
                 if (!event.target.value.trim()) setSearchThisIssue(false)
                 setLimit(30)
               }}
             />
           </label>
         </header>
-        {(status === "partial" || status === "error") && (
+        {tab === "weekly" && (status === "partial" || status === "error") && (
           <p className={styles.status} role="status">
             {status === "partial"
               ? "往期周报暂不可用，正在展示最新一期。"
@@ -305,39 +314,78 @@ export default function PaperLibrary({
           />
         ) : (
           <div className={styles.weeklyWorkspace}>
-            <nav className={styles.issues} aria-label="周报期数">
-              <h2>周报期数</h2>
-              {search && (
+            {byYear ? (
+              <nav className={styles.issues} aria-label="发表年份">
+                <h2>发表年份</h2>
                 <button
                   type="button"
-                  aria-pressed={allIssues}
+                  aria-pressed={!year}
                   onClick={() => {
-                    setSearchThisIssue(false)
+                    setYear("")
                     setLimit(30)
                   }}
                 >
-                  全部期数 <small>{total} 篇</small>
+                  全部年份<small>{total} 篇</small>
                 </button>
-              )}
-              {reports.map((report) => (
-                <button
-                  type="button"
-                  key={report.date}
-                  aria-pressed={issueDate === report.date}
-                  onClick={() => {
-                    chosenDate.current = true
-                    setDate(report.date)
-                    setSearchThisIssue(!!search)
-                    setLimit(30)
-                  }}
-                >
-                  <time dateTime={report.date}>{report.date}</time>
-                  <small>{counts.get(report.date) ?? 0} 篇</small>
-                </button>
-              ))}
-            </nav>
+                {Array.from(counts, ([key, count]) => (
+                  <button
+                    className={styles.year}
+                    key={key}
+                    type="button"
+                    aria-pressed={year === key}
+                    onClick={() => {
+                      setYear(year === key ? "" : key)
+                      setLimit(30)
+                    }}
+                  >
+                    <span>{key}</span>
+                    <i aria-hidden style={{ width: (count / peak) * 100 + "%" }} />
+                    <small>{count} 篇</small>
+                  </button>
+                ))}
+              </nav>
+            ) : (
+              <nav className={styles.issues} aria-label="周报期数">
+                <h2>周报期数</h2>
+                {search && (
+                  <button
+                    type="button"
+                    aria-pressed={allIssues}
+                    onClick={() => {
+                      setSearchThisIssue(false)
+                      setLimit(30)
+                    }}
+                  >
+                    全部期数 <small>{total} 篇</small>
+                  </button>
+                )}
+                {reports.map((report) => (
+                  <button
+                    type="button"
+                    key={report.date}
+                    aria-pressed={issueDate === report.date}
+                    onClick={() => {
+                      chosenDate.current = true
+                      setDate(report.date)
+                      setSearchThisIssue(!!search)
+                      setLimit(30)
+                    }}
+                  >
+                    <time dateTime={report.date}>{report.date}</time>
+                    <small>{counts.get(report.date) ?? 0} 篇</small>
+                  </button>
+                ))}
+              </nav>
+            )}
             <div ref={list} className={styles.paperListScroll}>
-              {search ? (
+              {byYear ? (
+                <div className={`${styles.issue} ${styles.issueHeading}`}>
+                  <h2>{year || "读过的论文"}</h2>
+                  <span role="status">
+                    {entries.length} 篇{!year && counts.size > 0 && " · " + counts.size + " 组"}
+                  </span>
+                </div>
+              ) : search ? (
                 <div className={`${styles.issue} ${styles.issueHeading}`}>
                   <h2>周报搜索结果</h2>
                   <span role="status">
@@ -384,6 +432,9 @@ export default function PaperLibrary({
               <ol className={styles.list}>
                 {entries.slice(0, limit).map(({ paper, date }, index) => (
                   <li key={paper.id}>
+                    {byYear && !year && entries[index - 1]?.paper.year !== paper.year && (
+                      <h3 className={styles.yearBreak}>{paper.year || "年份不详"}</h3>
+                    )}
                     <button
                       type="button"
                       className={styles.entry}
@@ -405,17 +456,19 @@ export default function PaperLibrary({
                             {[paper.authors.join(" · "), paper.year].filter(Boolean).join(" · ")}
                           </span>
                         )}
-                        <Badges paper={paper} weekly />
+                        <Badges paper={paper} weekly={!byYear} />
                       </span>
                       <ArrowUpRight size={17} aria-hidden className={styles.arrow} />
                     </button>
                   </li>
                 ))}
               </ol>
-              {!entries.length && status !== "loading" && (
+              {!entries.length && (byYear || status !== "loading") && (
                 <div className={styles.empty}>
                   <BookOpen size={25} aria-hidden />
-                  <h2>{status === "ready" ? "没有找到论文" : "已加载的周报中没有匹配结果"}</h2>
+                  <h2>
+                    {byYear || status === "ready" ? "没有找到论文" : "已加载的周报中没有匹配结果"}
+                  </h2>
                   <p>{total ? "其他期有匹配的论文，请选择「全部期数」。" : "试试其他搜索词。"}</p>
                 </div>
               )}

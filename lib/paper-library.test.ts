@@ -8,6 +8,7 @@ import {
   paperLinks,
   publicPaperNote,
   weeklyPapers,
+  yearlyPapers,
   type ZoteroPaper,
 } from "./paper-library"
 import type { NoteArtifact } from "./notes/types"
@@ -258,4 +259,42 @@ test("a late DOI/arXiv bridge merges report histories, classifications and read 
   assert.equal(result[0].collections.length, 2)
   assert.equal(result[0].reports.length, 1)
   assert.equal(JSON.stringify([first, second]), before)
+})
+
+test("publication years use unique read papers and keep search counts outside the selected year", () => {
+  const papers = buildPaperLibrary(
+    [
+      zotero({ readingStatus: "read" }),
+      zotero({ id: "zotero:personal:ABCD3345", aliases: [], readingStatus: "read" }),
+      zotero({
+        readingStatus: "reading",
+        id: "zotero:personal:AAAA3345",
+        aliases: [],
+        doi: null,
+        arxiv: null,
+      }),
+      zotero({
+        readingStatus: "read",
+        id: "zotero:personal:BBBB3345",
+        aliases: [],
+        doi: null,
+        arxiv: null,
+        year: "",
+      }),
+    ],
+    reports,
+  )
+  const result = yearlyPapers(papers, "Author", "年份不详")
+  assert.equal(result.total, 2)
+  assert.equal(result.entries.length, 1)
+  assert.equal(result.entries[0].paper.year, "")
+  assert.deepEqual(
+    [...result.counts],
+    [
+      ["2024", 1],
+      ["年份不详", 1],
+    ],
+  )
+  assert.equal(yearlyPapers(papers, "https://arxiv.org/abs/2401.12345v3", "").total, 1)
+  assert.equal(yearlyPapers(papers, "not-present", "").total, 0)
 })
