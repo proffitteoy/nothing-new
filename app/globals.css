@@ -700,3 +700,47 @@ input[type="range"]::-webkit-slider-thumb {
     flex: 1;
   }
 }
+
+.anime-print {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  width: 100%;
+  height: 100%;
+  container-type: inline-size;
+  background: linear-gradient(160deg, currentColor -380%, #fafdfc 70%);
+  color: #24645f;
+  text-align: center;
+}
+.anime-print[data-ink="1"] {
+  color: #435483;
+}
+.anime-print[data-ink="2"] {
+  color: #7b425c;
+}
+.anime-print[data-ink="3"] {
+  color: #885330;
+}
+.anime-print strong {
+  margin: 5% 10% 0;
+  font: 600 12cqw/1.36 var(--journal-display);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.anime-print small {
+  display: block;
+  padding-top: 10%;
+  font:
+    italic 9cqw Georgia,
+    serif;
+}
+.anime-print svg {
+  position: absolute;
+  width: 100%;
+  height: auto;
+  inset: auto 0 0;
+  z-index: -1;
+}

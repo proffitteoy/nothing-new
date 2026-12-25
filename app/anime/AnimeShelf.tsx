@@ -379,7 +379,9 @@ function AnimeGrid({
             <span className="relative block aspect-[3/4] overflow-hidden border-3 border-[var(--site-surface)] bg-[var(--site-recess)] shadow-[0_2px_8px_rgba(36,57,52,0.16)] transition-transform motion-safe:group-hover:-translate-y-1 sm:border-5">
               <AnimeCoverImage
                 src={anime.cover}
-                alt={`${title}封面`}
+                title={title}
+                year={anime.airDate?.slice(0, 4)}
+                subject={anime.id}
                 immediate={index < immediateCount}
                 nearViewportMarginPx={nearViewportMarginPx}
               />
