@@ -70,6 +70,8 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
   const returnFocus = useRef<HTMLElement | null>(null)
   const [preview, setPreview] = useState<RoomTarget | null>(null)
   const closePreview = useCallback(() => {
+    if (location.hash.startsWith("#project="))
+      history.replaceState(null, "", location.pathname + location.search)
     setPreview(null)
     const target = returnFocus.current
     requestAnimationFrame(() => {
@@ -191,6 +193,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
 
   useEffect(() => {
     const pop = () => {
+      if (!location.hash.startsWith("#project=")) setPreview(null)
       restoring.current = true
       cancelReturn()
     }

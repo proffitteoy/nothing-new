@@ -139,6 +139,16 @@ export default function ProjectsBoard() {
   const status = sceneStatus === "idle" ? "loading" : sceneStatus
   const free = mode === "free"
   useEffect(() => {
+    function openProject() {
+      if (!location.hash.startsWith("#project=")) return
+      const selected = projects.find((project) => location.hash === "#project=" + project.id)
+      if (selected) choose(selected.id)
+    }
+    openProject()
+    window.addEventListener("hashchange", openProject)
+    return () => window.removeEventListener("hashchange", openProject)
+  }, [choose])
+  useEffect(() => {
     if (!free || panelOpen) return
     const escape = (event: KeyboardEvent) => {
       if (
