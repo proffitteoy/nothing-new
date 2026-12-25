@@ -214,6 +214,16 @@
   touch-action: none;
 }
 
+.trigger:not(.menuTrigger) {
+  color: #fff6da;
+  border-color: #ffe8c961;
+  background: #302319b8;
+  height: 50px;
+}
+.trigger:not(.menuTrigger) .fieldMark {
+  --euler-bridge-ink: #fff6da;
+  --euler-bridge-bronze: #ffc782;
+}
 .trigger:active,
 .wheel:active {
   cursor: grabbing;
@@ -444,11 +454,288 @@
   }
 }
 
+/* Keep the plaster and the window visible between the return link and navigation. */
+.header[data-room] {
+  background: linear-gradient(180deg, #140f0b9c, #120e0900);
+  color: #fff9e8;
+  text-shadow: 0 1px 4px #1b0f08;
+  pointer-events: none;
+}
+.header[data-room] .desktopInner {
+  width: auto;
+  margin: 0 clamp(16px, 2.6vw, 48px);
+  height: clamp(56px, 7.5dvh, 76px);
+  border: none;
+}
+.header[data-room] .brand {
+  pointer-events: auto;
+  flex: 0 0 auto;
+  font-size: clamp(18px, 1.7vw, 23px);
+  gap: 10px;
+}
+.header[data-room] .fieldMark {
+  --euler-bridge-ink: #fff2dd;
+  --euler-bridge-bronze: #ffcd86;
+}
+.header[data-room] .brandAccent {
+  color: #ffdda4;
+}
+.header[data-room] .lake {
+  display: none;
+}
+.header[data-room] .desktopLinks {
+  gap: clamp(0px, 0.75vw, 15px);
+}
+.header[data-room] .desktopLink {
+  pointer-events: auto;
+  font-size: 15px;
+  color: inherit;
+}
+.header[data-room] .desktopLink:is(:hover, [aria-current="page"]) {
+  color: #ffe0a2;
+}
+.header[data-room] .activeLine {
+  bottom: 14%;
+  color: currentColor;
+}
+.header[data-room] a:focus-visible {
+  outline-color: #fff;
+}
+:global(body:has([data-home-project-track] dialog[open])) :is(.header[data-room], .mobile) {
+  visibility: hidden;
+}
 @media (prefers-reduced-motion: reduce) {
   .visualScope a,
   .visualScope button,
   .lake svg,
   .desktopLink::after {
     transition: none;
+  }
+}
+
+.openSearch {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 44px;
+  cursor: pointer;
+  pointer-events: auto;
+  color: inherit;
+}
+.openSearch:hover {
+  color: var(--journal-rust);
+}
+.header[data-room] .desktopLinks {
+  margin-left: auto;
+}
+.header[data-room] .openSearch:hover {
+  color: #fee4a9;
+}
+@media (max-width: 767px) {
+  .openSearch {
+    position: absolute;
+    left: 52px;
+    width: 44px;
+    top: 6px;
+  }
+  .desktopInner {
+    padding-left: 24px;
+  }
+}
+@media (max-width: 370px) {
+  .brand::before {
+    content: none;
+  }
+}
+@media (max-width: 330px) {
+  .brand {
+    font-size: 14px;
+  }
+}
+.finder {
+  position: fixed;
+  inset: clamp(24px, 13vh, 146px) 0 auto;
+  width: min(710px, 94vw);
+  max-width: none;
+  max-height: 83dvh;
+  margin-inline: auto;
+  border-radius: 10px;
+  border: 1px solid var(--site-line);
+  color: var(--page-heading);
+  background: var(--journal-canvas);
+  font: 16px/1.45 var(--journal-ui);
+  box-shadow: 0 18px 90px #061a2180;
+  padding: 0;
+  overscroll-behavior: contain;
+}
+.finder::backdrop {
+  background: #0b202771;
+  backdrop-filter: blur(6px);
+}
+.finder > div {
+  display: flex;
+  flex-direction: column;
+  max-height: 82dvh;
+}
+.finder header,
+.scopes,
+.recent,
+.finderStatus {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 24px;
+  flex-shrink: 0;
+}
+.finder header {
+  min-height: 74px;
+  border-bottom: 1px solid var(--site-line);
+}
+.finder input {
+  min-width: 0;
+  flex: 1;
+  font: 500 20px var(--journal-display);
+  background: transparent;
+  color: inherit;
+  outline: none;
+}
+.finder header:focus-within {
+  border-color: var(--site-accent);
+}
+.finder button {
+  min-height: 42px;
+  cursor: pointer;
+}
+.finder :is(a, button):hover,
+.finder button[aria-pressed="true"] {
+  color: var(--journal-rust);
+}
+.scopes {
+  overflow-x: auto;
+  white-space: nowrap;
+  gap: clamp(15px, 3vw, 30px);
+}
+.scopes a,
+.scopes button {
+  min-height: 54px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-bottom: 2px solid transparent;
+}
+.scopes button[aria-pressed="true"] {
+  border-bottom-color: currentColor;
+}
+.scopes small,
+.recent,
+.finderStatus {
+  color: var(--site-muted);
+  font-size: 13px;
+}
+.recent,
+.finderStatus {
+  padding-block: 4px;
+  background: var(--core-selected);
+}
+.finderStatus:empty {
+  display: none;
+}
+.recent button,
+.finderStatus button {
+  margin-left: auto;
+  color: var(--site-accent);
+}
+.finder ol {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 10px;
+}
+.finder li {
+  padding: 0 12px;
+}
+.finder li > a {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--site-line);
+}
+.finder li > a:is(:hover, :focus-visible, [data-current="true"]) {
+  background: var(--core-selected);
+}
+.finder li small {
+  font-size: 13px;
+  color: var(--journal-rust);
+}
+.finder li strong {
+  display: block;
+  font: 600 18px/1.45 var(--journal-display);
+  overflow-wrap: anywhere;
+}
+.finder li span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 14px;
+  color: var(--site-muted);
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.finder li button {
+  display: block;
+  margin: 6px auto;
+  color: var(--site-accent);
+}
+@media (max-width: 640px) {
+  .finder {
+    top: 10px;
+    max-height: 91dvh;
+  }
+  .finder header,
+  .scopes,
+  .recent,
+  .finderStatus {
+    padding-inline: 14px;
+    gap: 12px;
+  }
+  .finder header {
+    min-height: 58px;
+  }
+  .finder input,
+  .finder li strong {
+    font-size: 16px;
+  }
+  .finder li > a {
+    padding: 12px 4px;
+    gap: 6px;
+  }
+}
+
+.finder mark {
+  color: var(--journal-rust);
+  background: transparent;
+  border-bottom: 1px dotted currentColor;
+}
+.finder ol {
+  min-height: 0;
+}
+.finder li small {
+  white-space: nowrap;
+}
+.finderStatus {
+  min-height: 36px;
+}
+@media (max-width: 600px) {
+  .finder .scopes {
+    gap: 18px;
+  }
+  .finder .scopes button {
+    min-height: 46px;
+  }
+  .finder > div {
+    max-height: 85dvh;
   }
 }
