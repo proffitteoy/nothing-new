@@ -122,12 +122,15 @@ export default function CabinSounds() {
     const timer = window.setInterval(adjust, 60000)
     root?.addEventListener("home-project-frame", adjust)
     root?.addEventListener("cabin-weather", adjust)
-    adjust()
     return () => {
       window.clearInterval(timer)
       root?.removeEventListener("home-project-frame", adjust)
       root?.removeEventListener("cabin-weather", adjust)
     }
+  }, [])
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => mix())
+    return () => cancelAnimationFrame(frame)
   }, [level, volume])
 
   useEffect(() => {
@@ -392,12 +395,12 @@ export default function CabinSounds() {
             {choice === value && <Check size={15} aria-hidden />}
           </button>
         ))}
-        {failed && (
+        {failed && loop && (
           <button
             type="button"
             onClick={() => {
               unlock()
-              setRetry(retry + 1)
+              setRetry((r) => r + 1)
             }}
           >
             未能播放 · 重试

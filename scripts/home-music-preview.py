@@ -91,7 +91,11 @@ def setup(browser, width=1440, motion="no-preference", state="ready", tracks=Non
         expect(page.get_by_role("heading", name="音乐组件接口预览", exact=True)).to_be_visible()
         page.get_by_role("button", name="展开音乐控制", exact=True).click()
     else:
-        expect(page.locator("[data-home-music]")).to_be_visible()
+        if state == "loading":
+            expect(player(page)).to_have_attribute("aria-busy", "true")
+            expect(player(page).get_by_role("status")).to_have_text("正在加载音乐…")
+        else:
+            expect(page.locator("[data-home-music]")).to_be_visible()
         # Desktop navigation now preloads one shared scene. Static clients keep the poster.
         scene_enabled = page.locator("html").get_attribute("data-home-project-navigation") == "true"
         expect(page.locator("[data-world-canvas]")).to_have_count(int(scene_enabled), timeout=30000)
@@ -249,10 +253,11 @@ try:
             assert lyrics(page).count() == 0
             capture(page, state)
             if state != "loading":
-                expect(controls.get_by_role("button", name="重试", exact=True)).to_be_enabled()
+                retry = controls.get_by_role("button", name="重试" if args.preview else "重新加载音乐", exact=True)
+                expect(retry).to_be_enabled()
                 transport["state"] = "ready"
                 count = transport["requests"]
-                controls.get_by_role("button", name="重试", exact=True).click()
+                retry.click()
                 expect(controls.get_by_role("button", name="播放", exact=True)).to_be_enabled()
                 assert transport["requests"] > count
             for pending in transport["pending"]:
