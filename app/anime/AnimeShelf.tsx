@@ -89,13 +89,17 @@ export default function AnimeShelf() {
   return <AnimeShelfContent snapshot={snapshot} />
 }
 
+function subjectQuery(hash: string) {
+  const id = hash.match(/^#subject=(\d+)$/)?.[1]
+  return id ? "#" + id : ""
+}
 function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
   const loadingPolicy = useImageLoadingPolicy("anime")
   const [hashTarget, setHashTarget] = useState(() =>
     typeof window === "undefined" ? "" : window.location.hash,
   )
   const input = useRef<HTMLInputElement>(null)
-  const [query, setQuery] = useState("")
+  const [query, setQuery] = useState(() => subjectQuery(hashTarget))
   const [filter, setFilter] = useState("all")
   const filtering = !!query.trim() || filter !== "all"
   const scores = useMemo(
@@ -133,6 +137,10 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
   const prioritizeWatched = !watching.length || (hashTarget === "#watched" && watched.length > 0)
 
   function update(nextQuery: string, nextFilter: string) {
+    if (location.hash.startsWith("#subject=")) {
+      history.replaceState(null, "", location.pathname + location.search)
+      setHashTarget("")
+    }
     setQuery(nextQuery)
     setFilter(nextFilter)
     watchingBatch.reset()
@@ -145,12 +153,24 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
   }
 
   useEffect(() => {
-    const updateHashTarget = () => setHashTarget(window.location.hash)
+    const updateHashTarget = (event: HashChangeEvent) => {
+      const hash = window.location.hash
+      setHashTarget(hash)
+      const subject = subjectQuery(hash)
+      if (subject || (!hash && subjectQuery(new URL(event.oldURL).hash))) {
+        setQuery(subject)
+        setFilter("all")
+      }
+    }
     window.addEventListener("hashchange", updateHashTarget)
     return () => window.removeEventListener("hashchange", updateHashTarget)
   }, [])
 
   useEffect(() => {
+    if (hashTarget.startsWith("#subject=")) {
+      input.current?.scrollIntoView({ block: "center" })
+      return
+    }
     if (hashTarget !== "#watched" && hashTarget !== "#watching") return
     const frame = window.requestAnimationFrame(() => {
       document.getElementById(hashTarget.slice(1))?.scrollIntoView()
