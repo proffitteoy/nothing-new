@@ -51,25 +51,30 @@ export default function FriendsBoard() {
   const loading = preview?.status === "loading"
 
   useEffect(() => {
-    let frame = 0
     function locate() {
-      const target = location.hash.slice(1)
-      cancelAnimationFrame(frame)
-      setHighlight(target)
-      if (!target.startsWith("friend-")) return
-      setQuery("")
-      frame = requestAnimationFrame(() =>
-        document.getElementById(target)?.scrollIntoView({ block: "center" }),
-      )
+      let target = ""
+      try {
+        target = decodeURIComponent(location.hash.slice(1))
+      } catch {
+        // Malformed escapes cannot identify a friend.
+      }
+      const match = friendsData.some((friend) => target === "friend-" + friend.id)
+      setHighlight(match ? target : "")
+      if (match) setQuery("")
     }
     // Client navigation uses pushState, which does not update CSS :target.
-    frame = requestAnimationFrame(locate)
+    const frame = requestAnimationFrame(locate)
     window.addEventListener("hashchange", locate)
     return () => {
       window.removeEventListener("hashchange", locate)
       cancelAnimationFrame(frame)
     }
   }, [])
+
+  useEffect(() => {
+    // Clearing a local filter may need to render the target row first.
+    if (highlight) document.getElementById(highlight)?.scrollIntoView({ block: "center" })
+  }, [highlight])
 
   const cancelClose = useCallback(() => {
     if (closeTimer.current) clearTimeout(closeTimer.current)
@@ -294,8 +299,7 @@ export default function FriendsBoard() {
               value={query}
               onChange={(event) => {
                 dismiss()
-                if (location.hash.startsWith("#friend-"))
-                  history.replaceState(null, "", location.pathname + location.search)
+                if (highlight) history.replaceState(null, "", location.pathname + location.search)
                 setHighlight("")
                 setQuery(event.target.value)
               }}

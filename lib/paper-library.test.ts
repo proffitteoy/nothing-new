@@ -6,7 +6,9 @@ import {
   normalizePaperRef,
   paperCitation,
   paperLinks,
+  paperSearchRef,
   publicPaperNote,
+  publicPaperRefs,
   weeklyPapers,
   yearlyPapers,
   type ZoteroPaper,
@@ -88,6 +90,26 @@ test("canonical IDs normalize DOI case, arXiv versions and library-scoped Zotero
     "doi:10.1234/abc",
   ])
   assert.deepEqual(extractPaperRefs("", "arxiv:2401.12345v2"), ["arxiv:2401.12345"])
+})
+
+test("public search keeps exact DOI and arXiv aliases without exporting library keys", () => {
+  const [paper] = buildPaperLibrary(
+    [zotero({ aliases: ["zotero:users:123:ABCD2345", "doi:10.1234/Another"] })],
+    reports,
+  )
+  const refs = publicPaperRefs(paper)
+  assert.deepEqual(refs.sort(), ["arxiv:2401.12345", "doi:10.1234/another", "doi:10.1234/paper"])
+  for (const query of [
+    "2401.12345v2",
+    "arXiv: 2401.12345",
+    "https://arxiv.org/pdf/2401.12345v2.pdf#page=3",
+    "https://doi.org/10.48550/arXiv.2401.12345",
+    "DOI: 10.1234/Another",
+  ]) {
+    assert.ok(refs.includes(paperSearchRef(query)!), query)
+    assert.equal(weeklyPapers([paper], query).total, 1)
+  }
+  assert.ok(!refs.includes(paperSearchRef("arxiv:2401.1234")!))
 })
 
 test("identifier links and plain citations use only present bibliographic fields", () => {

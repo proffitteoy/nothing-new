@@ -5,14 +5,15 @@ import { projects } from "@/app/projects/projects"
 import { friendsData } from "@/data/friends"
 import snapshot from "@/data/paper-library.json"
 
-import { buildPaperLibrary, type ZoteroPaper } from "@/lib/paper-library"
+import { buildPaperLibrary, publicPaperRefs, type ZoteroPaper } from "@/lib/paper-library"
 import { readPaperReports } from "@/lib/paper-reports-server"
 
 // Use the same deduplication as the catalogue. Ship only public bylines, never
 // the source library, abstracts, attachments or annotation bodies.
 export const revalidate = 60
 export async function GET() {
-  const reports = await readPaperReports().catch(() => [])
+  // A failed regeneration must not replace the last complete index with a partial one.
+  const reports = await readPaperReports()
   const library = buildPaperLibrary(snapshot.papers as ZoteroPaper[], reports)
   const about = await Promise.all(
     aboutSections.map(async (section) => {
@@ -38,11 +39,14 @@ export async function GET() {
     })),
     ...library
       .filter((p) => p.readingStatus === "read" || p.reports.length)
-      .map(({ title, authors, year, doi, arxiv, id }) => ({
-        title,
+      .map((paper) => ({
+        title: paper.title,
         label: "论文",
-        info: [authors.join(" · "), year, doi, arxiv].filter(Boolean).join("　"),
-        href: "/papers#paper=" + encodeURIComponent(id),
+        info: [paper.authors.join(" · "), paper.year, paper.doi, paper.arxiv]
+          .filter(Boolean)
+          .join("　"),
+        href: "/papers#paper=" + encodeURIComponent(paper.id),
+        refs: publicPaperRefs(paper),
       })),
     ...friendsData.map(({ id, name, url, description }) => ({
       title: name,

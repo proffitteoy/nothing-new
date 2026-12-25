@@ -204,7 +204,7 @@ test("POST validation compilation is reused by GET only after reading matching s
     "published revision",
   )
   assert.deepEqual(api.counts(), { compiles: 2, reads: 2, writes: 1 })
-  assert.deepEqual(api.revalidated, ["paper-reports", "/papers"])
+  assert.deepEqual(api.revalidated, ["paper-reports", "/papers", "/api/search-index"])
 })
 
 test("a failed POST write cannot make GET serve an unpublished compiled revision", async () => {

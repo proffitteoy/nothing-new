@@ -44,9 +44,9 @@ export default function ReadingTools({ route }: { route: string }) {
     const links = Array.from(
       shell.querySelectorAll<HTMLAnchorElement>("[data-outline] a[href^='#']"),
     )
-    let frame = 0,
-      save = 0,
-      active: string | undefined
+    let frame = 0
+    let active: string | undefined
+    let saved: string | undefined
     function measure() {
       frame = 0
       const rect = article.getBoundingClientRect()
@@ -74,12 +74,9 @@ export default function ReadingTools({ route }: { route: string }) {
           } else link.removeAttribute("aria-current")
         }
       }
-      if (rect.top < 0) {
-        window.clearTimeout(save)
-        save = window.setTimeout(
-          () => saveTrail(route, anchor.current, heading?.innerText.slice(0, 80) ?? ""),
-          280,
-        )
+      if (rect.top < 0 && saved !== anchor.current) {
+        saved = anchor.current
+        saveTrail(route, saved, heading?.innerText.slice(0, 80) ?? "")
       }
     }
     const refresh = () => {
@@ -99,7 +96,6 @@ export default function ReadingTools({ route }: { route: string }) {
     window.addEventListener("resize", refresh)
     return () => {
       cancelAnimationFrame(frame)
-      window.clearTimeout(save)
       window.clearTimeout(timer.current)
       observer.disconnect()
       root.removeEventListener("scroll", refresh)
