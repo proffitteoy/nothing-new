@@ -76,6 +76,16 @@ def check_navigation(browser):
         assert len({round(b["y"]) for b in bounds}) == 1
         b = brand.bounding_box()
         assert b["x"] + b["width"] <= bounds[0]["x"], "Brand overlaps navigation"
+    page.keyboard.press("Control+k")
+    search = page.get_by_role("searchbox", name="搜索全站")
+    expect(search).to_be_focused()
+    search.fill("研究身份")
+    result = page.locator('dialog[open] ol a[href="/about#about-research"]')
+    expect(result).to_be_visible()
+    result.click()
+    expect(page.locator("#about-research")).to_be_in_viewport()
+    assert urlparse(page.url).fragment == "about-research"
+    expect(search).not_to_be_visible()
     for name, href in zip(names, hrefs):
         nav.get_by_role("link", name=name, exact=True).click()
         page.wait_for_url(lambda url: unquote(urlparse(url).path) == unquote(href), timeout=30000)
@@ -91,12 +101,53 @@ def check_navigation(browser):
     context.close()
     print("PASS desktop: bounds, current section, keyboard links and return to window", flush=True)
 
+    # Use a chapter with enough preceding math for typography changes to affect scroll position.
+    context = browser.new_context(viewport={"width": 1200, "height": 800}, reduced_motion="reduce")
+    page = test_page(context)
+    visit(page, "/blog/math/Fubini-Tonelli定理")
+    chapter = page.locator("[data-outline]:visible a").nth(2)
+    chapter.click()
+    expect(chapter).to_have_attribute("aria-current", "location")
+    target = page.url
+    page.get_by_role("button", name="专注阅读", exact=True).click()
+    page.get_by_role("button", name="字号", exact=True).click()
+    page.get_by_role("button", name="放大字号").click()
+    page.keyboard.press("Escape")
+    page.wait_for_function("""() => JSON.parse(sessionStorage.getItem('journal-read-v1') || '[]')[0]?.anchor
+        === decodeURIComponent(location.hash.slice(1))""")
+    page.keyboard.press("Control+k")
+    search = page.get_by_role("searchbox", name="搜索全站")
+    search.fill("homology")
+    page.locator('dialog[open] a[href^="/papers#paper="]').first.click()
+    page.get_by_role("button", name="关闭论文预览").click()
+    page.get_by_role("button", name="站内搜索", exact=True).click()
+    page.locator('dialog[open] ol a[href^="/blog/"]').first.click()
+    page.wait_for_url(target)
+    expect(chapter).to_have_attribute("aria-current", "location")
+    # Next's pushState navigation can position the anchor without updating CSS :target.
+    page.wait_for_function("""() => {
+        const h = document.getElementById(decodeURIComponent(location.hash.slice(1)))
+        const top = h?.getBoundingClientRect().top
+        return h?.closest("article") && top >= 110 && top < 150
+    }""")
+    context.close()
+    print("PASS reading: focus, text resize and return to the same chapter from a paper", flush=True)
+
     for width, reduced in [(320, "reduce"), (390, "no-preference"), (390, "reduce")]:
         context = browser.new_context(viewport={"width": width, "height": 844}, has_touch=True,
                                       user_agent=p.devices["iPhone 13"]["user_agent"],
                                       is_mobile=True, reduced_motion=reduced)
         page = test_page(context)
         expect(page.get_by_title("进入笔记", exact=True)).to_have_attribute("href", hrefs[3])
+        finder = page.get_by_role("button", name="站内搜索", exact=True)
+        back = page.get_by_role("button", name="返回上一页", exact=True).bounding_box()
+        assert back["x"] + back["width"] <= finder.bounding_box()["x"]
+        finder.tap()
+        search_dialog = page.get_by_role("dialog", name="站内搜索")
+        expect(search_dialog.get_by_role("searchbox")).to_be_focused()
+        expect(search_dialog.get_by_role("link", name="项目", exact=True)).to_have_count(0)
+        search_dialog.get_by_role("button", name="关闭站内搜索").tap()
+        expect(search_dialog).not_to_be_visible()
         trigger = page.get_by_role("button", name="打开导航", exact=True)
         dialog = page.get_by_role("dialog", name="移动导航")
 
