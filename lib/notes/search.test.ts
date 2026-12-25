@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { loadNoteSearch, prepareNoteSearch, searchNotes } from "./search"
+import { loadNoteSearch, prepareNoteSearch, searchNotes, readingTrail, saveTrail } from "./search"
 import type { NoteSearchRecord } from "./types"
 
 function note(title: string, text = "", tags: string[] = []): NoteSearchRecord {
@@ -59,4 +59,41 @@ test("section loads coalesce, reject malformed records, and retry after failure"
   assert.equal(await loadNoteSearch("blog"), again)
   await assert.rejects(loadNoteSearch("chatter"))
   assert.equal(calls, 3)
+})
+
+test("session trail keeps the newest six distinct routes, updates a heading and clears", () => {
+  const key = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage")
+  let stored = "invalid"
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: () => stored,
+      setItem: (_key: string, content: string) => {
+        stored = content
+      },
+    },
+  })
+  try {
+    assert.deepEqual(readingTrail(), [])
+    for (let i = 0; i < 9; i++) saveTrail("/blog/" + i, "a", "标题")
+    saveTrail("/blog/5", "b", "第 2 节")
+    assert.deepEqual(
+      readingTrail().map((row) => row.route),
+      ["/blog/5", "/blog/8", "/blog/7", "/blog/6", "/blog/4", "/blog/3"],
+    )
+    assert.equal(readingTrail()[0].anchor, "b")
+    saveTrail("", "", "")
+    assert.deepEqual(readingTrail(), [])
+    Object.defineProperty(globalThis, "sessionStorage", {
+      configurable: true,
+      get: () => {
+        throw Error("blocked")
+      },
+    })
+    saveTrail("/blog/1", "a", "标题")
+    assert.deepEqual(readingTrail(), [])
+  } finally {
+    if (key) Object.defineProperty(globalThis, "sessionStorage", key)
+    else Reflect.deleteProperty(globalThis, "sessionStorage")
+  }
 })

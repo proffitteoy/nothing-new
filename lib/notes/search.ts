@@ -90,3 +90,34 @@ export function loadNoteSearch(section: NoteSection) {
   searches.set(section, request)
   return request
 }
+
+const historyKey = "journal-read-v1"
+export function readingTrail(): { route: string; anchor: string; heading: string }[] {
+  try {
+    const values = JSON.parse(sessionStorage.getItem(historyKey) ?? "[]")
+    return Array.isArray(values)
+      ? values
+          .filter(
+            (x) =>
+              typeof x?.route === "string" &&
+              typeof x.anchor === "string" &&
+              typeof x.heading === "string",
+          )
+          .slice(0, 6)
+      : []
+  } catch {
+    return []
+  }
+}
+
+export function saveTrail(route: string, anchor: string, heading: string) {
+  try {
+    const previous = readingTrail().filter((item) => item.route !== route)
+    sessionStorage.setItem(
+      historyKey,
+      JSON.stringify(route ? [{ route, anchor, heading }, ...previous.slice(0, 5)] : []),
+    )
+  } catch {
+    /* Browsing with storage disabled still supports search. */
+  }
+}
