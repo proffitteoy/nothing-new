@@ -16,6 +16,7 @@ out vec4 colour;
 uniform vec2 uSize;
 uniform vec4 uLakeRect;
 uniform vec3 uWeather;
+uniform vec2 uTwilight;
 uniform float uWorldTime;
 uniform float uAmbientBlend;
 uniform sampler2D uClouds;
@@ -61,6 +62,13 @@ void main(){
   vec2 foot=(r-vec2(.18,.756))*vec2(17.,154.);
   interior.rgb*=1.-.28*exp(-dot(foot,foot));
   interior.rgb*=mix(vec3(1.),vec3(.73,.8,.88),uWeather.x);
+  // Warm light remains on the frame so the painted links are still legible.
+  float wood=rise(.032,.1,interior.r-interior.b)*photoCoverage;
+  float edge=rise(.046,.06,r.x)*(1.-rise(.94,.96,r.x));
+  float sill=exp(-12.*abs(r.y-.79));
+  interior.rgb=mix(interior.rgb,interior.rgb*vec3(1.12,.85,.72),uTwilight.x);
+  vec3 roomTint=mix(vec3(.29,.4,.61),vec3(1.,.84,.72),max(wood,sill*edge));
+  interior.rgb=mix(interior.rgb,interior.rgb*roomTint,uTwilight.y);
   vec4 ink=texture(uWindowInk,vec2(r.x,1.-r.y));
   interior.rgb=mix(interior.rgb,interior.rgb*ink.rgb,ink.a);
   if(interior.a<.5) discard;
@@ -112,6 +120,31 @@ void main(){
   float brightness=dot(exterior,vec3(.25,.64,.11));
   vec3 haze=mix(vec3(.28,.39,.48),vec3(.66,.73,.78),brightness);
   exterior=mix(exterior,mix(haze,exterior*.62,.3),uWeather.x);
+  // Use the same panorama coordinates for the view and its planar reflection.
+  if (uTwilight.x+uTwilight.y>0.) {
+    float sky=skyCoverage(p);
+    float clearSky=sky*(1.-uWeather.x);
+    vec2 ratio=vec2(uLakeRect.z/uLakeRect.w,1.);
+    vec2 sun=(p-vec2(.32,.285))*ratio;
+    float glare=exp(-7.*length(sun))*(1.-uWeather.x);
+    float horizon=rise(.01,.42,p.y);
+    vec3 sunset=exterior*vec3(1.,.73,.67)+vec3(.33,.08,.025)*(.25+horizon);
+    sunset+=glare*vec3(1.,.66,.39)+vec3(1.,.73,.42)*clearSky*(1.-rise(.035,.037,length(sun)));
+    exterior=mix(exterior,sunset,uTwilight.x*(1.-.69*uWeather.x));
+    vec3 blue=exterior*vec3(.17,.29,.55)+vec3(.015,.028,.068);
+    blue+=horizon*(1.-rise(.19,.46,p.y))*vec3(.04,.09,.14);
+    vec2 moon=(p-vec2(.672,.184))*ratio;
+    float radius=length(moon);
+    float lunar=1.-rise(.038,.04,radius);
+    float shadow=1.-rise(.036,.038,length(moon+vec2(.016,.008)));
+    float rim=lunar*(1.-.93*shadow);
+    vec2 cell=p*ratio*42.;
+    float seed=fract(sin(dot(floor(cell),vec2(78.233,41.37)))*14377.31);
+    vec2 pt=.15+.7*fract(seed*vec2(91.17,33.34));
+    float star=step(.889,seed)*(1.-rise(.01,.075,length(fract(cell)-pt)));
+    blue+=((1.-uWeather.x)*.24*exp(-13.*radius)+clearSky*(rim+star*.68))*vec3(.99,.95,.79);
+    exterior=mix(exterior,blue,uTwilight.y);
+  }
   if(uLinearOutput>.5) exterior=pow(max(exterior,vec3(0.)),vec3(2.2));
   colour=vec4(exterior,1.);
 }`

@@ -527,6 +527,7 @@ export async function buildCabinWorld(
     uSize: homeUniforms.uSize,
     uLakeRect: homeUniforms.uLakeRect,
     uWeather: climate.weather,
+    uTwilight: climate.twilight,
     uWorldTime: clock,
     uAmbientBlend: homeUniforms.uAmbientBlend,
     uClouds: homeUniforms.uClouds,
@@ -698,6 +699,7 @@ export async function buildCabinWorld(
           homeUniforms.uBoughs,
           homeUniforms.uCove,
           climate.weather,
+          climate.twilight,
         )
       : null
   if (terrace) world.add(terrace)
@@ -710,6 +712,7 @@ export async function buildCabinWorld(
       uniforms: {
         seconds: homeUniforms.uWorldTime,
         uWeather: climate.weather,
+        uTwilight: climate.twilight,
         lakeLevel: { value: LAKE_LEVEL },
         cove: homeUniforms.uCove,
         fade: { value: 1 },
@@ -738,8 +741,7 @@ export async function buildCabinWorld(
             st.y+=mask*.0014*sin(.47*water.x+.11*water.y+seconds*1.85);
           }
           vec3 hill=texture2D(cove,st).rgb;
-          hill=mix(hill,hill*vec3(.51,.57,.64)+vec3(.06,.09,.13),uWeather.x);
-          gl_FragColor=vec4(hill,fade);
+          gl_FragColor=vec4(coveLight(hill),fade);
         }`,
       transparent: true,
       toneMapped: false,
@@ -1152,8 +1154,17 @@ export async function buildCabinWorld(
       if (forecast && forecast.textContent !== weather) forecast.textContent = weather
     }
     const hopping =
-      squirrelHop || (sillHop && inView(sillBird, camera)) || (deskHop && inView(deskBird, camera))
-    return { width, height, hopping, weather, shade: climate.weather.value.x }
+      squirrelHop ||
+      (sillHop && inView(sillBird, camera)) ||
+      (deskHop && inView(deskBird, camera))
+    return {
+      width,
+      height,
+      hopping,
+      weather,
+      shade: climate.weather.value.x,
+      twilight: climate.twilight.value,
+    }
   }
   return {
     textures: loaded,

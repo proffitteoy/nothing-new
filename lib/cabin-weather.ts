@@ -28,7 +28,19 @@ export function weatherForDay(day: number) {
   return state
 }
 
+export function cabinAmbience(weather: string, progress: number, now: number) {
+  if (progress >= 0.72) return "brook"
+  if (weather.endsWith("雨")) return "rain"
+  const local = new Date(now + 8 * 3600000)
+  const hour = local.getUTCHours()
+  const month = local.getUTCMonth()
+  if (weather !== "雪" && month >= 4 && month <= 8 && (hour >= 19 || hour < 5)) return "night"
+  return "leaves"
+}
+
+// x is warm low sun, y is moonlight. Both fade continuously at the horizon.
 export function cabinWeather(seconds: { value: number }) {
+  const twilight = { value: new THREE.Vector2() }
   // Sky attenuation, rain density, snow density.
   const levels = [
     new THREE.Vector3(),
@@ -106,8 +118,13 @@ export function cabinWeather(seconds: { value: number }) {
   precipitation.renderOrder = 10
   return {
     weather,
+    twilight,
     precipitation,
     update(now: number) {
+      const hour = (now / 3600000 + 8) % 24
+      const elevation = Math.min(hour - 5, 20 - hour)
+      const sun = THREE.MathUtils.smoothstep(elevation, 0, 2)
+      twilight.value.set((1 - THREE.MathUtils.smoothstep(elevation, 1, 4)) * sun, 1 - sun)
       const today = cabinDay(now)
       if (today !== day) {
         day = today
