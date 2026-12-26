@@ -59,8 +59,21 @@ def wait_for_settle(locator):
     }""")
 
 
+def check_ime(field):
+    # WebKit may fire the last keydown after compositionend with code 229.
+    field.focus()
+    value = field.input_value()
+    for key, composing in [("ArrowDown", True), ("Escape", False), ("Enter", False)]:
+        assert field.evaluate("""(el, [key, composing]) => el.dispatchEvent(new KeyboardEvent('keydown', {
+            key, isComposing: composing, keyCode: composing ? 40 : 229, bubbles: true, cancelable: true
+        }))""", [key, composing])
+        expect(field).to_be_focused()
+        expect(field).to_have_value(value)
+
+
 def check_search(browser):
     context = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+    context.add_init_script("delete AbortSignal.timeout")
     page = test_page(context)
     page.route("**/__anime.json", lambda r: r.fulfill(json={
         "version": 1, "username": "test", "items": [
@@ -74,23 +87,62 @@ def check_search(browser):
     page.keyboard.press("Control+k")
     dialog = page.get_by_role("dialog", name="站内搜索")
     search = dialog.get_by_role("searchbox")
-    for query in ["#42", "https://bgm.tv/subject/42?from=search"]:
+    for query in ["#42", "https://bgm.tv/subject/42?from=search", args.url + "/anime#subject=42", "/anime#subject=0042"]:
         search.fill(query)
         expect(dialog.locator('ol a[href^="/anime#subject="]')).to_have_attribute("href", "/anime#subject=42")
+        expect(dialog.locator('ol a[href="/anime#subject=42"] mark')).to_have_text("#42")
+    search.fill("___nothing_found___")
+    dialog.get_by_role("button", name="论文", exact=False).first.click()
+    expect(dialog.get_by_role("alert")).to_contain_text("论文暂时无法搜索")
+    search.clear()
     with page.expect_response("**/api/search-index") as response:
         dialog.get_by_role("button", name="重新加载栏目索引").click()
     expect(search).to_be_focused()
     papers = [row for row in response.value.json() if row["label"] == "论文"]
     assert all(ref.startswith(("doi:", "arxiv:")) for row in papers for ref in row["refs"])
     paper, ref = next((row, ref) for row in papers for ref in row["refs"] if ref.startswith("arxiv:"))
-    for query in [ref[6:] + "v2", "arXiv: " + ref[6:], "https://arxiv.org/pdf/" + ref[6:] + "v3.pdf"]:
+    search.fill(args.url + paper["href"])
+    expect(dialog.locator("ol a")).to_have_attribute("href", paper["href"])
+    for query in [ref[6:] + "v2", "arXiv: " + ref[6:], "https://arxiv.org/pdf/" + ref[6:] + "v3.pdf",
+                  args.url + "/papers#paper=" + ref + "v2", "/papers#paper=doi:10.48550/arXiv." + ref[6:]]:
         search.fill(query)
         expect(dialog.locator('ol a[href^="/papers#paper="]')).to_have_attribute("href", paper["href"])
+        expect(dialog.locator('ol a[href^="/papers#paper="] span mark')).to_have_text(ref[6:])
     search.fill("calderon-zygmund")
     expect(dialog.locator("ol a").first.locator("strong mark")).to_have_text("Calderón–Zygmund")
+    search.fill("a")
+    rows = dialog.locator("ol li[aria-posinset]")
+    active = dialog.locator('ol a[data-current="true"]')
+    expect(rows).to_have_count(24)
+    total = int(rows.first.get_attribute("aria-setsize"))
+    assert total > 48
+    search.press("ArrowUp")
+    expect(rows.last).to_have_attribute("aria-posinset", str(total))
+    expect(active).to_be_in_viewport()
+    assert rows.count() <= 48
+    search.press("ArrowDown")
+    expect(rows.first).to_have_attribute("aria-posinset", "1")
+    expect(rows).to_have_count(24)
+    more = dialog.get_by_role("button", name="再看", exact=False)
+    more.click()
+    expect(dialog.locator('li[aria-posinset="25"] a')).to_be_focused()
+    more.click()
+    expect(dialog.locator('li[aria-posinset="49"] a')).to_be_focused()
+    assert rows.count() <= 48
+    dialog.get_by_role("button", name="往前看", exact=False).click()
+    expect(dialog.locator('li[aria-posinset="24"] a')).to_be_focused()
+    # Rapidly returning to the query takes priority over focusing the new batch.
+    more.evaluate("""async (button, input) => {
+        button.focus()
+        button.click()
+        input.focus()
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    }""", search.element_handle())
+    expect(search).to_be_focused()
     search.fill("homology")
     hits = dialog.locator("ol a")
     expect(hits).to_have_count(24)
+    check_ime(search)
     for _ in range(24):
         search.press("ArrowDown")
     expect(hits.nth(24)).to_have_attribute("data-current", "true")
@@ -104,7 +156,7 @@ def check_search(browser):
     expect(active).to_be_in_viewport()
     assert active.get_attribute("href") != earlier
     expect(search).to_be_focused()
-    dialog.get_by_role("button", name="关闭站内搜索").click()
+    search.press("Escape")
     expect(dialog).not_to_be_visible()
     field = page.get_by_role("searchbox", name="搜索友链")
     field.fill("___no_match___")
