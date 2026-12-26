@@ -192,7 +192,10 @@ def check_search(browser):
     shared = dict(reports[0]["papers"][0], title="Shared cover", url="https://arxiv.org/abs/2610.99991")
     other = dict(shared, title="Other cover", url=None)
     latest = dict(reports[0], papers=[shared])
-    older = dict(reports[-1], papers=[other, shared])
+    paragraphs = "".join(f'<p data-order="{i}">' + "跟随正在阅读的这一段文字。" * 12 + "</p>" for i in range(15))
+    paragraphs += "<table><tr>" + "<td>Column</td>" * 8 + "</tr></table>"
+    paragraphs += "<pre><code>" + "wide_code_" * 20 + "</code></pre><pre><code>short</code></pre>"
+    older = dict(reports[-1], papers=[other, dict(shared, html=paragraphs)])
     pending = []
     context, page, reader = visit(browser, 320, intercept=pending.append)
     search = page.get_by_role("searchbox", name="搜索论文")
@@ -204,6 +207,13 @@ def check_search(browser):
     pending.pop().fulfill(json={"reports": [latest, older]})
     expect(buttons).to_have_count(1)
     expect(buttons.first).to_contain_text(older["date"])
+    search.dispatch_event("keydown", {"key": "Enter", "keyCode": 229, "isComposing": False})
+    expect(search).to_be_focused()
+    search.press("Enter")
+    expect(buttons.first).to_be_focused()
+    buttons.first.press("Escape")
+    expect(search).to_be_focused()
+    expect(search).to_have_value("other cover")
     search.fill("cover")
     expect(buttons).to_have_count(2)
     expect(nav.locator("small")).to_have_text(["2 篇", "1 篇", "2 篇"])
@@ -213,6 +223,42 @@ def check_search(browser):
     expect(reader.locator("details[open] summary")).to_contain_text(latest["date"])
     expect(reader.get_by_role("button", name="上一篇论文")).to_be_disabled()
     expect(reader.locator("dd a")).to_have_attribute("href", shared["url"])
+    article = reader.locator("article")
+    article.evaluate("el => el.scrollTop = 160")
+    offset = article.evaluate("el => el.scrollTop")
+    assert offset > 0
+    reader.get_by_role("button", name="下一篇论文").tap()
+    assert article.evaluate("el => el.scrollTop") == 0
+    reader.get_by_role("button", name="上一篇论文").tap()
+    assert article.evaluate("el => el.scrollTop") == offset
+    # Opening another issue is part of the reading position. Keep it across
+    # papers, even if the window was rotated while viewing the second one.
+    previous_issue = reader.locator("details").last
+    previous_issue.locator("summary").tap()
+    for wide in (previous_issue.locator("table"), previous_issue.locator("pre").first):
+        expect(wide).to_have_attribute("tabindex", "0")
+        wide.press("ArrowRight")
+        page.wait_for_function("el => el.scrollLeft > 0", arg=wide.element_handle())
+        expect(reader.locator("#library-paper-title")).to_have_text(shared["title"])
+    assert previous_issue.locator("pre").last.get_attribute("tabindex") is None
+    paragraph = previous_issue.locator('[data-order="7"]')
+    expect(paragraph).to_be_visible()
+    paragraph.evaluate("""p => {
+        const article = p.closest("article")
+        article.scrollTop += p.getBoundingClientRect().top - article.getBoundingClientRect().top - 12
+    }""")
+    reader.get_by_role("button", name="下一篇论文").tap()
+    page.set_viewport_size({"width": 844, "height": 390})
+    reader.get_by_role("button", name="上一篇论文").tap()
+    for width, height in [(844, 390), (320, 844)]:
+        page.set_viewport_size({"width": width, "height": height})
+        expect(paragraph).to_be_visible()
+        page.wait_for_function("""() => {
+            const p = document.querySelector('#paper-library-preview [data-order="7"]')
+            const y = p.closest('article').getBoundingClientRect().top + 40
+            const rect = p.getBoundingClientRect()
+            return rect.top <= y && rect.bottom > y
+        }""", timeout=4000)
     page.evaluate("""Object.defineProperty(navigator, 'clipboard', {value: {
         writeText: async text => { window.citation = text }
     }, configurable: true})""")
@@ -227,8 +273,30 @@ def check_search(browser):
     manual = reader.locator("textarea")
     expect(manual).to_be_focused()
     assert manual.evaluate("el => el.selectionStart === 0 && el.selectionEnd === el.value.length")
+    copy_link = reader.get_by_role("button", name="复制站内链接")
+    copy_link.tap()
+    expect(manual).to_have_count(1)
+    expect(manual).to_be_focused()
+    assert "/papers#paper=" in manual.input_value()
+    manual.press("Escape")
+    expect(copy_link).to_be_focused()
+    reader.get_by_role("button", name="复制引用").tap()
     manual.press("ArrowLeft")
     expect(reader.locator("#library-paper-title")).to_have_text(other["title"])
+    manual.press("Escape")
+    expect(reader).to_be_visible()
+    expect(manual).to_have_count(0)
+    expect(reader.get_by_role("button", name="复制引用")).to_be_focused()
+    page.evaluate("""Object.defineProperty(navigator, 'clipboard', {value: {
+        writeText: () => new Promise((resolve, reject) => window.denyCopy = reject)
+    }})""")
+    reader.get_by_role("button", name="复制引用").tap()
+    close = reader.get_by_role("button", name="关闭论文预览")
+    close.focus()
+    page.evaluate("() => window.denyCopy(Error('denied'))")
+    expect(reader.get_by_role("button", name="复制引用")).to_be_visible()
+    expect(close).to_be_focused()
+    expect(manual).to_have_count(0)
     reader.get_by_role("button", name="上一篇论文").tap()
     expect(reader.locator("#library-paper-title")).to_have_text(shared["title"])
     expect(manual).to_have_count(0)
@@ -238,6 +306,7 @@ def check_search(browser):
     expect(buttons.first).to_contain_text(other["title"])
     search.fill("https://arxiv.org/pdf/2610.99991v2.pdf")
     expect(buttons).to_have_count(1)
+    expect(buttons.locator("mark")).to_have_text("2610.99991")
     buttons.first.tap()
     expect(reader.locator("details[open] summary")).to_contain_text(older["date"])
     page.keyboard.press("Escape")
@@ -258,9 +327,16 @@ def check_search(browser):
     expect(page.locator('[data-kg-surface]')).to_have_attribute("data-state", "ready")
     expect(page.locator("[data-kg-canvas]")).to_be_visible()
     toggle.tap()
-    search.fill(f"https://arxiv.org/pdf/{arxiv}v2.pdf")
     results = page.locator('[aria-label="文件夹内论文"] button')
-    expect(results).to_have_count(1)
+    for query in [f"https://arxiv.org/pdf/{arxiv}v2.pdf", f"/papers#paper=doi:10.48550/arXiv.{arxiv}",
+                  f"/papers#paper=arxiv%3A{arxiv}v2"]:
+        search.fill(query)
+        expect(results).to_have_count(1)
+        expect(results.locator("small mark")).to_have_text(arxiv)
+    search.press("Enter")
+    expect(results.first).to_be_focused()
+    results.first.press("Escape")
+    expect(search).to_be_focused()
     directory.tap()
     expect(page.get_by_role("button", name="全部文件夹")).to_have_text("全部文件夹 1")
     directory.tap()
@@ -268,6 +344,31 @@ def check_search(browser):
     expect(reader).to_contain_text(arxiv)
     page.keyboard.press("Escape")
     expect(results.first).to_be_focused()
+    search.fill("other cover")
+    across = page.get_by_role("button", name="在周报中查看 1 篇")
+    expect(across).to_be_in_viewport(ratio=1)
+    across.tap()
+    expect(search).to_be_focused()
+    expect(search).to_have_value("other cover")
+    expect(buttons).to_have_count(1)
+    expect(buttons).to_contain_text(other["title"])
+    page.get_by_role("button", name="读过的论文").tap()
+    search.fill("___unmatched___")
+    expect(across).to_have_count(0)
+    page.get_by_role("button", name="清空搜索").tap()
+    expect(search).to_be_focused()
+    expect(search).to_have_value("")
+    expect(results.first).to_be_visible()
+    all_ids = results.evaluate_all("els => els.map(el => el.dataset.paperId)")
+    directory.tap()
+    page.locator('[aria-label="按文件夹浏览已读论文"] ul button[aria-pressed]').first.tap()
+    visible = results.evaluate_all("els => els.map(el => el.dataset.paperId)")
+    outside = next(key for key in all_ids if key not in visible)
+    page.evaluate("id => location.hash = 'paper=' + encodeURIComponent(id)", outside)
+    reader.get_by_role("button", name="关闭论文预览").tap()
+    returned = page.locator("button[data-paper-id]:focus")
+    expect(returned).to_have_attribute("data-paper-id", outside)
+    expect(returned).to_be_in_viewport()
     page.get_by_role("button", name="年份索引").tap()
     search.clear()
     years = page.get_by_role("combobox", name="选择发表年份")
@@ -277,6 +378,16 @@ def check_search(browser):
     expect(page.locator(entry_selector)).to_have_count(30)
     page.get_by_role("button", name="再看 30 篇").tap()
     expect(page.locator(entry_selector).nth(30)).to_be_focused()
+    page.evaluate("location.hash='paper=___missing___'")
+    page.get_by_role("button", name="搜索其他论文").tap()
+    expect(search).to_be_focused()
+    assert "#" not in page.url
+    page.evaluate("id => location.hash = 'paper=' + encodeURIComponent('arxiv:' + id + 'v2')", arxiv)
+    expect(reader).to_be_visible()
+    expect(reader).to_contain_text(arxiv)
+    assert "#paper=" in page.url
+    page.keyboard.press("Escape")
+    expect(reader).to_be_hidden()
     context.close()
     print("PASS paper search: delayed archive, issue scope, deduplication, folder counts and focus", flush=True)
 
@@ -392,6 +503,7 @@ def check_updates(browser):
     recovered = dict(next_issue, papers=[dict(next_issue["papers"][0], title="Retry test")])
     page.route("**/api/papers", lambda r: r.fulfill(json={"reports": [recovered, *reports]}))
     retry.tap()
+    expect(search).to_be_focused()
     expect(page.locator(entry_selector)).to_have_count(1)
     expect(page.locator(entry_selector)).to_contain_text("Retry test")
     expect(search).to_have_value("retry test")
@@ -408,17 +520,26 @@ def check_rich_text(page, reader):
         "node", "-e", "process.stdout.write(require('katex').renderToString(process.argv[1], {displayMode:true,throwOnError:true}))",
         " + ".join([formula] * 8),
     ], cwd=root, encoding="utf-8")
+    inline_html = subprocess.check_output([
+        "node", "-e", "process.stdout.write(require('katex').renderToString(process.argv[1]))",
+        r"\frac{" + "abcdefghij" * 10 + "}{2}",
+    ], cwd=root, encoding="utf-8")
     prose.evaluate("""(el, math) => {
         el.insertAdjacentHTML('afterbegin', math);
         el.insertAdjacentHTML('beforeend', '<h2>Level two</h2><h3>Level three</h3><h4>Level four</h4>' +
             '<pre><code>' + 'wide_code_'.repeat(100) + '</code></pre>' +
             '<table><tr>' + '<td>Cell</td>'.repeat(12) + '</tr></table>' +
             '<p><a href="https://example.com/">https://example.com/' + 'longurl'.repeat(100) + '</a></p>');
-    }""", math_html)
-    for selector in [".katex-display", "pre", "table"]:
+    }""", math_html + '<p data-inline>' + inline_html + '</p>')
+    for selector in [".katex-display", "[data-inline] .katex", "pre", "table"]:
         scroller = prose.locator(selector).first
         assert scroller.evaluate("el => el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX === 'auto'"), selector
         assert scroller.evaluate("el => { el.scrollLeft = 500; return el.scrollLeft > 0; }"), selector
+        scroller.evaluate("el => { el.tabIndex = 0; el.scrollLeft = 0 }")
+        title = reader.locator("#library-paper-title").inner_text()
+        scroller.press("ArrowRight")
+        page.wait_for_function("el => el.scrollLeft > 0", arg=scroller.element_handle(), timeout=2000)
+        expect(reader.locator("#library-paper-title")).to_have_text(title)
     fits(page, reader.locator("article"))
     sizes = prose.evaluate("el => ['h2','h3','h4'].map(s => parseFloat(getComputedStyle(el.querySelector(s)).fontSize))")
     assert sizes[0] > sizes[1] > sizes[2], sizes
