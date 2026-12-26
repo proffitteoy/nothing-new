@@ -1,4 +1,4 @@
-"""Check #47's profile removal and isolated contact actions; no edge geometry is simulated."""
+"""Check the home contact panel and the standalone actions with and without clipboard access."""
 
 import argparse
 import json
@@ -108,13 +108,14 @@ def check_home(browser):
             page.set_viewport_size({"width": width, "height": height})
             page.wait_for_timeout(200)
             main = page.locator("main").first
-            assert main.locator("h1, dl").count() == 0
+            expect(main.locator("h1.sr-only")).to_have_count(1)
+            assert main.locator("dl").count() == 0
             assert main.get_by_role("region", name="个人介绍", exact=True).count() == 0
             assert main.get_by_role("group", name="关于与联系", exact=True).count() == 0
             assert main.get_by_text(settings["bio"], exact=True).count() == 0
             assert page.locator('[class*="ProfileCard"]').count() == 0
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-            about = page.get_by_role("navigation", name="主导航", exact=True).get_by_role("link", name="关于", exact=True)
+            about = main.locator('a[data-edge-trigger="about"]')
             assert about.get_attribute("href") == "/about"
             prefix = f"home-{width}x{height}-{theme}"
             page.mouse.move(0, height - 1)
@@ -122,13 +123,26 @@ def check_home(browser):
             about.hover()
             page.screenshot(path=str(output / f"{prefix}-about-hover.jpg"), type="jpeg", quality=85)
             about.focus()
-            assert about.evaluate("el => getComputedStyle(el).outlineStyle") == "solid"
+            expect(about).to_be_focused()
+            expect(about).to_have_attribute("aria-expanded", "true")
             page.screenshot(path=str(output / f"{prefix}-about-focus.jpg"), type="jpeg", quality=85)
             page.keyboard.press("Escape")
             about.evaluate("el => el.blur()")
             page.mouse.move(0, height - 1)
+            contact = main.locator('[data-edge-trigger="contact"]')
+            contact.focus()
+            group = main.get_by_role("group", name="关于与联系", exact=True)
+            expect(group).to_be_visible()
+            page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true})")
+            group.get_by_role("button", name="复制邮箱", exact=True).press("Enter")
+            manual = group.get_by_role("textbox", name="邮箱，手动复制")
+            expect(manual).to_be_focused()
+            expect(manual).to_be_in_viewport(ratio=0.99)
+            page.keyboard.press("Escape")
+            expect(group).to_be_hidden()
+            expect(contact).to_be_focused()
             page.screenshot(path=str(output / f"{prefix}-restored.jpg"), type="jpeg", quality=85)
-            print(f"PASS home {width}x{height}/{theme}: no profile, existing about link, hover/focus/restored", flush=True)
+            print(f"PASS home {width}x{height}/{theme}: about link, contact panel, manual copy and Escape", flush=True)
         about.focus()
         page.keyboard.press("Enter")
         page.wait_for_url("**/about")
@@ -188,12 +202,16 @@ def check_actions(browser):
         page.screenshot(path=str(output / f"actions-{reduced}-focus.jpg"), type="jpeg", quality=85)
         page.evaluate("Object.defineProperty(navigator.clipboard, 'writeText', {value: () => Promise.reject(new Error('denied'))})")
         email.click()
-        expect(page.get_by_text("邮箱复制失败，请稍后重试", exact=True)).to_be_visible()
-        assert page.get_by_text("已复制到剪贴板", exact=False).count() == 0
+        expect(page.get_by_text("邮箱未能自动复制，请手动复制", exact=True)).to_be_visible()
+        manual = actions.get_by_role("textbox", name="邮箱，手动复制")
+        expect(manual).to_have_value(settings["email"])
+        assert manual.evaluate("el => el.readOnly && el.selectionStart === 0 && el.selectionEnd === el.value.length")
+        expect(page.get_by_text("已复制到剪贴板", exact=False)).to_have_count(0)
         page.screenshot(path=str(output / f"actions-{reduced}-failure.jpg"), type="jpeg", quality=85)
         page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: undefined})")
         actions.get_by_role("button", name="复制QQ号", exact=True).click()
-        expect(page.get_by_text("QQ号复制失败，请稍后重试", exact=True)).to_be_visible()
+        expect(page.get_by_text("QQ号未能自动复制，请手动复制", exact=True)).to_be_visible()
+        expect(actions.get_by_role("textbox", name="QQ号，手动复制")).to_have_value(settings["qq"])
         about.click()
         page.wait_for_url(args.url.rstrip("/") + "/about")
         context.close()

@@ -1,5 +1,6 @@
 "use client"
 
+import { useRef, useState, useEffect } from "react"
 import { siteConfig } from "../siteConfig"
 import { useToast } from "./ToastProvider"
 import styles from "./ProfileActions.module.css"
@@ -8,12 +9,26 @@ import styles from "./ProfileActions.module.css"
 export default function ProfileActions() {
   const { showToast } = useToast()
 
+  const [manual, setManual] = useState<{ text: string; label: string; select: boolean } | null>(
+    null,
+  )
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (manual?.select) input.current?.select()
+  }, [manual])
+  const request = useRef(0)
   const copyToClipboard = async (text: string, label: string) => {
+    const focus = document.activeElement
+    const id = ++request.current
     try {
       await navigator.clipboard.writeText(text)
+      if (id !== request.current) return
+      setManual(null)
       showToast(`✨ ${label}已复制到剪贴板: ${text}`, "success")
     } catch {
-      showToast(`${label}复制失败，请稍后重试`, "error")
+      if (id !== request.current) return
+      setManual({ text, label, select: document.activeElement === focus })
+      showToast("")
     }
   }
 
@@ -46,6 +61,20 @@ export default function ProfileActions() {
           {label}
         </button>
       ))}
+      {manual && (
+        <label className="col-span-full w-full min-w-0 p-1 text-sm">
+          <span role="status">{manual.label}未能自动复制，请手动复制</span>
+          <input
+            className="col-span-full w-full min-w-0 rounded border p-2"
+            aria-label={manual.label + "，手动复制"}
+            value={manual.text}
+            key={manual.label}
+            ref={input}
+            onClick={(e) => e.currentTarget.select()}
+            readOnly
+          />
+        </label>
+      )}
     </div>
   )
 }

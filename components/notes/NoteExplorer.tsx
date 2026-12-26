@@ -2,10 +2,12 @@
 
 import Link from "next/link"
 import { ChevronDown, ChevronRight, Folder, Search } from "lucide-react"
-import { useMemo, useRef, useState } from "react"
+import { useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { loadNoteSearch, searchNotes } from "@/lib/notes/search"
 import type { NoteSection, NoteTreeNode } from "@/lib/notes/types"
+
+const explorerActions = "a, summary, button"
 
 function containsPath(node: NoteTreeNode, currentPath: string) {
   return node.path === currentPath || currentPath.startsWith(`${node.path}/`)
@@ -105,6 +107,19 @@ function ExplorerPanel({
     [search, searchData],
   )
 
+  // Preserve a single arrow key while the search index is loading. A later edit or blur cancels it.
+  const pendingDirection = useRef<"ArrowUp" | "ArrowDown" | null>(null)
+  function focusMenu(key: "ArrowUp" | "ArrowDown") {
+    const actions = menu.current?.querySelectorAll<HTMLElement>(explorerActions)
+    actions?.[key === "ArrowUp" ? actions.length - 1 : 0]?.focus()
+  }
+  useLayoutEffect(() => {
+    if (loading || !pendingDirection.current) return
+    const key = pendingDirection.current
+    pendingDirection.current = null
+    focusMenu(key)
+  }, [loading])
+
   async function ensureSearch() {
     if (searchData || loading) return
     setLoading(true)
@@ -119,6 +134,7 @@ function ExplorerPanel({
   }
 
   function handleQuery(value: string) {
+    pendingDirection.current = null
     setQuery(value)
     setLimit(10)
     if (menu.current) menu.current.scrollTop = 0
@@ -149,10 +165,14 @@ function ExplorerPanel({
           type="search"
           value={query}
           ref={input}
+          onBlur={() => {
+            pendingDirection.current = null
+          }}
           onFocus={() => {
             if (!loadError) void ensureSearch()
           }}
           onKeyDown={(event) => {
+            pendingDirection.current = null
             if (
               event.nativeEvent.isComposing ||
               event.altKey ||
@@ -167,10 +187,9 @@ function ExplorerPanel({
               return
             }
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              const links = menu.current?.querySelectorAll<HTMLElement>("li a, li summary")
-              if (!links?.length) return
               event.preventDefault()
-              links[event.key === "ArrowUp" ? links.length - 1 : 0].focus()
+              if (loading && search) pendingDirection.current = event.key
+              else focusMenu(event.key)
             } else if (event.key === "Enter" && search && results.length) {
               event.preventDefault()
               menu.current?.querySelector("a")?.click()
@@ -214,7 +233,7 @@ function ExplorerPanel({
             else folder.querySelector("summary")?.focus()
           } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
             const options = Array.from(
-              event.currentTarget.querySelectorAll<HTMLElement>("li a, li button, li summary"),
+              event.currentTarget.querySelectorAll<HTMLElement>(explorerActions),
             )
             const index = options.indexOf(target)
             if (index < 0) return
