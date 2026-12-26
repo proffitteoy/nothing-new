@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import { type floodplainHeight, riverLevel } from "./river-shore"
+import { type floodplainHeight, riverLevel, updateInstances } from "./river-shore"
 
 // A fan of sword leaves, three upright standards and three drooping falls.
 // Each row is [distance from stem, height, half-width, ridge, edge colour,
@@ -284,8 +284,7 @@ export async function buildIrises(
       stem.updateMatrix()
       rushes.setMatrixAt(count++, stem.matrix)
     }
-    rushes.count = count
-    rushes.instanceMatrix.needsUpdate = true
+    updateInstances(rushes, count)
   }
   return { meadow, reeds, rushes, showRushes }
 }

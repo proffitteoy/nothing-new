@@ -2,6 +2,23 @@ import * as THREE from "three"
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js"
 import { depositAt } from "./valley"
 
+// Each visibility pass packs the live instances at the front of a reusable
+// buffer. Changing mesh.count alone still uploads the entire allocated array.
+export function updateInstances(
+  mesh: THREE.InstancedMesh,
+  count: number,
+  extra?: THREE.InstancedBufferAttribute,
+) {
+  mesh.count = count
+  if (!count) return
+  for (const attribute of [mesh.instanceMatrix, mesh.instanceColor, extra]) {
+    if (attribute?.usage !== THREE.DynamicDrawUsage) continue
+    attribute.clearUpdateRanges()
+    attribute.addUpdateRange(0, count * attribute.itemSize)
+    attribute.needsUpdate = true
+  }
+}
+
 // Intersect a rounded block with oblique joint planes. Weathering softens
 // exposed edges, while the bedding survives on the sheltered lower faces.
 export function weatheredRock(seed: number, wear: number) {
@@ -571,11 +588,32 @@ export async function buildShore(
   pebbles.setColorAt(0, tints[0])
   pebbles.instanceColor!.setUsage(THREE.DynamicDrawUsage)
   pebbles.frustumCulled = false
+  // Each strip was built in increasing z. Both the route and its reflection
+  // look upstream, so entire rows behind the eye can stay in the index buffer.
+  const index = geometry.index!
+  function drawStrip(start: number, end: number, width: number, behind: number) {
+    const rowSize = (width - 1) * 6
+    let low = 0
+    let high = (end - start) / rowSize
+    while (low < high) {
+      const mid = (low + high) >> 1
+      const vertex = index.getX(start + mid * rowSize)
+      if (grid.getZ(vertex + width) < behind) low = mid + 1
+      else high = mid
+    }
+    const first = start + low * rowSize
+    if (first < end) geometry.addGroup(first, end - first, 0)
+  }
   const showStones = (eye: THREE.Vector3) => {
     // The raised moraine hides the detailed upstream bars from the lake
     // and the lower bends. The delta itself lies entirely behind z=0.
-    const end = eye.z < 350 ? (eye.z < 12 ? deltaEnd : bankEnd) : geometry.index!.count
-    geometry.setDrawRange(0, end)
+    // Visibility is refreshed after 1.5 m of travel, including in reverse.
+    const behind = eye.z - 2
+    geometry.clearGroups()
+    drawStrip(0, bankEnd / 2, crossSection.length, behind)
+    drawStrip(bankEnd / 2, bankEnd, crossSection.length, behind)
+    if (eye.z < 12) drawStrip(bankEnd, deltaEnd, deltaCols + 1, behind)
+    if (eye.z >= 350) drawStrip(deltaEnd, index.count, columns, behind)
     let count = 0
     for (let i = 0; i < stones.length; i++) {
       point.setFromMatrixPosition(stones[i])
@@ -584,10 +622,7 @@ export async function buildShore(
       wear.setX(count, wearLevels[i])
       pebbles.setColorAt(count++, tints[i])
     }
-    pebbles.count = count
-    pebbles.instanceMatrix.needsUpdate = true
-    pebbles.instanceColor!.needsUpdate = true
-    wear.needsUpdate = true
+    updateInstances(pebbles, count, wear)
   }
   return { shore, pebbles, showStones, headlands, outcrops, contact, cast, barHeight, marsh, banks }
 }
