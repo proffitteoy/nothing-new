@@ -219,6 +219,24 @@ def check_note_content(browser):
     print("PASS note content: TeX, copy fallback, folder history, gallery and tables", flush=True)
 
 
+def check_static_reading(browser):
+    context = browser.new_context(java_script_enabled=False)
+    page = context.new_page()
+    for width in (320, 1280):
+        page.set_viewport_size({"width": width, "height": 800})
+        page.goto(args.url + "/blog/math/Fubini-Tonelli定理")
+        expect(page.locator("#main-content")).to_be_visible()
+        expect(page.locator(".note-native-shell input[type=search]:visible")).to_have_count(0)
+        expect(page.locator(".note-native-shell main > details:visible")).to_have_count(0)
+        if width == 1280:
+            expect(page.get_by_role("list", name="笔记目录树")).to_be_visible()
+        page.locator('.journal-entry-head a[href="/blog/math"]').click()
+        expect(page.locator(".note-collection")).to_be_visible()
+        expect(page.locator("[data-collection-filters]")).to_be_hidden()
+    context.close()
+    print("PASS static reading: article and folder links without JavaScript", flush=True)
+
+
 def check_mobile_reading(browser):
     context = browser.new_context(viewport={"width": 320, "height": 568}, has_touch=True,
                                   is_mobile=True, reduced_motion="reduce")
@@ -339,6 +357,7 @@ def check_navigation(browser):
     check_search(browser)
     check_mobile_reading(browser)
     check_note_content(browser)
+    check_static_reading(browser)
     check_anime(browser)
     context = browser.new_context(viewport={"width": 1440, "height": 900})
     page = test_page(context)
@@ -588,7 +607,10 @@ def check_navigation(browser):
         open_menu()
         page.set_viewport_size({"width": 1280, "height": 900})
         dialog.wait_for(state="hidden")
-        assert page.evaluate("document.body.style.overflow") != "hidden"
+        # The desktop media query hides the wheel before React handles resize.
+        wheel_button = page.locator('button[aria-controls="mobile-nav-wheel"]')
+        expect(wheel_button).to_have_attribute("aria-expanded", "false")
+        page.wait_for_function("document.body.style.overflow !== 'hidden'", timeout=2000)
         context.close()
         print(f"PASS mobile {width}/{reduced}: bounds, focus, close, touch drag/rotate, six links, back, resize", flush=True)
     assert not errors, errors

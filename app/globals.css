@@ -569,11 +569,6 @@ input[type="range"]::-webkit-slider-thumb {
     margin-bottom: 4px;
   }
 }
-.note-native-shell [data-note-match] {
-  outline: 2px solid var(--journal-rust);
-  outline-offset: 2px;
-  background: #fff0c5;
-}
 /* Keep Quartz in charge of the typeset body. The reading controls and the
    table of contents use the same scroll owner as the rest of the site. */
 .reading-tools {
@@ -869,8 +864,10 @@ html:has(.reading-tools dialog[open]),
   }
 }
 @media (scripting: none) {
+  /* The mobile explorer mounts on first open. Keep the folder link in the article header. */
   [data-collection-filters],
-  label[for="note-search"],
+  .note-native-shell main > details,
+  .note-native-shell label:has(input[type="search"]),
   .reading-tools:not(:has(.reader-chapter)),
   .reading-tools > :not(.reader-chapter, #reader-outline),
   #app-scroll-root + [data-site-ui] {
