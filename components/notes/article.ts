@@ -52,15 +52,29 @@ function copyMath(event: ClipboardEvent, article: HTMLElement) {
   event.preventDefault()
 }
 
-// Keep controls inside each pre so the block positions used by reading history
-// remain stable for both plain and syntax-highlighted Markdown fences.
-export function enhanceArticle(article: HTMLElement) {
-  const copy = (event: ClipboardEvent) => copyMath(event, article)
-  if (article.querySelector(".katex-mathml")) document.addEventListener("copy", copy)
+// Quartz scrolls a table wrapper and the inner code node. In a paper
+// preview the table and pre themselves can be the scroll containers.
+export function observeReadingOverflow(article: HTMLElement) {
   const observer = new ResizeObserver((entries) => {
     for (const { target } of entries) {
       const frame = target as HTMLElement
-      if (frame.scrollWidth > frame.clientWidth + 1) {
+      // Italic glyphs in short inline formulas can overhang their box by
+      // two pixels. They should not add a Tab stop for each symbol.
+      const tolerance = frame.classList.contains("katex") ? 3 : 1
+      const wide =
+        frame.scrollWidth > frame.clientWidth + tolerance &&
+        getComputedStyle(frame).overflowX === "auto"
+      if (frame.matches(".table-container, table")) {
+        const label = wide && frame.querySelector<HTMLElement>("tr > :first-child")
+        // Don't freeze a long label or a spanning header over the data.
+        const pin =
+          label &&
+          label.offsetWidth <= frame.clientWidth * 0.45 &&
+          !frame.querySelector("[colspan], [rowspan]")
+        frame.toggleAttribute("data-pin-label", !!pin)
+        frame.style.scrollPaddingInlineStart = pin ? label.offsetWidth + "px" : ""
+      }
+      if (wide) {
         frame.tabIndex = 0
         if (frame.classList.contains("table-container")) {
           frame.setAttribute("role", "region")
@@ -77,9 +91,18 @@ export function enhanceArticle(article: HTMLElement) {
   })
   article
     .querySelectorAll(
-      ".table-container, pre > code, .katex-display, .katex:not(.katex-display > .katex, a *)",
+      ".table-container, table, pre, pre > code, .katex-display, .katex:not(.katex-display > .katex, a *)",
     )
     .forEach((frame) => observer.observe(frame))
+  return observer
+}
+
+// Keep controls inside each pre so the block positions used by reading history
+// remain stable for both plain and syntax-highlighted Markdown fences.
+export function enhanceArticle(article: HTMLElement) {
+  const copy = (event: ClipboardEvent) => copyMath(event, article)
+  if (article.querySelector(".katex-mathml")) document.addEventListener("copy", copy)
+  const observer = observeReadingOverflow(article)
   const bars = Array.from(article.querySelectorAll<HTMLElement>("pre > code")).map((code) => {
     const bar = document.createElement("span")
     bar.dataset.codeTools = code.dataset.language || "text"
