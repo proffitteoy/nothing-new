@@ -81,6 +81,54 @@ test("only approved Collections and children export a metadata whitelist; flags 
   assert.equal(publicPaper(item(), f.config, []).readingStatus, null)
 })
 
+test("keeps formula delimiters, organization names and versioned bibliographic identifiers", () => {
+  const data = {
+    abstractNote: "<i>Example</i><br>$<a>$ and \\(x<y\\)",
+    creators: [{ creatorType: "author", name: "Research Group" }],
+    DOI: "https://doi.org/10.1234/A%2FB?source=test",
+    url: "arXiv: 2001.0123 [math]",
+    extra: "",
+  }
+  const read = (url) =>
+    publicPaper(item(undefined, { ...data, url }), { libraryPath: "users/0" }, [])
+  const paper = read(data.url)
+  assert.equal(paper.abstract, "Example $<a>$ and \\(x<y\\)")
+  assert.deepEqual(paper.authors, ["Research Group"])
+  assert.equal(paper.doi, "10.1234/a/b")
+  assert.equal(paper.arxiv, "2001.0123")
+  assert.equal(read("https://arxiv.org/pdf/math.GT/0609021v2.pdf").arxiv, "math.gt/0609021")
+  assert.equal(read("https://arxiv.org/abs/2402.12345 wrong").arxiv, null)
+})
+
+test("an unchanged count cannot hide a revision change between pages", async (t) => {
+  const f = await fixture(t, async (url) => {
+    const first = url.searchParams.get("start") === "0"
+    const page = first
+      ? Array.from({ length: 100 }, (_, i) => item(String(i).padStart(8, "A")))
+      : [item()]
+    return Response.json(page, {
+      headers: { "Total-Results": "101", "Last-Modified-Version": first ? "8" : "9" },
+    })
+  })
+  await assert.rejects(syncZotero(f.config, { fetch: f.request }), /changed during sync/)
+  await assert.rejects(f.read(), { code: "ENOENT" })
+})
+
+test("ambiguous sharing flags and missing memberships cannot export papers", async (t) => {
+  const f = await fixture(t, async () => Response.json([item()]))
+  for (const config of [
+    { reviewMode: "item" },
+    { includeUnfiled: "false" },
+    { includeUnfiled: true },
+  ]) {
+    await assert.rejects(
+      syncZotero({ ...f.config, ...config }, { fetch: f.request }),
+      /Invalid|Missing Zotero/,
+    )
+  }
+  await assert.rejects(f.read(), { code: "ENOENT" })
+})
+
 test("pagination collects all pages and exclusion wins over item approval", async (t) => {
   const f = await fixture(t, async (url) => {
     const start = Number(url.searchParams.get("start"))
@@ -119,6 +167,7 @@ test("unfiled indexing includes dangling memberships but excludes valid unapprov
         ? [
             item("LOST2345", { collections: ["REMOVED1"] }),
             item("HIDE2345", { collections: ["PRIV2345"] }),
+            item("NOTE2345", { itemType: "note" }),
           ]
         : [item()],
     ),
