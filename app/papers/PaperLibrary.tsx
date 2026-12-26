@@ -28,6 +28,7 @@ import { getCachedPaperReports, loadPaperReports } from "@/lib/paper-reports-cli
 import reading from "./PaperReports.module.css"
 import styles from "./PaperLibrary.module.css"
 import PaperFolderGraph from "./PaperFolderGraph"
+import { isCompositionKey } from "@/lib/search"
 
 function Badges({ paper, weekly = false }: { paper: LibraryPaper; weekly?: boolean }) {
   return (
@@ -48,48 +49,75 @@ function Badges({ paper, weekly = false }: { paper: LibraryPaper; weekly?: boole
   )
 }
 
-function CopyPaperText({ paper, link = false }: { paper: LibraryPaper; link?: boolean }) {
-  const [status, setStatus] = useState<"ready" | "copying" | "copied" | "manual">("ready")
-  const label = link ? "链接" : "引用"
-  const content = link
-    ? new URL("/papers#paper=" + encodeURIComponent(paper.id), location.origin).href
-    : paperCitation(paper)
-  async function copy() {
-    if (status === "copying") return
-    setStatus("copying")
+function CopyPaperText({ paper }: { paper: LibraryPaper }) {
+  const [action, setAction] = useState<{
+    label: string
+    status: "copying" | "copied" | "manual"
+    content: string
+    button: HTMLButtonElement
+  } | null>(null)
+
+  async function copy(label: string, button: HTMLButtonElement) {
+    if (action?.status === "copying" && button === action.button) return
+    const content =
+      label === "链接"
+        ? new URL("/papers#paper=" + encodeURIComponent(paper.id), location.origin).href
+        : paperCitation(paper)
+    const focused = document.activeElement
+    const pending = { label, content, button, status: "copying" } as const
+    setAction(pending)
     try {
       await navigator.clipboard.writeText(content)
-      setStatus("copied")
+      setAction((current) => (current === pending ? { ...pending, status: "copied" } : current))
     } catch {
-      setStatus("manual")
+      const fallback =
+        document.activeElement === focused ? { ...pending, status: "manual" as const } : null
+      setAction((current) => (current === pending ? fallback : current))
     }
   }
   return (
     <>
-      <button
-        className={styles.copy}
-        type="button"
-        aria-live="polite"
-        aria-disabled={status === "copying"}
-        onClick={copy}
-      >
-        {status === "copied" ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}
-        {status === "copied"
-          ? label + "已复制"
-          : status === "copying"
-            ? "复制中…"
-            : link
-              ? "复制站内链接"
-              : "复制引用"}
-      </button>
-      {status === "manual" && (
+      {["引用", "链接"].map((label) => {
+        const status = action?.label === label ? action.status : null
+        return (
+          <button
+            key={label}
+            className={styles.copy}
+            type="button"
+            aria-live="polite"
+            aria-disabled={status === "copying"}
+            onClick={(event) => copy(label, event.currentTarget)}
+          >
+            {status === "copied" ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}
+            {status === "copied"
+              ? label + "已复制"
+              : status === "copying"
+                ? "复制中…"
+                : label === "链接"
+                  ? "复制站内链接"
+                  : "复制引用"}
+          </button>
+        )
+      })}
+      {action?.status === "manual" && (
         <label className={styles.manual}>
-          无法访问剪贴板，请手动复制{label}
+          无法访问剪贴板，请手动复制{action.label}
           <textarea
+            key={action.label}
             readOnly
             autoFocus
-            value={content}
-            onFocus={(event) => event.currentTarget.select()}
+            value={action.content}
+            onFocus={(event) => {
+              event.currentTarget.select()
+              event.currentTarget.scrollIntoView({ block: "nearest" })
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || isCompositionKey(event.nativeEvent)) return
+              event.preventDefault()
+              event.stopPropagation()
+              setAction(null)
+              action.button.focus()
+            }}
           />
         </label>
       )}
@@ -608,10 +636,10 @@ export default function PaperLibrary({
             event.ctrlKey ||
             event.metaKey ||
             event.shiftKey ||
-            event.nativeEvent.isComposing ||
+            isCompositionKey(event.nativeEvent) ||
             !window.getSelection()?.isCollapsed ||
             (event.target as HTMLElement).closest(
-              "input, textarea, select, [contenteditable], pre, code, .katex-display",
+              "input, textarea, select, [contenteditable], pre, code, table, .katex, .katex-display",
             )
           )
             return
@@ -736,7 +764,6 @@ export default function PaperLibrary({
                     </a>
                   )}
                   <CopyPaperText paper={selected.paper} />
-                  <CopyPaperText paper={selected.paper} link />
                 </div>
                 {(selected.paper.abstractHtml || selected.paper.abstract) && (
                   <section className={styles.previewSection}>

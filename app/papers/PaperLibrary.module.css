@@ -627,6 +627,8 @@ main.page {
 .manual textarea {
   display: block;
   width: 100%;
+  font-size: 16px;
+  scroll-margin-block: 12px;
   min-height: 6em;
   margin-top: 8px;
   padding: 8px;
