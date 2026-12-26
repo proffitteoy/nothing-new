@@ -16,17 +16,16 @@ export const OUTDOOR_FAR = 14000
 export const LAKE_SCALE = 16
 export const LAKE_LEVEL = HOME_POSITION.y * (1 - LAKE_SCALE)
 
+const horizonSlope = Math.tan(THREE.MathUtils.degToRad(48))
+function horizonFovFor(aspect: number) {
+  return Math.min(HOME_FOV, THREE.MathUtils.radToDeg(2 * Math.atan(horizonSlope / aspect)))
+}
+
 export function mountainEntry(width: number, height: number) {
-  const reference = new THREE.PerspectiveCamera(HOME_FOV, width / height, 0.05, 700)
-  reference.fov = Math.min(
-    HOME_FOV,
-    THREE.MathUtils.radToDeg(
-      2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(48)) / reference.aspect),
-    ),
-  )
+  const aspect = width / height
+  const reference = new THREE.PerspectiveCamera(horizonFovFor(aspect), aspect, 0.05, 700)
   reference.position.copy(HOME_POSITION)
   reference.lookAt(HOME_TARGET)
-  reference.updateProjectionMatrix()
   reference.updateMatrixWorld()
   const lake = homeWindowProjection(width, height).lake
   const bank = (548 + ((545 - 548) * (836 - 802)) / (1118 - 802)) / 877
@@ -118,8 +117,9 @@ export function lakeRoute(entry: THREE.Vector3) {
 const lakeCurve = lakeRoute(mountainEntry(1440, 900))
 const matrix = new THREE.Matrix4(),
   up = new THREE.Vector3(0, 1, 0)
-const orientation = (position: THREE.Vector3, target: THREE.Vector3) =>
-  new THREE.Quaternion().setFromRotationMatrix(matrix.lookAt(position, target, up))
+function orientation(position: THREE.Vector3, target: THREE.Vector3, out = new THREE.Quaternion()) {
+  return out.setFromRotationMatrix(matrix.lookAt(position, target, up))
+}
 const homeDirection = orientation(HOME_POSITION, HOME_TARGET)
 const deskAngles = new THREE.Euler().setFromQuaternion(
   orientation(DESK_POSITION, DESK_TARGET),
@@ -130,6 +130,7 @@ const phoneDirection = orientation(
   new THREE.Vector3(-0.75, 2.3, 4.8),
   new THREE.Vector3(0.25, 1.5, -0.5),
 )
+const riverOrientation = new THREE.Quaternion()
 const riverDirection = new THREE.Vector3(),
   riverTarget = new THREE.Vector3()
 const ease = (value: number) => {
@@ -147,15 +148,12 @@ export function directWorldCamera(
   const room = progress < 0,
     t = Math.min(1, Math.max(0, Math.abs(progress))),
     phone = camera.aspect < 0.65
-  const horizonFov = Math.min(
-    HOME_FOV,
-    THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(48)) / camera.aspect)),
-  )
+  const portrait = room && camera.aspect < 1 ? THREE.MathUtils.smoothstep(t, 0.8, 1) : 0
+  const horizonFov = horizonFovFor(camera.aspect)
   const fov = room
-    ? THREE.MathUtils.lerp(horizonFov, HOME_FOV, ease(t / 0.2)) +
-      (phone ? 15 * THREE.MathUtils.smoothstep(t, 0.8, 1) : 0)
+    ? THREE.MathUtils.lerp(horizonFov, HOME_FOV, ease(t / 0.2)) + (phone ? 15 * portrait : 0)
     : horizonFov
-  const far = progress === -1 ? 35 : OUTDOOR_FAR
+  const far = progress <= -1 ? 35 : OUTDOOR_FAR
   if (camera.fov !== fov || camera.far !== far) {
     camera.fov = fov
     camera.far = far
@@ -195,7 +193,7 @@ export function directWorldCamera(
       .add(camera.position)
     camera.quaternion.slerpQuaternions(
       homeDirection,
-      orientation(camera.position, riverTarget),
+      orientation(camera.position, riverTarget, riverOrientation),
       THREE.MathUtils.smoothstep(t, 0, 0.08),
     )
     return
@@ -211,8 +209,7 @@ export function directWorldCamera(
     0,
     "YXZ",
   )
-  if (room && camera.aspect < 1) {
-    const portrait = THREE.MathUtils.smoothstep(t, 0.8, 1)
+  if (camera.aspect < 1) {
     camera.position.x -= 0.13 * portrait
     camera.position.y += 0.4 * portrait
     // Include the side cabinet and left paper area in a phone's narrow frame.

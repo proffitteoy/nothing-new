@@ -16,6 +16,14 @@ import {
 } from "./world-camera"
 import { dampWorldProgress, homeWindowProjection } from "./home-scene"
 
+test("overscrolling the room keeps the endpoint projection", () => {
+  const camera = new THREE.PerspectiveCamera(47, 1.6)
+  directWorldCamera(camera, -1)
+  const endpoint = camera.projectionMatrix.clone()
+  directWorldCamera(camera, -1.01)
+  assert.ok(camera.projectionMatrix.equals(endpoint))
+})
+
 test("camera endpoints match the home window and original project camera exactly", () => {
   const camera = new THREE.PerspectiveCamera(47, 1.6, 0.05, 700)
   for (const [progress, position, target] of [

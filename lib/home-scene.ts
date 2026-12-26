@@ -56,6 +56,7 @@ export const STUDIO_PRINT = "/home-window/studio-print.webp"
 // Source-image coordinates: grow a valley-centred opening along the ridge,
 // advancing into the mountain/lake before opening the sky above it.
 export function homeOpeningRevealPath(progress: number, ridge: readonly number[][]) {
+  if (!ridge.length) return ""
   const p = Math.max(0, Math.min(1, progress))
   const smooth = (t: number) => t * t * (3 - 2 * t)
   const center = HOME_LAKE.width / 2
@@ -65,31 +66,32 @@ export function homeOpeningRevealPath(progress: number, ridge: readonly number[]
   const late = Math.max(0, (p - 0.65) / 0.35)
   const down = 820 * p ** 1.55 + 520 * smooth(late)
   const up = 540 * Math.max(0, (p - 0.35) / 0.65) ** 1.8
+  // xs is sorted. Advance to the next ridge segment only when the sample crosses it.
+  let segment = 1
   const ridgeAt = (x: number) => {
     if (x <= ridge[0][0]) return ridge[0][1]
-    for (let i = 1; i < ridge.length; i++) {
-      const [a, b] = [ridge[i - 1], ridge[i]]
-      if (x <= b[0]) return a[1] + ((x - a[0]) / (b[0] - a[0])) * (b[1] - a[1])
+    while (segment < ridge.length && x > ridge[segment][0]) segment++
+    if (segment < ridge.length) {
+      const a = ridge[segment - 1],
+        b = ridge[segment]
+      return a[1] + ((x - a[0]) / (b[0] - a[0])) * (b[1] - a[1])
     }
     return ridge[ridge.length - 1][1]
   }
-  const xs = [
-    ...new Set([
-      left,
-      right,
-      ...ridge.map(([x]) => x).filter((x) => x > left && x < right),
-      ...Array.from({ length: 71 }, (_, i) => i * 24).filter((x) => x > left && x < right),
-    ]),
-  ].sort((a, b) => a - b)
-  const top: number[][] = [],
-    bottom: number[][] = []
+  const samples = new Set([left, right])
+  for (const [x] of ridge) if (x > left && x < right) samples.add(x)
+  for (let x = 0; x <= 1680; x += 24) if (x > left && x < right) samples.add(x)
+  const xs = [...samples].sort((a, b) => a - b)
+  const top: string[] = [],
+    bottom: string[] = []
   for (const x of xs) {
     const spread = Math.sqrt(Math.max(0, 1 - ((x - center) / halfWidth) ** 2))
     const base = ridgeAt(x) + 24
-    top.push([x, Math.max(-48, base - up * spread)])
-    bottom.push([x, Math.min(HOME_LAKE.height + 48, base + down * spread)])
+    const prefix = x.toFixed(2) + " "
+    top.push(prefix + Math.max(-48, base - up * spread).toFixed(2))
+    bottom.push(prefix + Math.min(HOME_LAKE.height + 48, base + down * spread).toFixed(2))
   }
-  return `M${[...top, ...bottom.reverse()].map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join(" L")} Z`
+  return "M" + top.concat(bottom.reverse()).join(" L") + " Z"
 }
 
 export function homeWindowProjection(width: number, height: number) {

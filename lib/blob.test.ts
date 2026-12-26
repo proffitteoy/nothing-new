@@ -96,11 +96,24 @@ test("KV preserves binary covers and conditional responses, and rejects failed o
   })
   const response = await api.fetchBlob("anime/covers/image.png")
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), new Uint8Array(image))
-  assert.equal(
-    (await api.fetchBlob("anime/covers/image.png", { ifNoneMatch: result.etag })).status,
-    304,
+  for (const ifNoneMatch of [result.etag, "W/" + result.etag, '"old", W/' + result.etag, "*"]) {
+    const unchanged = await api.fetchBlob("anime/covers/image.png", { ifNoneMatch })
+    assert.equal(unchanged.status, 304)
+    assert.equal(unchanged.body, null)
+    assert.equal(unchanged.headers.get("etag"), result.etag)
+  }
+  assert.equal((await api.fetchBlob("missing", { ifNoneMatch: "*" })).status, 404)
+  const changed = await api.fetchBlob("anime/covers/image.png", { ifNoneMatch: '"old"' })
+  assert.deepEqual(new Uint8Array(await changed.arrayBuffer()), new Uint8Array(image))
+  await assert.rejects(
+    api.putBlob("anime/covers/image.png", "duplicate", {
+      contentType: "image/png",
+      cacheControlMaxAge: 60,
+    }),
+    /already exists/,
   )
   api.commit()
+  api.nextRequest()
   await assert.rejects(
     api.putBlob("anime/covers/image.png", image, {
       contentType: "image/png",

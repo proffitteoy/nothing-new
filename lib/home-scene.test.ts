@@ -105,6 +105,7 @@ test("room aperture and exterior share one measured projection with sufficient c
 })
 
 test("the opening grows below the ridge into the lake before the sky, without closing again", () => {
+  assert.equal(homeOpeningRevealPath(0.5, []), "")
   const ridge = [
     [0, 282],
     [420, 240],

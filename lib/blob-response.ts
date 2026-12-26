@@ -10,6 +10,7 @@ export const SITE_IMAGE_CACHE_POLICY: BlobCachePolicy = {
 
 export function buildBlobResponse(upstream: Response, cachePolicy: BlobCachePolicy) {
   if (upstream.status !== 200 && upstream.status !== 304) {
+    void upstream.body?.cancel().catch(() => {})
     return new Response("Not found", {
       status: upstream.status === 404 ? 404 : 502,
       headers: { "Cache-Control": "no-store" },
