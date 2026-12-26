@@ -1,13 +1,8 @@
-import { highlightRanges, searchTerms } from "@/lib/search"
+import { highlightRanges, searchPattern, searchTerms } from "@/lib/search"
 
 // Compile once for the visible result list, not once per title and byline.
 export function createHighlighter(query: string | string[]) {
-  const pattern = (typeof query === "string" ? searchTerms(query) : [...query])
-    .sort((a, b) => b.length - a.length)
-    .slice(0, 12)
-    .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("|")
-  const matcher = pattern ? new RegExp(pattern, "giu") : null
+  const matcher = searchPattern(typeof query === "string" ? searchTerms(query) : query)
   return (text: string, mode?: "excerpt" | "title") => {
     if (!matcher) return text
     const parts = []

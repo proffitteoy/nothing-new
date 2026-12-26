@@ -3,7 +3,13 @@ import test from "node:test"
 import { loadNoteSearch, prepareNoteSearch, searchNotes } from "./search"
 import { readingTrail, saveTrail } from "./reading"
 import type { NoteSearchRecord } from "./types"
-import { highlightRanges, matchingDetails, searchTerms, siteSearchLink } from "../search"
+import {
+  searchPattern,
+  highlightRanges,
+  matchingDetails,
+  searchTerms,
+  siteSearchLink,
+} from "../search"
 import { requestTimeout } from "../request-timeout"
 
 test("mobile browsers without AbortSignal.timeout still cancel stalled requests", async () => {
@@ -30,6 +36,12 @@ test("highlights preserve source spelling across expansions, accents and emoji",
   for (const text of ["ｶﾞｰﾃﾞﾝ！abc", "한글 abc"]) {
     assert.deepEqual(highlightRanges(text, /abc/gu), [[text.length - 3, text.length]])
   }
+})
+
+test("result and article highlighting agree on phrase whitespace and literal punctuation", () => {
+  const text = "A+B  \nC"
+  assert.deepEqual(highlightRanges(text, searchPattern(["a+b c"])!), [[0, text.length]])
+  assert.equal(searchPattern([""]), null)
 })
 
 test("matching details show only otherwise hidden fields", () => {

@@ -51,6 +51,20 @@ export function siteSearchLink(query: string) {
   }
 }
 
+export function animeSubjectId(terms: string[]) {
+  // A bare number may be a year or part of a title. #42 is an explicit ID.
+  if (terms.length !== 1) return null
+  const link = siteSearchLink(terms[0])
+  if (link?.route === "/anime") {
+    const id = link.hash.match(/^#subject=(\d+)$/)
+    return id ? Number(id[1]) : null
+  }
+  const subject = terms[0].match(
+    /^(?:#|(?:https?:\/\/)?(?:bgm\.tv|bangumi\.tv|chii\.in)\/subject\/)(\d+)\/?(?:[?#].*)?$/,
+  )
+  return subject ? Number(subject[1]) : null
+}
+
 // Explain matches on metadata that the card normally omits, without repeating
 // terms already visible in the title or byline.
 export function matchingDetails(
@@ -69,6 +83,17 @@ export function matchingDetails(
       return hidden.some((term) => folded.includes(term))
     })
     .join(" · ")
+}
+
+// A quoted phrase may span markup and line breaks within a single block.
+export function searchPattern(terms: string[]) {
+  const pattern = terms
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
+    .slice(0, 12)
+    .map((term) => term.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&").replaceAll(" ", "\\s+"))
+    .join("|")
+  return pattern ? new RegExp(pattern, "giu") : null
 }
 
 const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null
