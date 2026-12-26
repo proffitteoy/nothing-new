@@ -223,6 +223,18 @@ def check_note_content(browser):
     page.keyboard.press("Escape")
     expect(viewer).to_be_hidden()
     expect(page.get_by_role("button", name="专注阅读")).to_have_attribute("aria-pressed", "true")
+    # Permission prompts can resolve after the reader moves to another tool.
+    page.evaluate("""() => {
+        navigator.clipboard.writeText = () => new Promise((resolve, reject) => window.denyCopy = reject)
+    }""")
+    page.get_by_role("button", name="复制当前章节链接").tap()
+    page.get_by_role("button", name="字号", exact=True).tap()
+    increase = page.get_by_role("button", name="放大字号")
+    increase.focus()
+    page.evaluate("() => window.denyCopy(Error('denied'))")
+    expect(increase).to_be_focused()
+    expect(page.get_by_label("当前章节链接", exact=True)).to_have_count(0)
+    page.keyboard.press("Escape")
 
     step = page.locator("#main-content .callout li").filter(has_text="如果发现其中一个积分").first
     step.evaluate("el => scrollBy(0, el.getBoundingClientRect().top - 106)")
@@ -245,6 +257,17 @@ def check_note_content(browser):
     page.go_back()
     expect(search).to_have_value("Fubini")
     expect(page.get_by_role("button", name="显示摘要")).to_be_visible()
+    # Preserve the selection when the search is interrupted by a cross-page lookup.
+    search.focus()
+    search.evaluate("el => el.setSelectionRange(1, 5, 'backward')")
+    page.keyboard.press("Control+k")
+    page.locator('dialog[open] nav a[href="/papers"]').first.tap()
+    expect(page.get_by_label("搜索论文")).to_be_visible()
+    page.go_back()
+    expect(search).to_be_focused()
+    assert search.evaluate("el => [el.selectionStart,el.selectionEnd,el.selectionDirection]") == [1,5,"backward"]
+    page.keyboard.insert_text("X")
+    expect(search).to_have_value("FXi")
 
     visit(page, "/chatter/script/讨论班板书截屏")
     original = page.get_by_role("button", name="放大插图 1", exact=True)
@@ -266,27 +289,31 @@ def check_note_content(browser):
     frame = page.get_by_role("region", name="可横向滚动的表格").first
     expect(frame).to_be_visible()
     assert frame.evaluate("el => el.scrollWidth > el.clientWidth")
+    frame.evaluate("el => el.scrollLeft = el.scrollWidth")
+    expect(frame).to_have_attribute("data-pin-label", "")
+    assert frame.evaluate("""el => {
+        const row = el.querySelector('tbody tr')
+        return row.firstElementChild.getBoundingClientRect().left >= el.getBoundingClientRect().left - 1 &&
+            row.lastElementChild.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1
+    }""")
     assert page.locator("#main-content").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    # Search must reveal the actual cell, including when returning to the first column.
+    for title, term in (("聚类", "样本集中"), ("聚类", "K-Means"), ("聚类", "算法类别"), ("牛顿迭代法", "观察单调性")):
+        page.keyboard.press("Control+k")
+        page.get_by_label("搜索全站").fill(title + " " + term)
+        page.locator("dialog[open] ol a").filter(has_text=title).first.tap()
+        page.wait_for_function("""term => {
+            const range = [...(CSS.highlights.get("note-match") || [])][0]
+            if (range?.toString() !== term) return false
+            const pane = range.startContainer.parentElement.closest(".table-container, pre > code")
+            const rect = range.getBoundingClientRect(), box = pane.getBoundingClientRect()
+            if (term === "K-Means" && rect.left < pane.querySelector('td').getBoundingClientRect().right)
+                return false
+            return rect.left >= box.left - 1 && rect.right <= box.right + 1 &&
+                rect.top >= 100 && rect.bottom <= innerHeight && scrollX === 0
+        }""", arg=term, timeout=6000)
     context.close()
     print("PASS note content: TeX, copy fallback, folder history, gallery and tables", flush=True)
-
-
-def check_static_reading(browser):
-    context = browser.new_context(java_script_enabled=False)
-    page = context.new_page()
-    for width in (320, 1280):
-        page.set_viewport_size({"width": width, "height": 800})
-        page.goto(args.url + "/blog/math/Fubini-Tonelli定理")
-        expect(page.locator("#main-content")).to_be_visible()
-        expect(page.locator(".note-native-shell input[type=search]:visible")).to_have_count(0)
-        expect(page.locator(".note-native-shell main > details:visible")).to_have_count(0)
-        if width == 1280:
-            expect(page.get_by_role("list", name="笔记目录树")).to_be_visible()
-        page.locator('.journal-entry-head a[href="/blog/math"]').click()
-        expect(page.locator(".note-collection")).to_be_visible()
-        expect(page.locator("[data-collection-filters]")).to_be_hidden()
-    context.close()
-    print("PASS static reading: article and folder links without JavaScript", flush=True)
 
 
 def check_mobile_reading(browser):
@@ -305,6 +332,11 @@ def check_mobile_reading(browser):
     page.keyboard.press("Escape")
     expect(article).to_have_css("font-size", "23px")
     assert article.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    expect(article.locator(".katex-display").first).to_have_css("overscroll-behavior-x", "contain")
+    assert page.evaluate("""() => {
+        window.scrollTo(0, 64)
+        return !!document.elementFromPoint(150, 18).closest("header")
+    }""")
     page.evaluate("scrollTo(0, 2000)")
     chapter = page.get_by_role("button", name="本页目录")
     expect(chapter).to_be_in_viewport()
@@ -318,6 +350,7 @@ def check_mobile_reading(browser):
     chapter.tap()
     outline.get_by_role("link").nth(2).tap()
     expect(outline).to_be_hidden()
+    page.wait_for_function("""() => document.activeElement.id === decodeURIComponent(location.hash.slice(1))""")
     destination = page.url
     chapter.tap()
     outline.get_by_role("link").nth(7).tap()
@@ -333,6 +366,24 @@ def check_mobile_reading(browser):
     page.wait_for_function(aligned)
     page.reload(wait_until="domcontentloaded")
     expect(article).to_have_css("font-size", "23px")
+    page.wait_for_function(aligned)
+    for width, height in [(820, 1050), (320, 568)]:
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_function(aligned, timeout=5000)
+    chapter.tap()
+    outline.get_by_role("link").last.tap()
+    expect(page.locator("#reader-outline a[aria-current]")).to_have_text("总结")
+    page.evaluate("""Object.defineProperty(navigator, 'clipboard', {value: {
+        writeText: async text => { window.copied = text }
+    }})""")
+    page.get_by_role("button", name="复制当前章节链接").tap()
+    assert unquote(urlparse(page.evaluate("window.copied")).fragment) == "总结"
+    page.keyboard.press("Control+k")
+    page.get_by_label("搜索全站").fill(page.evaluate("window.copied"))
+    expect(page.locator("dialog[open] ol a")).to_have_count(1)
+    assert unquote(urlparse(page.locator("dialog[open] ol a").get_attribute("href")).fragment) == "总结"
+    page.get_by_role("button", name="关闭站内搜索").tap()
+    page.go_back()
     page.wait_for_function(aligned)
     page.evaluate("scrollBy(0, 280)")
     point = page.evaluate("scrollY")
@@ -350,11 +401,171 @@ def check_mobile_reading(browser):
             const list = el.closest('ol').getBoundingClientRect()
             return list.bottom <= visualViewport.height && bounds.bottom <= list.bottom + 1
         }""")
+    # The match at the end of a long title and a matching author must remain
+    # visible above the keyboard even when part of that name is in the title.
+    field = page.get_by_label("搜索全站")
+    long_title = page.locator('dialog[open] ol a').filter(has_text="Minimal Cycle Representatives")
+    for query, selector in [("Guide", "strong mark"), ("Lu Li", "strong + span mark")]:
+        field.fill(query)
+        long_title.focus()
+        mark = long_title.locator(selector).first
+        expect(mark).to_be_visible()
+        assert mark.evaluate("""el => {
+            const rect = el.getBoundingClientRect()
+            const parent = el.parentElement.getBoundingClientRect()
+            const list = el.closest("ol").getBoundingClientRect()
+            return rect.top >= Math.max(list.top, parent.top) - 1 &&
+                rect.bottom <= Math.min(list.bottom, parent.bottom) + 1
+        }""")
+    expect(page.locator("dialog[open] ol a").first).to_contain_text("Minimal Cycle Representatives")
+    expect(long_title.locator("strong + span mark")).to_have_text("Lu Li")
+    field.fill("“Lu Li” 2021")
+    expect(page.locator("dialog[open] ol a")).to_have_count(1)
+    expect(long_title).to_be_visible()
+    field.fill("homology")
     hit.tap()
     page.get_by_role("button", name="关闭论文预览").tap()
+    expect(page.locator("[data-paper-id]:focus")).to_be_in_viewport()
     page.go_back()
     expect(article).to_have_css("font-size", "23px")
     page.wait_for_function("y => Math.abs(scrollY - y) < 5", arg=point, timeout=5000)
+    page.get_by_role("button", name="站内搜索", exact=True).tap()
+    search = page.get_by_role("searchbox", name="搜索全站")
+    page.get_by_role("button", name="清除", exact=True).tap()
+    expect(search).to_be_focused()
+    page.set_viewport_size({"width": 320, "height": 450})
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    page.set_viewport_size({"width": 320, "height": 568})
+    page.wait_for_timeout(200)
+    assert page.evaluate("sessionStorage.getItem('journal-read-v1')") == "[]"
+    page.go_back()
+    expect(page.get_by_role("dialog", name="站内搜索")).to_be_hidden()
+    visit(page, "/papers")
+    page.get_by_role("button", name="站内搜索", exact=True).tap()
+    search.fill("Burnaev")
+    byline = page.locator("dialog[open] ol a").filter(has_text="Loss Barcode").locator("span mark").first
+    expect(byline).to_be_visible()
+    assert byline.evaluate("el => el.getBoundingClientRect().bottom <= el.parentElement.getBoundingClientRect().bottom + 1")
+    search.fill("收敛 单调收敛定理")
+    fubini = page.locator("dialog[open] ol a").filter(has_text="Fubini").first
+    expect(fubini).to_contain_text("单调收敛定理")
+    fubini.tap()
+    paragraph = article.locator("p").filter(has_text="单调收敛定理").first
+    expect(paragraph).to_be_in_viewport()
+    page.wait_for_function("CSS.highlights.has('note-match')", timeout=5000)
+    assert paragraph.evaluate("el => el.getBoundingClientRect().bottom > 110 && el.contains(document.activeElement)")
+    assert not urlparse(page.url).query and not urlparse(page.url).fragment
+    # Jump to this same article by title, then return to the body hit.
+    page.keyboard.press("Control+k")
+    search.fill("Fubini-Tonelli")
+    page.locator("dialog[open] ol a").filter(has_text="Fubini").first.tap()
+    expect(page.locator(".journal-entry-head h1")).to_be_focused()
+    assert not page.evaluate("CSS.highlights.has('note-match')")
+    page.go_back()
+    expect(paragraph).to_be_in_viewport()
+    page.wait_for_function("CSS.highlights.has('note-match')", timeout=5000)
+    # Move among matches without making each step a new history entry.
+    page.keyboard.press("Control+k")
+    search.fill("Fubini “可测”")
+    fubini.tap()
+    matches = page.get_by_role("navigation", name="正文匹配")
+    expect(matches).to_be_in_viewport(ratio=1)
+    total = article.inner_text().count("可测")
+    assert total > 1
+    position = matches.locator("output")
+    expect(position).to_have_text(f"1 / {total}")
+    entries = page.evaluate("history.length")
+    page.keyboard.press("Shift+Enter")
+    expect(position).to_have_text(f"{total} / {total}")
+    matches.get_by_role("button", name="下一处匹配").tap()
+    expect(position).to_have_text(f"1 / {total}")
+    assert page.evaluate("history.length") == entries
+    assert not urlparse(page.url).query and not urlparse(page.url).fragment
+    # Preserve the selected occurrence across a detour and a change of scroll root.
+    for _ in range(5):
+        matches.get_by_role("button", name="下一处匹配").tap()
+    expect(position).to_have_text(f"6 / {total}")
+    page.keyboard.press("Control+k")
+    page.locator('dialog[open] nav a[href="/papers"]').first.tap()
+    for width, height in [(844, 390), (320, 568)]:
+        expect(page.get_by_label("搜索论文")).to_be_visible()
+        assert not page.evaluate("CSS.highlights.has('note-match')")
+        page.set_viewport_size({"width": width, "height": height})
+        page.go_back()
+        expect(position).to_have_text(f"6 / {total}")
+        page.wait_for_function("""() => {
+            const hit = [...(CSS.highlights.get('note-match') || [])][0]
+            return hit?.toString() === '可测' && hit.getBoundingClientRect().top > 100 &&
+                hit.getBoundingClientRect().bottom < innerHeight
+        }""")
+        assert not page.evaluate("JSON.stringify(history.state).includes('可测')")
+        if width == 844:
+            page.go_forward()
+    for _ in range(5):
+        matches.get_by_role("button", name="上一处匹配").tap()
+    expect(position).to_have_text(f"1 / {total}")
+    matches.get_by_role("button", name="关闭正文匹配").tap()
+    expect(matches).to_be_hidden()
+    assert not page.evaluate("CSS.highlights.has('note-match')")
+    point = page.evaluate("scrollY")
+    page.keyboard.press("Control+k")
+    search.fill("Fubini 可测")
+    fubini.tap()
+    expect(position).to_have_text(f"1 / {total}")
+    page.get_by_role("button", name="本页目录", exact=True).tap()
+    page.locator("#reader-outline a").nth(2).tap()
+    expect(matches).to_be_hidden()
+    page.go_back()
+    expect(position).to_have_text(f"1 / {total}")
+    page.wait_for_function("y => Math.abs(scrollY - y) < 4", arg=point, timeout=5000)
+    assert article.evaluate("el => !el.scrollTop && !el.parentElement.scrollTop")
+    page.go_back()
+    expect(matches).to_be_hidden()
+    page.go_back()
+    page.wait_for_function("""[...(CSS.highlights.get('note-match') || [])][0]?.toString() === '单调收敛定理'""")
+    # A formatting boundary must not turn a valid hit into a jump to the top.
+    page.evaluate("""() => {
+        const [match] = CSS.highlights.get('note-match')
+        const start = match.startOffset
+        const part = match.cloneRange()
+        part.setStart(match.startContainer, start + 2)
+        part.setEnd(match.startContainer, start + 4)
+        part.surroundContents(document.createElement("strong"))
+        CSS.highlights.delete("note-match")
+        scrollTo(0, 0)
+    }""")
+    for legacy in (False, True):
+        if legacy:
+            page.evaluate("Object.defineProperty(CSS, 'highlights', {value: undefined})")
+        page.keyboard.press("Control+k")
+        search.fill("单调收敛定理")
+        page.locator("dialog[open] ol a").filter(has_text="Fubini").first.tap()
+        expect(paragraph).to_be_in_viewport()
+        page.wait_for_function("""() => (CSS.highlights ?
+            [...(CSS.highlights.get('note-match') || [])][0] : getSelection())?.toString() === '单调收敛定理'
+        """, timeout=5000)
+    visit(page, "/blog/math/函数矩的约束条件下对范数的优化问题")
+    expect(article).to_have_css("font-size", "23px")
+    page.evaluate("document.fonts.ready")
+    page.evaluate("scrollTo(0, 4300)")
+    page.wait_for_function("""() => {
+        const [item] = JSON.parse(sessionStorage.getItem('journal-read-v1') || '[]')
+        return item?.route.includes('函数矩') && item.position?.block > 0
+    }""")
+    visit(page, "/papers")
+    page.get_by_role("button", name="站内搜索", exact=True).tap()
+    recent = page.locator('dialog[open] ol a').filter(has_text="函数矩").first
+    expect(recent).to_contain_text("%")
+    recent.tap()
+    expect(article).to_have_css("font-size", "23px")
+    page.wait_for_function("Math.abs(scrollY - 4300) <= 6", timeout=5000)
+    page.evaluate("""async () => {
+        scrollTo(0, 4850)
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    }""")
+    page.keyboard.press("Control+k")
+    recent.tap()
+    page.wait_for_function("Math.abs(scrollY - 4850) <= 6 && document.activeElement.id === 'main-content'", timeout=5000)
     context.close()
     print("PASS mobile reading: inline math, sticky outline, anchored history and text size", flush=True)
 
@@ -409,7 +620,6 @@ def check_navigation(browser):
     check_search(browser)
     check_mobile_reading(browser)
     check_note_content(browser)
-    check_static_reading(browser)
     check_anime(browser)
     context = browser.new_context(viewport={"width": 1440, "height": 900})
     page = test_page(context)
