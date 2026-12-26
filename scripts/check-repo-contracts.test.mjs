@@ -97,10 +97,27 @@ test("build checks reject deploy hooks, cycles, missing assets and tracked priva
   await write(
     "package.json",
     JSON.stringify({
-      scripts: { ...scripts, postbuild: cloudflareHook, "cf:build": "opennextjs-cloudflare build" },
+      scripts: {
+        ...scripts,
+        postbuild: cloudflareHook,
+        "cf:build": "opennextjs-cloudflare build",
+        "postcf:build": "node scripts/package-site-pages.mjs",
+      },
     }),
   )
   assert.deepEqual(await checkContracts(root), [])
+  await write(
+    "package.json",
+    JSON.stringify({
+      scripts: {
+        ...scripts,
+        postbuild: cloudflareHook,
+        "cf:build": "opennextjs-cloudflare build",
+        "postcf:build": "node scripts/package-site-pages.mjs && opennextjs-cloudflare deploy",
+      },
+    }),
+  )
+  assert.match((await checkContracts(root)).join("\n"), /unapproved build command/)
   await write(
     "package.json",
     JSON.stringify({

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import { test } from "node:test"
+import { fileURLToPath } from "node:url"
 import { runInNewContext } from "node:vm"
 import ts from "typescript"
 
@@ -9,7 +13,7 @@ const source = ts.transpileModule(
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
 ).outputText
 
-function runtime() {
+function runtime(pages = {}, cache) {
   const actors = new Map()
   const states = new Map()
   const legacy = new Map()
@@ -26,6 +30,7 @@ function runtime() {
   const exports = {}
   runInNewContext(source, {
     exports,
+    caches: { default: cache },
     Response,
     Request,
     URL,
@@ -36,6 +41,7 @@ function runtime() {
     Map,
     require(name) {
       if (name === "cloudflare:workers") return { DurableObject: Base, WorkerEntrypoint: Base }
+      if (name === "./.open-next/site-pages.json") return { default: pages }
       if (name === "./.open-next/worker.js")
         return {
           default: {
@@ -114,7 +120,7 @@ function runtime() {
       return actors.get(name)
     },
   }
-  entry = new exports.default(root, env)
+  entry = { fetch: (request) => new exports.default({ ...root }, env).fetch(request) }
   return {
     entry,
     env,
@@ -127,6 +133,127 @@ function runtime() {
     metrics: () => ({ legacyReads, legacyWrites }),
   }
 }
+
+test("package only public static pages, preserving full flight bytes and note redirects", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "site-pages-"))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const app = path.join(dir, ".next/server/app")
+  mkdirSync(path.join(app, "blog"), { recursive: true })
+  const entry = {
+    srcRoute: "/blog/[...path]",
+    routeType: "page",
+    compute: "static",
+    response: "complete",
+    initialRevalidateSeconds: false,
+  }
+  const routes = {
+    "/blog/数学": entry,
+    "/blog/old": entry,
+    "/": { ...entry, srcRoute: "/" },
+    "/projects": { ...entry, srcRoute: "/projects" },
+    "/papers": { ...entry, srcRoute: "/papers", initialRevalidateSeconds: 60 },
+    "/friends": { ...entry, srcRoute: "/friends", initialRevalidateSeconds: 60 },
+    "/about": { ...entry, srcRoute: "/about" },
+  }
+  writeFileSync(path.join(dir, ".next/prerender-manifest.json"), JSON.stringify({ routes }))
+  const headers = { "x-nextjs-prerender": "1", "x-nextjs-stale-time": "300" }
+  writeFileSync(path.join(app, "blog/数学.meta"), JSON.stringify({ headers }))
+  writeFileSync(path.join(app, "blog/数学.html"), "数学")
+  const flight = new Uint8Array([0, 255, 1])
+  writeFileSync(path.join(app, "blog/数学.rsc"), flight)
+  writeFileSync(
+    path.join(app, "blog/old.meta"),
+    JSON.stringify({ status: 308, headers: { ...headers, location: "/chatter/new" } }),
+  )
+  writeFileSync(
+    path.join(app, "about.meta"),
+    JSON.stringify({ headers: { ...headers, "cache-control": "private" } }),
+  )
+  execFileSync(
+    process.execPath,
+    [fileURLToPath(new URL("./scripts/package-site-pages.mjs", import.meta.url))],
+    {
+      cwd: dir,
+      windowsHide: true,
+    },
+  )
+  const index = JSON.parse(readFileSync(path.join(dir, ".open-next/site-pages.json"), "utf8"))
+  assert.deepEqual(index, {
+    [encodeURI("/blog/数学")]: { id: 1, stale: "300" },
+    "/blog/old": { status: 308, location: "/chatter/new" },
+  })
+  const asset = path.join(dir, ".open-next/assets/cdn-cgi/site-pages/1")
+  assert.equal(readFileSync(asset + ".html.txt", "utf8"), "数学")
+  assert.deepEqual(new Uint8Array(readFileSync(asset + ".rsc.txt")), flight)
+})
+
+test("static HTML, full RSC and redirects use the current deployment's private assets", async () => {
+  const note = "/blog/" + encodeURIComponent("数学")
+  const app = runtime({
+    [note]: { id: 7, stale: "300" },
+    "/blog": { status: 307, location: note },
+  })
+  app.env.ASSETS = {
+    async fetch(url, init) {
+      const req = new Request(url, init)
+      assert.equal(req.headers.has("cookie"), false)
+      if (req.headers.get("if-none-match") === '"known"') return new Response(null, { status: 304 })
+      return new Response(req.method === "HEAD" ? null : url.pathname, {
+        headers: { "Content-Type": "text/plain", ETag: '"known"' },
+      })
+    },
+  }
+  const url = "https://site.test" + note
+  const html = await app.entry.fetch(new Request(url, { headers: { Cookie: "color=red" } }))
+  assert.equal(await html.text(), "/cdn-cgi/site-pages/7.html.txt")
+  assert.equal(html.headers.get("content-type"), "text/html; charset=utf-8")
+  assert.equal(html.headers.get("etag"), '"known"')
+  assert.match(html.headers.get("vary"), /RSC/)
+  const rsc = await app.entry.fetch(
+    new Request(url + "?_rsc=abc", { headers: { RSC: "1", "Next-Router-State-Tree": "[]" } }),
+  )
+  assert.equal(await rsc.text(), "/cdn-cgi/site-pages/7.rsc.txt")
+  assert.equal(rsc.headers.get("content-type"), "text/x-component")
+  assert.equal(rsc.headers.get("x-nextjs-stale-time"), "300")
+  const redirect = await app.entry.fetch(new Request("https://site.test/blog"))
+  assert.equal(redirect.status, 307)
+  assert.equal(redirect.headers.get("location"), note)
+  assert.equal((await app.entry.fetch(new Request(url, { method: "HEAD" }))).body, null)
+  const conditional = await app.entry.fetch(
+    new Request(url, { headers: { "If-None-Match": '"known"' } }),
+  )
+  assert.equal(conditional.status, 304)
+  assert.equal(app.states.size, 0)
+})
+
+test("dynamic, preview, segment and missing asset requests keep Next semantics", async () => {
+  const app = runtime({ "/about": { id: 1 } })
+  let reads = 0
+  app.env.ASSETS = {
+    async fetch() {
+      reads++
+      return new Response("missing", { status: 404 })
+    },
+  }
+  for (const request of [
+    ...["/", "/projects", "/papers", "/api/search-index", "/about?q=x", "/about"].map(
+      (path) => new Request("https://site.test" + path),
+    ),
+    ...[
+      { method: "POST" },
+      { headers: { "Next-Router-Segment-Prefetch": "/_tree", RSC: "1" } },
+      { headers: { "x-prerender-revalidate": "test" } },
+      { headers: { cookie: "__prerender_bypass=test" } },
+      { headers: { authorization: "test" } },
+    ].map((options) => new Request("https://site.test/about", options)),
+  ])
+    assert.equal(await (await app.entry.fetch(request)).text(), "ok")
+  assert.equal(reads, 1)
+  app.env.ASSETS.fetch = async () => {
+    throw new Error("Asset service unavailable")
+  }
+  assert.equal(await (await app.entry.fetch(new Request("https://site.test/about"))).text(), "ok")
+})
 
 test("Free runtime executes Next inside a Durable Object and stores cache without KV writes", async () => {
   const app = runtime()
@@ -205,7 +332,56 @@ test("optimizer keeps static images and unrelated or cross-origin paths on the r
     assert.equal(await response.text(), "static binding")
     assert.equal(sources.at(-1), new URL(path, "https://preview.test").href)
   }
-  assert.deepEqual([...app.states.keys()], ["request:/_next/image"])
+  assert.equal(app.states.size, 0, "the optimizer runs at the edge")
+})
+
+test("edge cache separates formats and sizes and only reuses successful public assets", async () => {
+  const cache = new Map()
+  const app = runtime(
+    {},
+    {
+      async match(key) {
+        return cache.get(key)?.clone()
+      },
+      async put(key, value) {
+        cache.set(key, value)
+      },
+    },
+  )
+  let calls = 0
+  app.setHandler(async () => {
+    calls++
+    if (calls === 1) return new Response(null, { status: 503 })
+    return new Response(String(calls), { headers: { "Content-Type": "image/jpeg" } })
+  })
+  const read = (w, accept = "image/webp") =>
+    app.entry.fetch(
+      new Request(`https://site.test/_next/image?url=%2Favatar.jpg&w=${w}&q=75`, {
+        headers: { accept },
+      }),
+    )
+  assert.equal((await read(128)).status, 503)
+  assert.equal(await (await read(128)).text(), "2")
+  assert.equal(await (await read(128)).text(), "2")
+  assert.equal(await (await read(256)).text(), "3")
+  assert.equal(await (await read(128, "image/jpeg")).text(), "4")
+  assert.equal(cache.size, 3)
+  assert.equal(app.states.size, 0)
+  app.setHandler(async () =>
+    Response.json(++calls, {
+      headers: { "Cache-Control": "public, max-age=31536000, immutable" },
+    }),
+  )
+  const get = async (path) =>
+    (await app.entry.fetch(new Request("https://site.test" + path))).json()
+  const snapshot = "/anime/blob/snapshots/abcdef123456.json"
+  assert.equal(await get(snapshot), await get(snapshot))
+  assert.notEqual(await get("/anime/latest.json"), await get("/anime/latest.json"))
+  assert.notEqual(await get("/api/papers"), await get("/api/papers"))
+  app.setHandler(async () => Response.json(++calls, { headers: { "Cache-Control": "private" } }))
+  const other = "/anime/blob/snapshots/abcdef123457.json"
+  assert.notEqual(await get(other), await get(other))
+  assert.equal(cache.size, 4)
 })
 
 test("content reads legacy KV, then shares new binary data and metadata across request actors", async () => {

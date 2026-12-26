@@ -265,6 +265,8 @@ export async function checkContracts(root = repository) {
     for (const command of (pkg.scripts[script] ?? "").split(/\s*&&\s*/)) {
       const dependency = /^npm(?:\.cmd)? run ([\w:-]+)$/.exec(command)?.[1]
       if (dependency) build(dependency)
+      else if (script === "postcf:build" && command === "node scripts/package-site-pages.mjs")
+        continue
       else if (
         !/^(?:next build(?: --webpack)?|node quartz\/bootstrap-cli\.mjs build|opennextjs-cloudflare build)$/.test(
           command,
