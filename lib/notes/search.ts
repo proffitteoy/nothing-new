@@ -23,37 +23,51 @@ export function prepareNoteSearch(records: NoteSearchRecord[]) {
 
 type NoteSearch = ReturnType<typeof prepareNoteSearch>
 
+function excerptAt(body: string, content: string, term: string, offset: number) {
+  let start = Math.max(0, offset - 24)
+  let end = Math.max(start + 84, offset + term.length)
+  // Expansions and contractions can cancel out across the whole note while shifting the hit.
+  const source =
+    body.startsWith(term, offset) || foldSearchText(body.slice(start, end)).includes(term)
+      ? body
+      : content
+  if (start > 0 && /[\uDC00-\uDFFF]/.test(source.charAt(start))) start--
+  if (/[\uDC00-\uDFFF]/.test(source.charAt(end))) end++
+  return (start ? "…" : "") + source.slice(start, end) + (source.length > end ? "…" : "")
+}
+
 export function searchNotes(records: NoteSearch, query: string) {
   const terms = searchTerms(query)
   if (!terms.length) return []
   const phrase = terms.join(" ")
   const results = []
-  for (const { title, route, tags, body, heading, labels, content } of records) {
-    if (
-      !terms.every(
-        (term) => heading.includes(term) || labels.includes(term) || content.includes(term),
-      )
-    )
-      continue
-    const bodyTerm = terms.find((term) => !heading.includes(term) && !labels.includes(term))
-    const rank =
-      heading === phrase ? 0 : terms.every((term) => heading.includes(term)) ? 1 : bodyTerm ? 3 : 2
-    const start = bodyTerm ? Math.max(0, content.indexOf(bodyTerm) - 24) : 0
-    // NFKC can expand a ligature and shift the match beyond the original slice.
-    const excerptText =
-      bodyTerm &&
-      content.length !== body.length &&
-      !foldSearchText(body.slice(start, start + 84)).includes(bodyTerm)
-        ? content
-        : body
-    const excerpt = bodyTerm
-      ? (start ? "…" : "") +
-        excerptText.slice(start, start + 84) +
-        (excerptText.length > start + 84 ? "…" : "")
-      : ""
+  nextNote: for (const { title, route, tags, body, heading, labels, content } of records) {
+    let rank = heading === phrase ? 0 : 1
+    let offset = -1
+    let bodyTerm = ""
+    for (const term of terms) {
+      if (heading.includes(term)) continue
+      if (labels.includes(term)) {
+        rank = Math.max(rank, 2)
+        continue
+      }
+      const index = content.indexOf(term)
+      if (index === -1) continue nextNote
+      if (offset < 0) {
+        rank = 3
+        offset = index
+        bodyTerm = term
+      }
+    }
+    const excerpt = offset < 0 ? "" : excerptAt(body, content, bodyTerm, offset)
     results.push({ title, route, tags, rank, excerpt })
   }
   return results.sort((a, b) => a.rank - b.rank)
+}
+
+// An unpaired surrogate would make encodeURI or encodeURIComponent throw in SiteSearch.
+function encodable(value: unknown): value is string {
+  return typeof value === "string" && !/[\uD800-\uDFFF]/u.test(value)
 }
 
 const searches = new Map<NoteSection, Promise<NoteSearch>>()
@@ -61,8 +75,9 @@ const searches = new Map<NoteSection, Promise<NoteSearch>>()
 export function loadNoteSearch(section: NoteSection) {
   const cached = searches.get(section)
   if (cached) return cached
+  const prefix = "/" + section + "/"
   const request = fetch(`/quartz-assets/search/${section}.json`, {
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout?.(12000),
   })
     .then(async (response) => {
       if (!response.ok) throw new Error(`Search data returned ${response.status}`)
@@ -72,8 +87,9 @@ export function loadNoteSearch(section: NoteSection) {
         !records.every(
           (record) =>
             record?.section === section &&
-            typeof record.route === "string" &&
-            record.route.startsWith(`/${section}/`) &&
+            encodable(record.route) &&
+            record.route.length > prefix.length &&
+            record.route.startsWith(prefix) &&
             typeof record.title === "string" &&
             typeof record.text === "string" &&
             Array.isArray(record.tags) &&
@@ -95,16 +111,14 @@ const historyKey = "journal-read-v1"
 export function readingTrail(): { route: string; anchor: string; heading: string }[] {
   try {
     const values = JSON.parse(sessionStorage.getItem(historyKey) ?? "[]")
-    return Array.isArray(values)
-      ? values
-          .filter(
-            (x) =>
-              typeof x?.route === "string" &&
-              typeof x.anchor === "string" &&
-              typeof x.heading === "string",
-          )
-          .slice(0, 6)
-      : []
+    if (!Array.isArray(values)) return []
+    const entries = []
+    for (const x of values) {
+      if (typeof x?.route === "string" && encodable(x.anchor) && typeof x.heading === "string")
+        entries.push(x)
+      if (entries.length === 6) break
+    }
+    return entries
   } catch {
     return []
   }
@@ -112,10 +126,14 @@ export function readingTrail(): { route: string; anchor: string; heading: string
 
 export function saveTrail(route: string, anchor: string, heading: string) {
   try {
+    if (!route) {
+      sessionStorage.setItem(historyKey, "[]")
+      return
+    }
     const previous = readingTrail().filter((item) => item.route !== route)
     sessionStorage.setItem(
       historyKey,
-      JSON.stringify(route ? [{ route, anchor, heading }, ...previous.slice(0, 5)] : []),
+      JSON.stringify([{ route, anchor, heading }, ...previous.slice(0, 5)]),
     )
   } catch {
     /* Browsing with storage disabled still supports search. */

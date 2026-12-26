@@ -24,6 +24,25 @@ function note(route: string, section: NoteSection, modified?: string): NoteArtif
 }
 
 describe("chatter items", () => {
+  it("ignores empty folders and stops reading assets after the first project cover", () => {
+    const first = note("/chatter/a/first", "chatter", "2026-01-02")
+    first.assets = ["/notes.txt", "/first.webp"]
+    const second = note("/chatter/a/second", "chatter", "2026-01-01")
+    Object.defineProperty(second, "assets", { get: () => assert.fail("unused assets") })
+    const tree = ["a", "ab"].map((name) => ({
+      name,
+      title: name,
+      path: "/chatter/" + name,
+      type: "folder" as const,
+    }))
+    const items = buildChatterItems([second, first], tree, "/default.jpg")
+    assert.deepEqual(
+      items.map((item) => item.cover),
+      ["/first.webp"],
+    )
+    assert.deepEqual(searchChatter(items, ""), [{ item: items[0], matches: [] }])
+  })
+
   it("searches beyond the three project teasers and links directly to matching public notes", () => {
     const notes = ["一", "二", "三", "入口验证"].map((title) =>
       note("/chatter/ai/sub/" + title, "chatter"),
