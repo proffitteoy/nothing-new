@@ -1,4 +1,4 @@
-import { foldSearchText, searchTerms } from "../search"
+import { foldSearchText, searchTerms, siteSearchLink } from "../search"
 import { requestTimeout } from "../request-timeout"
 import type { NoteSearchRecord, NoteSection } from "./types"
 
@@ -9,6 +9,8 @@ export function prepareNoteSearch(records: NoteSearchRecord[]) {
       .trim()
       .replaceAll("&lt;", "<")
       .replaceAll("&gt;", ">")
+      .replaceAll("&quot;", '"')
+      .replaceAll("&#039;", "'")
       .replaceAll("&amp;", "&")
     return {
       title,
@@ -16,7 +18,7 @@ export function prepareNoteSearch(records: NoteSearchRecord[]) {
       tags,
       body,
       heading: foldSearchText(title),
-      labels: foldSearchText(tags.join(" ")),
+      labels: foldSearchText(tags.join("\n")),
       content: foldSearchText(body),
     }
   })
@@ -41,11 +43,18 @@ export function searchNotes(records: NoteSearch, query: string) {
   const terms = searchTerms(query)
   if (!terms.length) return []
   const phrase = terms.join(" ")
+  const link = siteSearchLink(query)
   const results = []
   nextNote: for (const { title, route, tags, body, heading, labels, content } of records) {
+    if (link) {
+      if (route === link.route)
+        results.push({ title, route, tags, rank: 0, excerpt: "", bodyTerm: "", hash: link.hash })
+      continue
+    }
     let rank = heading === phrase ? 0 : 1
     let offset = -1
     let bodyTerm = ""
+    const bodyTerms: string[] = []
     for (const term of terms) {
       if (heading.includes(term)) continue
       if (labels.includes(term)) {
@@ -54,14 +63,29 @@ export function searchNotes(records: NoteSearch, query: string) {
       }
       const index = content.indexOf(term)
       if (index === -1) continue nextNote
-      if (offset < 0) {
+      bodyTerms.push(term)
+      if (term.length > bodyTerm.length) {
         rank = 3
         offset = index
         bodyTerm = term
       }
     }
+    // Prefer a phrase over an isolated common word. Chinese words are often
+    // separated in a query but written together in the original paragraph.
+    if (bodyTerms.length > 1) {
+      const spaced = bodyTerms.join(" ")
+      const candidate = content.includes(spaced)
+        ? spaced
+        : /^[\p{Script=Han} ]+$/u.test(spaced)
+          ? bodyTerms.join("")
+          : ""
+      if (candidate && content.includes(candidate)) {
+        bodyTerm = candidate
+        offset = content.indexOf(candidate)
+      }
+    }
     const excerpt = offset < 0 ? "" : excerptAt(body, content, bodyTerm, offset)
-    results.push({ title, route, tags, rank, excerpt })
+    results.push({ title, route, tags, rank, excerpt, bodyTerm, hash: "" })
   }
   return results.sort((a, b) => a.rank - b.rank)
 }
