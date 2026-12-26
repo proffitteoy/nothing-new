@@ -150,11 +150,12 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
               {toc}
             </ReadingTools>
 
-            <div className="quartz-note page !w-full !min-h-0 min-w-0 !max-w-full !bg-transparent pt-5 sm:pt-7">
+            {/* Neither wrapper should scroll vertically when a chapter comes into view. */}
+            <div className="quartz-note page !w-full !min-h-0 min-w-0 !max-w-full overflow-x-clip! !bg-transparent pt-5 sm:pt-7">
               <article
                 id="main-content"
                 tabIndex={-1}
-                className="popover-hint min-w-0 max-w-full overflow-x-hidden [overflow-wrap:anywhere] [&_.table-container]:max-w-full [&_.table-container]:overflow-x-auto [&_pre]:max-w-full [&_pre]:overflow-x-auto"
+                className="popover-hint flow-root min-w-0 max-w-full overflow-x-clip [overflow-wrap:anywhere] [&_.table-container]:max-w-full [&_.table-container]:overflow-x-auto [&_pre]:max-w-full [&_pre]:overflow-x-auto"
                 dangerouslySetInnerHTML={{
                   __html: note.html.trim() ? note.html : "<p>这篇笔记暂时没有正文。</p>",
                 }}

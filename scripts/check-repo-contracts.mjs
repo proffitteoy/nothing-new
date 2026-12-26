@@ -94,6 +94,7 @@ export async function checkContracts(root = repository) {
   for (const directory of ["app", "components", "lib"]) await scan(directory)
 
   function resolve(from, name) {
+    if (!name.startsWith(".") && !name.startsWith("@/")) return
     const base = name.startsWith("@/")
       ? name.slice(2)
       : path.posix.normalize(path.posix.join(path.posix.dirname(from), name))
@@ -160,7 +161,10 @@ export async function checkContracts(root = repository) {
           report(name, "Next runtime must consume emitted artifacts, not Quartz implementation")
         if (/(?:^|\/)SpectralFieldRuntime(?:\.[cm]?[jt]s)?$/.test(target))
           report(name, "detached spectral runtime must not create a second scene owner")
-        imports.push({ target, resolved: resolve(name, target) })
+        const resolved = resolve(name, target)
+        if (name.startsWith("lib/") && resolved && /^(app|components)\//.test(resolved))
+          report(name, `lib must not depend on ${resolved}`)
+        imports.push({ target, resolved })
       } else if (imported) {
         imports.push({ target: "<computed import>" })
       }
@@ -193,6 +197,26 @@ export async function checkContracts(root = repository) {
     report("components/MusicProvider.tsx", `expected one shared audio element, found ${audioCount}`)
   if (providerCount !== 1)
     report("app/layout.tsx", `expected one root MusicProvider, found ${providerCount}`)
+
+  // Check runtime edges separately from type-only imports, including lazy chunks.
+  const checked = new Set()
+  const stack = new Set()
+  function visitModule(name) {
+    if (stack.has(name)) {
+      const chain = [...stack]
+      report(
+        name,
+        "runtime import cycle: " + [...chain.slice(chain.indexOf(name)), name].join(" -> "),
+      )
+      return
+    }
+    if (checked.has(name)) return
+    stack.add(name)
+    for (const { resolved } of edges.get(name)) if (resolved) visitModule(resolved)
+    stack.delete(name)
+    checked.add(name)
+  }
+  for (const name of edges.keys()) visitModule(name)
 
   const visited = new Set()
   function browser(name, origin) {

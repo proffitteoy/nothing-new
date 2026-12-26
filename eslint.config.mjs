@@ -14,8 +14,8 @@ const eslintConfig = defineConfig([
         {
           patterns: [
             {
-              group: ["**/components/**"],
-              message: "共享 lib 模块不能依赖 components；请把共享逻辑放在 lib。",
+              group: ["**/components/**", "**/app/**"],
+              message: "共享 lib 模块不能依赖 app 或 components。",
             },
           ],
         },

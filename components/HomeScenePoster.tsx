@@ -3,7 +3,7 @@
 import Image from "next/image"
 import { useEffect, useRef, useState } from "react"
 import { homeWindowProjection, HOME_LAKE, HOME_ROOM } from "../lib/home-scene"
-import { useHomeProjectState } from "./HomeProjectNavigation"
+import { useHomeProjectState } from "./HomeProjectContext"
 import styles from "./HomeScene.module.css"
 
 // This is the entire home view until the visitor requests the 3D scene.

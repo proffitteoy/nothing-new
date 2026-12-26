@@ -1,7 +1,54 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { loadNoteSearch, prepareNoteSearch, searchNotes, readingTrail, saveTrail } from "./search"
+import { loadNoteSearch, prepareNoteSearch, searchNotes } from "./search"
+import { readingTrail, saveTrail } from "./reading"
 import type { NoteSearchRecord } from "./types"
+import {
+  searchPattern,
+  highlightRanges,
+  matchingDetails,
+  searchTerms,
+  siteSearchLink,
+} from "../search"
+import { requestTimeout } from "../request-timeout"
+
+test("mobile browsers without AbortSignal.timeout still cancel stalled requests", async () => {
+  const original = Object.getOwnPropertyDescriptor(AbortSignal, "timeout")!
+  try {
+    Object.defineProperty(AbortSignal, "timeout", { value: undefined, configurable: true })
+    const signal = requestTimeout(5)
+    assert.equal(signal.aborted, false)
+    await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }))
+    assert.equal(signal.aborted, true)
+  } finally {
+    Object.defineProperty(AbortSignal, "timeout", original)
+  }
+})
+
+test("highlights preserve source spelling across expansions, accents and emoji", () => {
+  const title = "📖 Café Cafe\u0301 and oﬃce ＣＡＦＥ"
+  assert.deepEqual(
+    highlightRanges(title, /cafe|office/giu).map(([a, b]) => title.slice(a, b)),
+    ["Café", "Cafe\u0301", "oﬃce", "ＣＡＦＥ"],
+  )
+  assert.deepEqual(highlightRanges("ﬃ", /f/gu), [[0, 1]])
+  assert.deepEqual(highlightRanges("みず", /す/gu), [])
+  for (const text of ["ｶﾞｰﾃﾞﾝ！abc", "한글 abc"]) {
+    assert.deepEqual(highlightRanges(text, /abc/gu), [[text.length - 3, text.length]])
+  }
+})
+
+test("result and article highlighting agree on phrase whitespace and literal punctuation", () => {
+  const text = "A+B  \nC"
+  assert.deepEqual(highlightRanges(text, searchPattern(["a+b c"])!), [[0, text.length]])
+  assert.equal(searchPattern([""]), null)
+})
+
+test("matching details show only otherwise hidden fields", () => {
+  assert.equal(matchingDetails(["旅行", "cafe"], "星海旅行记", ["日常", "旅行", "Café"]), "Café")
+  assert.equal(matchingDetails(["旅行"], "旅行", ["旅行", undefined]), "")
+  assert.equal(matchingDetails(["みす"], "外文", ["みず", "みす"]), "みす")
+})
 
 function note(title: string, text = "", tags: string[] = []): NoteSearchRecord {
   return { slug: title, route: "/blog/" + title, section: "blog", title, text, tags }
@@ -22,6 +69,30 @@ test("note search finds internal Chinese phrases and ranks exact title, title, t
   assert.deepEqual(searchNotes(notes, "  "), [])
 })
 
+test("quoted phrases stay together alongside ordinary terms, code and unmatched quotes", () => {
+  assert.deepEqual(searchTerms(' “Lu  Li”   2021 "Persistent Homology" '), [
+    "lu li",
+    "2021",
+    "persistent homology",
+  ])
+  assert.deepEqual(searchTerms('print("Hello") "open source'), [
+    'print("hello")',
+    '"open',
+    "source",
+  ])
+  const notes = prepareNoteSearch([
+    note("First", "Persistent\nhomology and cycles"),
+    note("Second", "persistent cycles in homology"),
+  ])
+  assert.equal(searchNotes(notes, "persistent homology cycles").length, 2)
+  const found = searchNotes(notes, '"persistent homology" cycles')
+  assert.deepEqual(
+    found.map((item) => item.title),
+    ["First"],
+  )
+  assert.equal(found[0].bodyTerm, "persistent homology")
+})
+
 test("terms can span title, tags and body without losing diacritics in the result", () => {
   const notes = prepareNoteSearch([note("Calderón–Zygmund 定理", "卷积算子", ["分析"])])
   assert.equal(
@@ -29,6 +100,45 @@ test("terms can span title, tags and body without losing diacritics in the resul
     "Calderón–Zygmund 定理",
   )
   assert.equal(searchNotes(notes, "分析 数论").length, 0)
+})
+
+test("multiword previews lead to the phrase or the most specific missing term", () => {
+  const records = prepareNoteSearch([
+    note("定理", "讨论收敛。" + "正文".repeat(65) + "单调收敛定理"),
+    note("历史", "a long history of persistent   homology"),
+  ])
+  const result = searchNotes(records, "收敛 单调收敛定理")[0]
+  assert.ok(result.excerpt.includes("单调收敛定理"))
+  assert.equal(result.bodyTerm, "单调收敛定理")
+  assert.equal(searchNotes(records, "定理 单调 收敛")[0].bodyTerm, "单调收敛")
+  assert.equal(searchNotes(records, "persistent homology")[0].bodyTerm, "persistent homology")
+  assert.equal(searchNotes(records, "homology history")[0].bodyTerm, "homology")
+})
+
+test("search decodes Quartz quotes once and preserves literal source entities", () => {
+  const records = prepareNoteSearch([note("代码", "print(&quot;hello&quot;) x&#039; &amp;quot;")])
+  assert.equal(searchNotes(records, '"hello"')[0].bodyTerm, '"hello"')
+  assert.equal(searchNotes(records, "x'")[0].excerpt, `print("hello") x' &quot;`)
+})
+
+test("copied chapter links resolve only to an indexed route and keep the fragment", () => {
+  const notes = prepareNoteSearch([note("定理"), note("定理二", "系数/2")])
+  const path = encodeURI("/blog/定理#第三节")
+  for (const query of [path, "https://nothing-new.cn" + path]) {
+    const hits = searchNotes(notes, query)
+    assert.equal(hits.length, 1)
+    assert.equal(hits[0].title, "定理")
+    assert.equal(decodeURIComponent(hits[0].hash), "#第三节")
+  }
+  assert.equal(searchNotes(notes, "/blog/未知").length, 0)
+  assert.equal(searchNotes(notes, "/2").length, 1)
+  for (const query of [
+    "//other.example" + path,
+    "https://other.example" + path,
+    "https://name@nothing-new.cn" + path,
+    "/blog/%zz",
+  ])
+    assert.equal(siteSearchLink(query), null)
 })
 
 test("plain-text matches expose a short readable context and all results beyond ten", () => {
@@ -41,6 +151,8 @@ test("plain-text matches expose a short readable context and all results beyond 
   assert.equal(results.length, 14)
   assert.ok(results[0].excerpt.includes("1<p 有界 算子"))
   assert.ok(results[0].excerpt.length < 110)
+  assert.equal(results[0].bodyTerm, "有界")
+  assert.equal(searchNotes(prepareNoteSearch([note("有界", "有界算子")]), "有界")[0].bodyTerm, "")
 })
 
 test("excerpts keep the match and both halves of characters at the slice boundaries", () => {
@@ -100,6 +212,11 @@ test("session trail keeps the newest six distinct routes, updates a heading and 
       readingTrail().map((entry) => entry.anchor),
       ["📖"],
     )
+    const position = { block: 32, fraction: 0.37, percent: 62 }
+    saveTrail("/blog/valid", "test", "标题", position)
+    assert.deepEqual(readingTrail()[0].position, position)
+    saveTrail("/blog/valid", "test", "标题", { ...position, fraction: 1.5 })
+    assert.equal(readingTrail()[0].position, undefined)
     for (let i = 0; i < 9; i++) saveTrail("/blog/" + i, "a", "标题")
     saveTrail("/blog/5", "b", "第 2 节")
     assert.deepEqual(

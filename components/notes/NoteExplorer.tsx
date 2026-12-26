@@ -5,6 +5,9 @@ import { ChevronDown, ChevronRight, Folder, Search } from "lucide-react"
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { loadNoteSearch, searchNotes } from "@/lib/notes/search"
+import { isCompositionKey } from "@/lib/search"
+import { createHighlighter, focusNewResult } from "../SearchMatch"
+import { followFragment, followNoteMatch } from "../ScrollRootManager"
 import type { NoteSection, NoteTreeNode } from "@/lib/notes/types"
 
 const explorerActions = "a, summary, button"
@@ -80,16 +83,16 @@ function ExplorerNode({ node, currentPath }: { node: NoteTreeNode; currentPath: 
   )
 }
 
+const wideExplorer = "(min-width: 64rem)"
+
 function ExplorerPanel({
   section,
   tree,
   currentPath,
-  idPrefix,
 }: {
   section: NoteSection
   tree: NoteTreeNode[]
   currentPath: string
-  idPrefix: string
 }) {
   const sectionTitle = section === "blog" ? "笔记" : "杂谈"
   const [query, setQuery] = useState("")
@@ -102,6 +105,7 @@ function ExplorerPanel({
   const input = useRef<HTMLInputElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const search = query.trim()
+  const highlight = useMemo(() => createHighlighter(query), [query])
   const results = useMemo(
     () => (searchData ? searchNotes(searchData, search) : []),
     [search, searchData],
@@ -154,14 +158,14 @@ function ExplorerPanel({
         </span>
       </div>
 
-      <label className="relative mt-3 block" htmlFor={`${idPrefix}-note-search`}>
+      <label className="relative mt-3 block" htmlFor="note-search">
         <Search
           className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--site-muted)]"
           aria-hidden="true"
         />
         <span className="sr-only">搜索当前{sectionTitle}</span>
         <input
-          id={`${idPrefix}-note-search`}
+          id="note-search"
           type="search"
           value={query}
           ref={input}
@@ -174,7 +178,7 @@ function ExplorerPanel({
           onKeyDown={(event) => {
             pendingDirection.current = null
             if (
-              event.nativeEvent.isComposing ||
+              isCompositionKey(event.nativeEvent) ||
               event.altKey ||
               event.ctrlKey ||
               event.metaKey ||
@@ -206,7 +210,7 @@ function ExplorerPanel({
         ref={menu}
         onKeyDown={(event) => {
           if (
-            event.nativeEvent.isComposing ||
+            isCompositionKey(event.nativeEvent) ||
             event.altKey ||
             event.ctrlKey ||
             event.metaKey ||
@@ -254,7 +258,10 @@ function ExplorerPanel({
             <button
               type="button"
               className="min-h-10 text-[var(--site-accent)] underline"
-              onClick={() => void ensureSearch()}
+              onClick={() => {
+                input.current?.focus()
+                void ensureSearch()
+              }}
             >
               重试搜索
             </button>
@@ -270,22 +277,31 @@ function ExplorerPanel({
               {results.slice(0, limit).map((result) => (
                 <li key={result.route}>
                   <Link
-                    href={result.route}
+                    href={result.route + result.hash}
                     prefetch={false}
+                    onNavigate={(event) => {
+                      const panel = menu.current?.closest("details")
+                      if (panel && !matchMedia(wideExplorer).matches) panel.open = false
+                      if (result.hash && result.route === currentPath) {
+                        event.preventDefault()
+                        followFragment(result.hash)
+                      } else if (!result.hash && followNoteMatch(result.route, result.bodyTerm))
+                        event.preventDefault()
+                    }}
                     aria-current={result.route === currentPath ? "page" : undefined}
                     className="block rounded-lg border border-transparent px-2.5 py-2 text-sm text-[var(--site-ink)] transition-colors hover:border-[var(--site-line)] hover:bg-[var(--site-recess)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--site-accent)]"
                   >
                     <span className="block font-bold leading-5 [overflow-wrap:anywhere]">
-                      {result.title}
+                      {highlight(result.title)}
                     </span>
                     {result.excerpt && (
                       <span className="mt-1 line-clamp-3 text-[13px] leading-5 text-[var(--site-muted)] [overflow-wrap:anywhere] lg:text-xs">
-                        {result.excerpt}
+                        {highlight(result.excerpt)}
                       </span>
                     )}
                     {result.tags.length > 0 && (
                       <span className="mt-1 block truncate text-[13px] text-[var(--site-muted)] lg:text-xs">
-                        {result.tags.join(" · ")}
+                        {highlight(result.tags.join(" · "))}
                       </span>
                     )}
                   </Link>
@@ -298,9 +314,7 @@ function ExplorerPanel({
                     className="min-h-11 px-2 text-sm text-[var(--site-accent)] hover:underline"
                     onClick={() => {
                       setLimit(limit + 10)
-                      requestAnimationFrame(() =>
-                        menu.current?.querySelectorAll("a")[limit]?.focus(),
-                      )
+                      focusNewResult(() => menu.current?.querySelectorAll("a")[limit])
                     }}
                   >
                     继续查看 · 还有 {results.length - limit} 篇
@@ -348,47 +362,34 @@ export default function NoteExplorer({
   tree: NoteTreeNode[]
   currentPath: string
 }) {
-  const [mobileVisited, setMobileVisited] = useState(false)
+  const panel = useRef<HTMLDetailsElement>(null)
+  useLayoutEffect(() => {
+    const element = panel.current!
+    const desktop = matchMedia(wideExplorer)
+    // Use a single search field and results tree across screen sizes. Do not
+    // close the narrow panel on someone who is typing or navigating the tree.
+    const layout = () => {
+      element.open = desktop.matches || element.contains(document.activeElement)
+    }
+    layout()
+    desktop.addEventListener("change", layout)
+    return () => desktop.removeEventListener("change", layout)
+  }, [])
   return (
-    <>
-      <aside
-        className="hidden min-w-0 lg:block"
-        aria-label={section === "blog" ? "笔记探索栏" : "杂谈探索栏"}
-      >
-        <div className="sticky top-24 pt-3">
-          <ExplorerPanel
-            key={section}
-            section={section}
-            tree={tree}
-            currentPath={currentPath}
-            idPrefix="desktop"
-          />
-        </div>
-      </aside>
-
+    <aside className="min-w-0" aria-label={section === "blog" ? "笔记探索栏" : "杂谈探索栏"}>
       <details
-        onToggle={(event) => {
-          if (event.currentTarget.open) setMobileVisited(true)
-        }}
-        className="group min-w-0 px-2 open:rounded-md open:bg-[var(--site-surface)] open:pb-3 lg:hidden"
+        ref={panel}
+        className="group min-w-0 max-lg:px-2 max-lg:open:rounded-md max-lg:open:bg-[var(--site-surface)] max-lg:open:pb-3 lg:sticky lg:top-24 lg:pt-3"
       >
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-[var(--site-accent)] [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-[var(--site-accent)] lg:group-open:hidden [&::-webkit-details-marker]:hidden">
           <Search size={16} aria-hidden="true" />
           {section === "blog" ? "搜索与浏览笔记" : "搜索与浏览杂谈"}
           <ChevronDown size={16} aria-hidden="true" className="ml-auto group-open:rotate-180" />
         </summary>
-        <div className="border-t border-[var(--site-line)] pt-4">
-          {mobileVisited && (
-            <ExplorerPanel
-              key={section}
-              section={section}
-              tree={tree}
-              currentPath={currentPath}
-              idPrefix="mobile"
-            />
-          )}
+        <div className="max-lg:border-t max-lg:border-[var(--site-line)] max-lg:pt-4">
+          <ExplorerPanel key={section} section={section} tree={tree} currentPath={currentPath} />
         </div>
       </details>
-    </>
+    </aside>
   )
 }

@@ -1,54 +1,40 @@
 "use client"
 
-import { useEffect, useRef, useState, useMemo } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, useMemo } from "react"
 import Link from "next/link"
 import { ArrowUpRight, Search, History, ChevronRight } from "lucide-react"
 import { navigationLinks } from "../siteConfig"
-import { loadNoteSearch, searchNotes, readingTrail, saveTrail } from "@/lib/notes/search"
-import { foldSearchText, searchTerms } from "@/lib/search"
+import { loadNoteSearch, type NoteSearch } from "@/lib/notes/search"
+import { readingTrail, saveTrail } from "@/lib/notes/reading"
+import { isCompositionKey } from "@/lib/search"
+import { createHighlighter, focusNewResult } from "./SearchMatch"
 import { loadAnimeSnapshot } from "@/lib/anime/client"
-import { paperSearchRef } from "@/lib/paper-library"
-import { animeSubjectId } from "@/app/anime/collection"
-import { getAnimeTitle } from "@/lib/anime/schema"
-import { followFragment } from "./ScrollRootManager"
+import type { AnimeItem } from "@/lib/anime/schema"
+import {
+  loadDirectory,
+  prepareDirectory,
+  searchSite,
+  searchGroups,
+  type DirectoryItem,
+  type SearchHit,
+} from "@/lib/site-search"
+import { followFragment, followNoteMatch } from "./ScrollRootManager"
 import styles from "./Navbar.module.css"
 
-type Hit = { title: string; label: string; info: string; href: string; refs?: string[] }
-type Notes = Awaited<ReturnType<typeof loadNoteSearch>>
-const groups = ["全部", "笔记", "杂谈", "论文", "番剧", "友链", "项目", "关于"]
-let index: Promise<Hit[]> | undefined
-let expires = 0
-function loadDirectory() {
-  if (!index || Date.now() >= expires) {
-    expires = Date.now() + 60000
-    index = fetch("/api/search-index", { signal: AbortSignal.timeout(12000) })
-      .then(async (response) => {
-        if (!response.ok) throw Error("Search unavailable")
-        const rows = await response.json()
-        if (
-          !Array.isArray(rows) ||
-          !rows.every(
-            (row) =>
-              typeof row?.label === "string" &&
-              groups.includes(row.label) &&
-              typeof row.title === "string" &&
-              typeof row.info === "string" &&
-              (row.label !== "论文" ||
-                (Array.isArray(row.refs) &&
-                  row.refs.every((ref: unknown) => typeof ref === "string"))) &&
-              typeof row.href === "string" &&
-              /^\/(papers|friends|projects|about)#/.test(row.href),
-          )
-        )
-          throw Error("Invalid index")
-        return rows
-      })
-      .catch((error) => {
-        index = undefined
-        throw error
-      })
-  }
-  return index
+const pageSize = 24
+
+function fitTitles(dialog: HTMLDialogElement) {
+  for (const title of dialog.querySelectorAll("[data-cut]")) title.removeAttribute("data-cut")
+  if (!dialog.hasAttribute("data-compact")) return
+  const clipped = Array.from(
+    dialog.querySelectorAll("[data-title-prefix]"),
+    (prefix) => prefix.parentElement!,
+  ).filter(
+    (title) =>
+      title.querySelector("mark")!.getBoundingClientRect().bottom >
+      title.getBoundingClientRect().bottom + 1,
+  )
+  for (const title of clipped) title.setAttribute("data-cut", "")
 }
 
 export default function SiteSearch({ close, mobile }: { close: () => void; mobile: boolean }) {
@@ -57,13 +43,13 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
   const [query, setQuery] = useState("")
   const [scope, setScope] = useState("全部")
   const [active, setActive] = useState("")
-  const [limit, setLimit] = useState(24)
+  const [limit, setLimit] = useState(pageSize)
   const [recent, setRecent] = useState(readingTrail)
   const previousFocus = useRef<HTMLElement | null>(null)
-  const [blog, setBlog] = useState<Notes>([])
-  const [chatter, setChatter] = useState<Notes>([])
-  const [library, setLibrary] = useState<Hit[]>([])
-  const [anime, setAnime] = useState<Hit[]>([])
+  const [blog, setBlog] = useState<NoteSearch>([])
+  const [chatter, setChatter] = useState<NoteSearch>([])
+  const [library, setLibrary] = useState<DirectoryItem[]>([])
+  const [anime, setAnime] = useState<AnimeItem[]>([])
   const [errors, setErrors] = useState<string[]>([])
   const [waiting, setWaiting] = useState(true)
   const [attempt, setAttempt] = useState(0)
@@ -74,13 +60,17 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
     el.showModal()
     input.current?.focus()
     const viewport = window.visualViewport
-    const fitKeyboard = () => {
+    const fitKeyboard = (event?: Event) => {
       if (!viewport || viewport.scale !== 1) return
       el.toggleAttribute("data-compact", viewport.height < 380)
       // Recent reading and a failed index can both need a row above the keyboard.
       el.toggleAttribute("data-short", viewport.height < 260)
       el.style.setProperty("--available-height", viewport.height + "px")
       el.style.setProperty("--viewport-top", viewport.offsetTop + "px")
+      if (!event || event.type === "resize") fitTitles(el)
+      if (event?.type === "resize") {
+        el.querySelector('[data-current="true"]')?.scrollIntoView({ block: "nearest" })
+      }
     }
     fitKeyboard()
     viewport?.addEventListener("resize", fitKeyboard)
@@ -115,15 +105,7 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
         .catch(() => fail("栏目索引")),
       loadAnimeSnapshot()
         .then(({ items }) => {
-          if (current)
-            setAnime(
-              items.map((item) => ({
-                label: "番剧",
-                href: "/anime#subject=" + item.id,
-                title: getAnimeTitle(item),
-                info: [item.name, item.airDate, ...(item.tags ?? [])].filter(Boolean).join(" · "),
-              })),
-            )
+          if (current) setAnime(items)
         })
         .catch(() => fail("番剧")),
     ]
@@ -135,51 +117,14 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
     }
   }, [attempt])
   const directory = useMemo(
-    () =>
-      [...library, ...anime]
-        .filter((row) => !mobile || row.label !== "项目")
-        .map((row) => ({
-          row,
-          name: foldSearchText(row.title),
-          info: foldSearchText(row.info),
-        })),
+    () => prepareDirectory(library, anime, mobile),
     [library, anime, mobile],
   )
-  const matches = useMemo(() => {
-    const words = searchTerms(query)
-    if (!words.length) return []
-    const phrase = words.join(" ")
-    const ref = paperSearchRef(query)
-    const subject = animeSubjectId(words)
-    const records: (Hit & { rank: number })[] = []
-    for (const { row, name, info } of directory) {
-      if (row.label === "论文" && ref) {
-        if (row.refs?.includes(ref)) records.push({ ...row, rank: 0 })
-      } else if (row.label === "番剧" && subject !== null) {
-        if (row.href === "/anime#subject=" + subject) records.push({ ...row, rank: 0 })
-      } else if (words.every((word) => name.includes(word) || info.includes(word))) {
-        const rank = name === phrase ? 0 : words.every((word) => name.includes(word)) ? 1 : 2
-        records.push({ ...row, rank })
-      }
-    }
-    for (const [label, rows] of [
-      ["笔记", blog],
-      ["杂谈", chatter],
-    ] as const) {
-      for (const item of searchNotes(rows, query)) {
-        records.push({
-          title: item.title,
-          label,
-          info:
-            item.excerpt || item.tags.join(" · ") || item.route.split("/").slice(2, -1).join(" / "),
-          href: encodeURI(item.route),
-          rank: item.rank,
-        })
-      }
-    }
-    return records.sort((a, b) => a.rank - b.rank)
-  }, [query, directory, blog, chatter])
-  const trail = useMemo(() => {
+  const { matches, words, paperRef, subjectId } = useMemo(
+    () => searchSite(directory, blog, chatter, query),
+    [directory, blog, chatter, query],
+  )
+  const trail = useMemo<SearchHit[]>(() => {
     const notes = [...blog, ...chatter]
     return recent.flatMap((item) => {
       const hit = notes.find((note) => note.route === item.route)
@@ -187,7 +132,10 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
       return [
         {
           title: hit.title,
-          info: item.heading,
+          info: [item.position && item.position.percent + "%", item.heading]
+            .filter(Boolean)
+            .join(" · "),
+          position: item.position,
           label: "续读",
           href: encodeURI(hit.route) + (item.anchor ? "#" + encodeURIComponent(item.anchor) : ""),
         },
@@ -196,28 +144,19 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
   }, [recent, blog, chatter])
   const sections = navigationLinks.filter((x) => !mobile || x.href !== "/projects")
   const typed = !!query.trim()
-  // Match the same accents and dashes as the index, keeping the original spelling.
-  const pattern = searchTerms(query)
-    .sort((a, b) => b.length - a.length)
-    .slice(0, 12)
-    .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("|")
-  const matcher = pattern ? new RegExp("(" + pattern + ")", "iu") : null
-  function highlighted(text: string) {
-    if (!matcher) return text
-    const folded = foldSearchText(text)
-    // A ligature may change length. Do not slice the original at shifted offsets.
-    const source = folded.length === text.length ? folded : text
-    let offset = 0
-    return source.split(matcher).map((part, i) => {
-      const original = text.slice(offset, offset + part.length)
-      offset += part.length
-      return i % 2 ? <mark key={i}>{original}</mark> : original
-    })
-  }
+  const highlighted = createHighlighter(words)
+  const highlightName = createHighlighter([words.join(" ")])
+  const highlightId = createHighlighter(
+    paperRef?.slice(paperRef.indexOf(":") + 1) ?? (subjectId === null ? "" : "#" + subjectId),
+  )
   const filtered =
     !typed || scope === "全部" ? matches : matches.filter((hit) => hit.label === scope)
   const results = typed ? filtered : trail
+  const unavailable = (group: string) =>
+    group === "全部"
+      ? errors.length === 4
+      : errors.includes(["笔记", "杂谈", "番剧"].includes(group) ? group : "栏目索引")
+  const failed = unavailable(scope)
   // Late responses can insert higher-ranked hits above the keyboard selection.
   const selected = results.length
     ? Math.max(
@@ -225,14 +164,30 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
         results.findIndex((hit) => hit.href === active),
       )
     : -1
-  const displayed = results.slice(0, Math.max(limit, selected + 1))
+  // Keep the selected page and at most one neighbour. Wrapping from the first
+  // result to the last shouldn't render every intervening article and cover.
+  const selectedEnd = Math.ceil((selected + 1) / pageSize) * pageSize
+  const end = Math.max(selectedEnd, Math.min(limit, selectedEnd + pageSize))
+  const start = Math.max(0, end - 2 * pageSize)
+  const displayed = results.slice(start, end)
+  useLayoutEffect(() => {
+    if (box.current) fitTitles(box.current)
+  }, [matches, scope, start, end])
+  function selectResult(index: number, focusLink = false) {
+    const pageEnd = Math.ceil((index + 1) / pageSize) * pageSize
+    if (index >= end) setLimit(pageEnd)
+    else if (index < start) setLimit(index === 0 ? pageSize : pageEnd + pageSize)
+    setActive(results[index].href)
+    if (focusLink)
+      focusNewResult(() => box.current?.querySelector<HTMLAnchorElement>('a[data-current="true"]'))
+  }
   useEffect(() => {
     if (active)
       box.current?.querySelector('[data-current="true"]')?.scrollIntoView({ block: "nearest" })
   }, [selected, active])
   function reset() {
     setActive("")
-    setLimit(24)
+    setLimit(pageSize)
     box.current?.querySelector("ol")?.scrollTo(0, 0)
   }
   function selectScope(label: string) {
@@ -263,7 +218,7 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
             aria-label="搜索全站"
             placeholder="标题、作者、标签或编号"
             aria-describedby={selected >= 0 ? "finder-selection" : undefined}
-            maxLength={160}
+            maxLength={2048}
             ref={input}
             value={query}
             autoComplete="off"
@@ -275,14 +230,22 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
             }}
             onKeyDown={(e) => {
               if (
-                e.nativeEvent.isComposing ||
-                selected < 0 ||
+                isCompositionKey(e.nativeEvent) ||
                 e.altKey ||
                 e.metaKey ||
                 e.ctrlKey ||
                 e.shiftKey
               )
                 return
+              // A search input otherwise consumes the first Escape, even when
+              // the dialog advertises Escape as its close shortcut.
+              if (e.key === "Escape") {
+                e.preventDefault()
+                e.stopPropagation()
+                close()
+                return
+              }
+              if (selected < 0) return
               if (e.key === "Enter") {
                 e.preventDefault()
                 box.current?.querySelector<HTMLAnchorElement>('a[data-current="true"]')?.click()
@@ -301,8 +264,7 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
                 next = (selected + offset + results.length) % results.length
               } else return
               e.preventDefault()
-              if (next >= limit) setLimit(Math.ceil((next + 1) / 24) * 24)
-              setActive(results[next].href)
+              selectResult(next)
             }}
           />
           <button type="button" title="关闭 (Esc)" aria-label="关闭站内搜索" onClick={close}>
@@ -311,7 +273,7 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
         </header>
         {typed ? (
           <div className={styles.scopes} role="group" aria-label="搜索范围">
-            {groups
+            {searchGroups
               .filter((g) => !mobile || g !== "项目")
               .map((g) => (
                 <button
@@ -322,9 +284,13 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
                 >
                   {g}
                   <small>
-                    {g === "全部"
-                      ? matches.length
-                      : matches.filter((row) => row.label === g).length}
+                    {unavailable(g) ? (
+                      <span aria-label="未加载">—</span>
+                    ) : g === "全部" ? (
+                      matches.length
+                    ) : (
+                      matches.filter((row) => row.label === g).length
+                    )}
                   </small>
                 </button>
               ))}
@@ -357,23 +323,35 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
         )}
         {selected >= 0 && (
           <span className="sr-only" aria-live="polite" id="finder-selection">
-            {selected + 1} / {results.length}，{displayed[selected].label}，
-            {displayed[selected].title}
+            {selected + 1} / {results.length}，{results[selected].label}，{results[selected].title}
           </span>
         )}
         <ol aria-label={typed ? "站内搜索结果" : "最近阅读"}>
-          {displayed.map(({ href, title, label, info }, i) => (
-            <li key={href}>
+          {start > 0 && (
+            <li>
+              <button type="button" onClick={() => selectResult(start - 1, true)}>
+                往前看 {pageSize} 条
+              </button>
+            </li>
+          )}
+          {displayed.map(({ href, title, label, info, bodyTerm, position, matchedName }, i) => (
+            <li key={href} aria-posinset={start + i + 1} aria-setsize={results.length}>
               <Link
                 prefetch={false}
                 href={href}
-                data-current={i === selected}
+                data-current={start + i === selected}
                 onFocus={() => setActive(href)}
+                onNavigate={(event) => {
+                  const target = position ?? bodyTerm
+                  if (target !== undefined && followNoteMatch(href, target)) event.preventDefault()
+                }}
                 onClick={(event) => {
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                   const target = event.currentTarget
-                  if (target.pathname === location.pathname && target.hash) {
+                  if (!position && target.pathname === location.pathname && target.hash) {
                     event.preventDefault()
+                    previousFocus.current = null
+                    box.current?.close()
                     followFragment(target.hash)
                   }
                   close()
@@ -381,34 +359,40 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
               >
                 <small>{label}</small>
                 <div>
-                  <strong>{highlighted(title)}</strong>
-                  {info && <span>{highlighted(info)}</span>}
+                  <strong title={title}>{matchedName ? title : highlighted(title, "title")}</strong>
+                  {label === "论文" && paperRef ? (
+                    <span>
+                      {highlightId(paperRef.replace(/^arxiv:/, "arXiv ").replace(/^doi:/, "DOI "))}
+                    </span>
+                  ) : label === "番剧" && subjectId !== null ? (
+                    <span>
+                      {highlightId("#" + subjectId)} · {info}
+                    </span>
+                  ) : info ? (
+                    <span title={info}>
+                      {(matchedName ? highlightName : highlighted)(info, "excerpt")}
+                    </span>
+                  ) : null}
                 </div>
                 {typed ? <ArrowUpRight size={16} /> : <ChevronRight size={16} />}
               </Link>
             </li>
           ))}
-          {typed && filtered.length > displayed.length && (
+          {typed && filtered.length > end && (
             <li>
-              <button
-                type="button"
-                onClick={() => {
-                  setLimit(displayed.length + 24)
-                  requestAnimationFrame(() =>
-                    box.current
-                      ?.querySelectorAll<HTMLAnchorElement>("ol a")
-                      [displayed.length]?.focus(),
-                  )
-                }}
-              >
-                再看 {Math.min(filtered.length - displayed.length, 24)} 条
+              <button type="button" onClick={() => selectResult(end, true)}>
+                再看 {Math.min(filtered.length - end, pageSize)} 条
               </button>
             </li>
           )}
         </ol>
         {typed && !waiting && !filtered.length && (
           <div className={styles.finderEmpty}>
-            {matches.length ? (
+            {failed && !matches.length ? (
+              <p role="alert">
+                {scope === "全部" ? "搜索数据加载失败，请重试。" : scope + "暂时无法搜索，请重试。"}
+              </p>
+            ) : matches.length ? (
               <button type="button" onClick={() => selectScope("全部")}>
                 查看全部 {matches.length} 条匹配
                 <ChevronRight size={16} aria-hidden />
@@ -432,9 +416,13 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
               ? "正在查找…"
               : filtered.length
                 ? "找到 " + filtered.length + " 条"
-                : scope === "全部"
-                  ? "没有匹配结果"
-                  : scope + "中没有匹配结果"
+                : failed
+                  ? ""
+                  : scope === "全部" && errors.length
+                    ? "已加载的栏目中没有匹配结果"
+                    : scope === "全部"
+                      ? "没有匹配结果"
+                      : scope + "中没有匹配结果"
             : ""}
           {typed && filtered.length > 0 && !errors.length && (
             <span className={styles.keys}>↑ ↓ 选择　回车打开　Esc 关闭</span>

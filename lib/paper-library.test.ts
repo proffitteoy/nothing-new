@@ -5,11 +5,13 @@ import {
   extractPaperRefs,
   normalizePaperRef,
   paperCitation,
+  paperByline,
   paperLinks,
   paperSearchRef,
   publicPaperNote,
   publicPaperRefs,
   weeklyPapers,
+  searchReadPapers,
   yearlyPapers,
   type ZoteroPaper,
 } from "./paper-library"
@@ -30,6 +32,14 @@ const zotero = (overrides: Partial<ZoteroPaper> = {}): ZoteroPaper => ({
   readingStatus: null,
   updatedAt: "2026-01-01",
   ...overrides,
+})
+test("paper results expose the matched public identifier or folder ahead of a long byline", () => {
+  const [paper] = buildPaperLibrary([zotero({ collections: [{ id: "priv", name: "拓扑" }] })], [])
+  assert.equal(paperByline(paper, ""), "A. Author · 2024")
+  assert.equal(paperByline(paper, "拓扑"), "拓扑　A. Author · 2024")
+  assert.match(paperByline(paper, "arxiv.org/pdf/2401.12345v3.pdf"), /^arXiv 2401\.12345/)
+  assert.match(paperByline(paper, "doi:10.1234/paper"), /^DOI 10\.1234\/paper/)
+  assert.doesNotMatch(paperByline(paper, paper.id), /zotero|priv/i)
 })
 const reports: PaperReport[] = [
   {
@@ -92,6 +102,22 @@ test("canonical IDs normalize DOI case, arXiv versions and library-scoped Zotero
   assert.deepEqual(extractPaperRefs("", "arxiv:2401.12345v2"), ["arxiv:2401.12345"])
 })
 
+test("full author names lead loose matches, while quoted searches stay within one field", () => {
+  const [first] = buildPaperLibrary([zotero({ readingStatus: "read" })], [])
+  const loose = { ...first, title: "A Linear Study", authors: ["Lucy Jones"], year: "2026" }
+  const exact = { ...first, title: "Cycles", authors: ["Lu Li"], year: "2021" }
+  const list = [loose, exact]
+  assert.equal(searchReadPapers(list, ""), list)
+  assert.deepEqual(searchReadPapers(list, "LU   LI"), [exact, loose])
+  assert.deepEqual(searchReadPapers(list, '"Lu Li"'), [exact])
+  assert.equal(yearlyPapers(list, "“Lu Li” 2021", "").total, 1)
+  assert.equal(yearlyPapers(list, '"Cycles Lu"', "").total, 0)
+  assert.deepEqual(
+    yearlyPapers(list, "Lu Li", "").entries.map((x) => x.paper.year),
+    ["2026", "2021"],
+  )
+})
+
 test("public search keeps exact DOI and arXiv aliases without exporting library keys", () => {
   const [paper] = buildPaperLibrary(
     [zotero({ aliases: ["zotero:users:123:ABCD2345", "doi:10.1234/Another"] })],
@@ -102,15 +128,45 @@ test("public search keeps exact DOI and arXiv aliases without exporting library 
   for (const query of [
     "2401.12345v2",
     "arXiv: 2401.12345",
+    "arXiv： ２４０１．１２３４５v2",
+    "arxiv.org/pdf/2401.12345v2.pdf。",
+    "doi.org/10.1234/Another",
+    "2401.12345v2.",
     "https://arxiv.org/abs/2401.12345/",
     "https://arxiv.org/pdf/2401.12345v2.pdf#page=3",
     "https://doi.org/10.48550/arXiv.2401.12345",
     "DOI: 10.1234/Another",
+    "/papers#paper=doi%3A10.1234%2FAnother",
+    "https://nothing-new.cn/papers#paper=arxiv%3A2401.12345v3",
   ]) {
     assert.ok(refs.includes(paperSearchRef(query)!), query)
     assert.equal(weeklyPapers([paper], query).total, 1)
   }
   assert.ok(!refs.includes(paperSearchRef("arxiv:2401.1234")!))
+  assert.equal(paperSearchRef("other.arxiv.org/abs/2401.12345"), null)
+})
+
+test("pasted paper links select the same entry without adding library keys to full text", () => {
+  const library = buildPaperLibrary([zotero({ readingStatus: "read" })], reports)
+  const path = "/papers#paper=" + encodeURIComponent(library[0].id)
+  for (const query of [
+    path,
+    "https://nothing-new.cn" + path,
+    "/papers#paper=arxiv:2401.12345",
+    "/papers#paper=doi:10.48550/arXiv.2401.12345",
+  ]) {
+    assert.equal(weeklyPapers(library, query).total, 1)
+    assert.equal(yearlyPapers(library, query, "").total, 1)
+  }
+  for (const query of [
+    library[0].id,
+    path + "X",
+    "https://other.example" + path,
+    "https://other.example/papers#paper=arxiv:2401.12345",
+    "/papers#paper=arxiv:2401.12345bad",
+  ]) {
+    assert.equal(weeklyPapers(library, query).total, 0)
+  }
 })
 
 test("a malformed arXiv identifier cannot link a note to a shorter valid one", () => {

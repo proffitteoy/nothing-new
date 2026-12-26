@@ -6,6 +6,7 @@ import { friendsData } from "@/data/friends"
 import snapshot from "@/data/paper-library.json"
 
 import { buildPaperLibrary, publicPaperRefs, type ZoteroPaper } from "@/lib/paper-library"
+import type { DirectoryItem } from "@/lib/site-search"
 import { readPaperReports } from "@/lib/paper-reports-server"
 
 // Use the same deduplication as the catalogue. Ship only public bylines, never
@@ -16,7 +17,7 @@ export async function GET() {
   const reports = await readPaperReports()
   const library = buildPaperLibrary(snapshot.papers as ZoteroPaper[], reports)
   const about = await Promise.all(
-    aboutSections.map(async (section) => {
+    aboutSections.map<Promise<DirectoryItem>>(async (section) => {
       const markdown = await fs.readFile(
         path.join(process.cwd(), "app", "about", section.file),
         "utf8",
@@ -31,7 +32,7 @@ export async function GET() {
   )
   return Response.json([
     ...about,
-    ...projects.map(({ id, label, name, description, tags }) => ({
+    ...projects.map<DirectoryItem>(({ id, label, name, description, tags }) => ({
       title: label,
       label: "项目",
       info: [name, description, ...tags].join(" · "),
@@ -39,7 +40,7 @@ export async function GET() {
     })),
     ...library
       .filter((p) => p.readingStatus === "read" || p.reports.length)
-      .map((paper) => ({
+      .map<DirectoryItem>((paper) => ({
         title: paper.title,
         label: "论文",
         info: [paper.authors.join(" · "), paper.year, paper.doi, paper.arxiv]
@@ -48,7 +49,7 @@ export async function GET() {
         href: "/papers#paper=" + encodeURIComponent(paper.id),
         refs: publicPaperRefs(paper),
       })),
-    ...friendsData.map(({ id, name, url, description }) => ({
+    ...friendsData.map<DirectoryItem>(({ id, name, url, description }) => ({
       title: name,
       label: "友链",
       info: new URL(url).hostname + "　" + description,

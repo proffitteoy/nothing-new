@@ -1,10 +1,25 @@
 "use client"
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { BookOpen, Columns2, Link2, Check, ALargeSmall, Minus, Plus, List } from "lucide-react"
+import {
+  BookOpen,
+  Columns2,
+  Link2,
+  Check,
+  ALargeSmall,
+  Minus,
+  Plus,
+  List,
+  ChevronUp,
+  ChevronDown,
+  X,
+} from "lucide-react"
+import { dismissArticleMatch, stepArticleMatch, useArticleMatch } from "./article-match"
+import { pageScroller, rememberReadingBlock, SCROLL_ROOT_ID } from "@/lib/page-scroll"
 import NoteViewer from "./NoteViewer"
 import { enhanceArticle } from "./article"
-import { saveTrail } from "@/lib/notes/search"
+import { readingBounds, readingMarker, saveTrail } from "@/lib/notes/reading"
+import { isCompositionKey } from "@/lib/search"
 
 // Read each expression only once instead of combining MathML, TeX and visual glyphs.
 function chapterLabel(heading: HTMLElement) {
@@ -21,15 +36,15 @@ function chapterLabel(heading: HTMLElement) {
 // Reuse the last visible line even when the type popover obscures it.
 function alignLine(line?: { element: Element; fraction: number }) {
   if (!line?.element.isConnected) return
-  const desktop = window.matchMedia("(min-width:768px)").matches
-  const scroller = desktop ? document.getElementById("app-scroll-root") : window
+  const scroller = pageScroller()
   const block = line.element.getBoundingClientRect()
-  const top = block.top + line.fraction * block.height - (desktop ? 128 : 110)
-  scroller?.scrollBy({ top, behavior: "instant" })
+  const top = block.top + line.fraction * block.height - readingMarker(scroller)
+  scroller.scrollBy({ top, behavior: "instant" })
 }
 
 export default function ReadingTools({ route, children }: { route: string; children: ReactNode }) {
   const tools = useRef<HTMLDivElement>(null)
+  const match = useArticleMatch()
   const [focus, setFocus] = useState(false)
   const [size, setSize] = useState(0)
   const [copied, setCopied] = useState(false)
@@ -60,7 +75,7 @@ export default function ReadingTools({ route, children }: { route: string; child
     const article = shell.querySelector<HTMLElement>("#main-content")!
     const bar = tools.current!.querySelector<HTMLElement>("[role=progressbar]")!
     const progress = tools.current!.querySelector<HTMLElement>("[data-percent]")!
-    const root = document.getElementById("app-scroll-root")!
+    const root = document.getElementById(SCROLL_ROOT_ID)!
     const headings = Array.from(
       article.querySelectorAll<HTMLElement>("h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]"),
     )
@@ -71,13 +86,15 @@ export default function ReadingTools({ route, children }: { route: string; child
     let active: string | undefined
     let label = ""
     let saved: string | undefined
+    let saveTimer = 0
+    let movement = ""
+    const blocks = Array.from(article.children)
     let width = window.innerWidth
     function measure() {
       frame = 0
       // Switching between the window and desktop scroller resets both offsets.
       // Carry the paragraph under the toolbar across reflow, including rotation.
-      const desktop = window.matchMedia("(min-width:768px)").matches
-      const marker = desktop ? 128 : 110
+      const marker = readingMarker(pageScroller())
       if (width !== window.innerWidth) alignLine(line.current)
       width = window.innerWidth
       const rect = article.getBoundingClientRect()
@@ -89,17 +106,30 @@ export default function ReadingTools({ route, children }: { route: string; child
         const block = element.getBoundingClientRect()
         line.current = { element, fraction: (marker - block.top) / Math.max(1, block.height) }
       } else if (rect.top > marker || rect.bottom <= marker) line.current = undefined
-      const percent = Math.min(
-        1,
-        Math.max(0, (95 - rect.top) / Math.max(1, rect.height - window.innerHeight + 130)),
-      )
+      const fits = rect.height <= window.innerHeight - marker
+      const percent = fits
+        ? Number(rect.bottom <= window.innerHeight)
+        : Math.min(
+            1,
+            Math.max(0, (marker - rect.top) / (rect.height - window.innerHeight + marker)),
+          )
       bar.style.transform = "scaleX(" + percent + ")"
       const value = String(Math.round(percent * 100))
       if (bar.getAttribute("aria-valuenow") !== value) {
         bar.setAttribute("aria-valuenow", value)
         progress.textContent = value + "%"
       }
-      const heading = headings.findLast((h) => h.getBoundingClientRect().top < 146)
+      // At the end of a note a short section cannot reach the sticky toolbar.
+      const atEnd = rect.top < marker && rect.bottom <= window.innerHeight + 1
+      const requested = atEnd && links.find((link) => link.hash === location.hash)
+      const heading =
+        (requested &&
+          headings.find(
+            (h) =>
+              "#" + h.id === requested.getAttribute("href") &&
+              h.getBoundingClientRect().top >= marker - 2,
+          )) ||
+        headings.findLast((h) => h.getBoundingClientRect().top < (atEnd ? window.innerHeight : 146))
       anchor.current = heading?.id ?? ""
       if (active !== anchor.current) {
         active = anchor.current
@@ -118,13 +148,39 @@ export default function ReadingTools({ route, children }: { route: string; child
           } else link.removeAttribute("aria-current")
         }
       }
-      if (rect.top < 0 && saved !== anchor.current) {
-        saved = anchor.current
-        saveTrail(route, saved, label.slice(0, 80))
+      // Resizing the screen (including keyboard dismissal) is not new reading.
+      // Do not recreate a recent entry that the reader has just cleared.
+      if (!movement) return
+      const settled = movement !== "scroll"
+      movement = ""
+      window.clearTimeout(saveTimer)
+      if (rect.top < 0 && !document.querySelector("dialog[open]")) {
+        const current = anchor.current
+        // Long sections can span many screens. Keep only a block-relative
+        // position when scrolling settles, never paragraph text.
+        const remember = () => {
+          if (document.querySelector("dialog[open]")) return
+          const index = blocks.findIndex((el) => el.getBoundingClientRect().bottom > marker)
+          const block = index < 0 ? blocks.length - 1 : index
+          const bounds = blocks[block] && readingBounds(blocks[block])
+          const fraction = bounds
+            ? Math.max(0, Math.min(1, (marker - bounds.top) / Math.max(1, bounds.height)))
+            : 0
+          const position = bounds ? { block, fraction, percent: Number(value) } : undefined
+          if (position) rememberReadingBlock(article, position)
+          saveTrail(route, current, label.slice(0, 80), position)
+        }
+        if (saved !== current || settled) remember()
+        else if (!("onscrollend" in document)) saveTimer = window.setTimeout(remember, 140)
+        saved = current
       }
     }
     const refresh = () => {
       if (!frame) frame = requestAnimationFrame(measure)
+    }
+    const track = (event: Event) => {
+      movement = event.type
+      refresh()
     }
     try {
       const step = Number(sessionStorage.getItem("journal-type"))
@@ -135,38 +191,70 @@ export default function ReadingTools({ route, children }: { route: string; child
     } catch {}
     const observer = new ResizeObserver(refresh)
     observer.observe(article)
-    root.addEventListener("scroll", refresh, { passive: true })
-    window.addEventListener("scroll", refresh, { passive: true })
+    root.addEventListener("scroll", track, { passive: true })
+    root.addEventListener("scrollend", track)
+    window.addEventListener("scroll", track, { passive: true })
+    window.addEventListener("scrollend", track)
     window.addEventListener("resize", refresh)
+    window.addEventListener("hashchange", track)
     return () => {
       cancelAnimationFrame(frame)
+      window.clearTimeout(saveTimer)
       window.clearTimeout(timer.current)
       observer.disconnect()
-      root.removeEventListener("scroll", refresh)
-      window.removeEventListener("scroll", refresh)
+      root.removeEventListener("scroll", track)
+      root.removeEventListener("scrollend", track)
+      window.removeEventListener("scroll", track)
+      window.removeEventListener("scrollend", track)
       window.removeEventListener("resize", refresh)
+      window.removeEventListener("hashchange", track)
     }
   }, [route, children])
   useEffect(() => {
-    function exit(e: KeyboardEvent) {
+    function navigate(e: KeyboardEvent) {
       if (
-        e.key === "Escape" &&
-        !document.querySelector("dialog[open],[role=dialog],[popover]:popover-open")
+        e.defaultPrevented ||
+        isCompositionKey(e) ||
+        e.altKey ||
+        e.metaKey ||
+        e.ctrlKey ||
+        document.querySelector("dialog[open],[role=dialog],[popover]:popover-open") ||
+        !(e.target instanceof HTMLElement) ||
+        e.target.closest("input,textarea,select,[contenteditable=true]")
       )
-        change(false, size)
+        return
+      if (e.key === "Escape") {
+        if (match) dismissArticleMatch()
+        else if (focus) change(false, size)
+      } else if (
+        match &&
+        match.ranges.length > 1 &&
+        e.key === "Enter" &&
+        e.target.closest("#main-content") &&
+        !e.target.closest("a, button, summary, [role=button]")
+      ) {
+        e.preventDefault()
+        stepArticleMatch(e.shiftKey ? -1 : 1)
+      }
     }
-    if (focus) window.addEventListener("keydown", exit)
-    return () => window.removeEventListener("keydown", exit)
-  }, [focus, size])
+    if (focus || match) window.addEventListener("keydown", navigate)
+    return () => window.removeEventListener("keydown", navigate)
+  }, [focus, size, match])
   async function copy() {
+    const focused = document.activeElement
+    const chapter = anchor.current
     const url = new URL(location.href)
-    url.hash = anchor.current
+    url.hash = chapter
     try {
       await navigator.clipboard.writeText(url.href)
+      if (!tools.current || chapter !== anchor.current) return
       setCopied(true)
       window.clearTimeout(timer.current)
       timer.current = window.setTimeout(() => setCopied(false), 1800)
     } catch {
+      // Clipboard permission can settle after the reader opens another tool.
+      if (focused !== document.activeElement || chapter !== anchor.current) return
+      setCopied(false)
       setManual(url.href)
     }
   }
@@ -261,11 +349,49 @@ export default function ReadingTools({ route, children }: { route: string; child
       >
         {copied ? <Check size={17} /> : <Link2 size={17} />}
       </button>
+      {match && match.ranges.length > 1 && (
+        <nav aria-label="正文匹配" className="reader-matches">
+          <span title={match.term}>{match.term}</span>
+          <output aria-live="polite">
+            {match.index + 1} / {match.ranges.length}
+          </output>
+          <button
+            type="button"
+            aria-label="上一处匹配"
+            title="上一处匹配 (Shift + Enter)"
+            onClick={() => stepArticleMatch(-1)}
+          >
+            <ChevronUp size={18} aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="下一处匹配"
+            title="下一处匹配 (Enter)"
+            onClick={() => stepArticleMatch(1)}
+          >
+            <ChevronDown size={18} aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="关闭正文匹配"
+            title="关闭正文匹配 (Esc)"
+            onClick={dismissArticleMatch}
+          >
+            <X size={17} aria-hidden />
+          </button>
+        </nav>
+      )}
       {manual && (
         <input
           aria-label="当前章节链接"
           readOnly
           value={manual}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || isCompositionKey(event.nativeEvent)) return
+            event.preventDefault()
+            event.stopPropagation()
+            tools.current?.querySelector<HTMLButtonElement>('[title="复制当前章节链接"]')?.focus()
+          }}
           ref={(node) => node?.select()}
           onBlur={() => setManual("")}
         />

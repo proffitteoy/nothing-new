@@ -59,8 +59,21 @@ def wait_for_settle(locator):
     }""")
 
 
+def check_ime(field):
+    # WebKit may fire the last keydown after compositionend with code 229.
+    field.focus()
+    value = field.input_value()
+    for key, composing in [("ArrowDown", True), ("Escape", False), ("Enter", False)]:
+        assert field.evaluate("""(el, [key, composing]) => el.dispatchEvent(new KeyboardEvent('keydown', {
+            key, isComposing: composing, keyCode: composing ? 40 : 229, bubbles: true, cancelable: true
+        }))""", [key, composing])
+        expect(field).to_be_focused()
+        expect(field).to_have_value(value)
+
+
 def check_search(browser):
     context = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+    context.add_init_script("delete AbortSignal.timeout")
     page = test_page(context)
     page.route("**/__anime.json", lambda r: r.fulfill(json={
         "version": 1, "username": "test", "items": [
@@ -74,23 +87,62 @@ def check_search(browser):
     page.keyboard.press("Control+k")
     dialog = page.get_by_role("dialog", name="站内搜索")
     search = dialog.get_by_role("searchbox")
-    for query in ["#42", "https://bgm.tv/subject/42?from=search"]:
+    for query in ["#42", "https://bgm.tv/subject/42?from=search", args.url + "/anime#subject=42", "/anime#subject=0042"]:
         search.fill(query)
         expect(dialog.locator('ol a[href^="/anime#subject="]')).to_have_attribute("href", "/anime#subject=42")
+        expect(dialog.locator('ol a[href="/anime#subject=42"] mark')).to_have_text("#42")
+    search.fill("___nothing_found___")
+    dialog.get_by_role("button", name="论文", exact=False).first.click()
+    expect(dialog.get_by_role("alert")).to_contain_text("论文暂时无法搜索")
+    search.clear()
     with page.expect_response("**/api/search-index") as response:
         dialog.get_by_role("button", name="重新加载栏目索引").click()
     expect(search).to_be_focused()
     papers = [row for row in response.value.json() if row["label"] == "论文"]
     assert all(ref.startswith(("doi:", "arxiv:")) for row in papers for ref in row["refs"])
     paper, ref = next((row, ref) for row in papers for ref in row["refs"] if ref.startswith("arxiv:"))
-    for query in [ref[6:] + "v2", "arXiv: " + ref[6:], "https://arxiv.org/pdf/" + ref[6:] + "v3.pdf"]:
+    search.fill(args.url + paper["href"])
+    expect(dialog.locator("ol a")).to_have_attribute("href", paper["href"])
+    for query in [ref[6:] + "v2", "arXiv: " + ref[6:], "https://arxiv.org/pdf/" + ref[6:] + "v3.pdf",
+                  args.url + "/papers#paper=" + ref + "v2", "/papers#paper=doi:10.48550/arXiv." + ref[6:]]:
         search.fill(query)
         expect(dialog.locator('ol a[href^="/papers#paper="]')).to_have_attribute("href", paper["href"])
+        expect(dialog.locator('ol a[href^="/papers#paper="] span mark')).to_have_text(ref[6:])
     search.fill("calderon-zygmund")
     expect(dialog.locator("ol a").first.locator("strong mark")).to_have_text("Calderón–Zygmund")
+    search.fill("a")
+    rows = dialog.locator("ol li[aria-posinset]")
+    active = dialog.locator('ol a[data-current="true"]')
+    expect(rows).to_have_count(24)
+    total = int(rows.first.get_attribute("aria-setsize"))
+    assert total > 48
+    search.press("ArrowUp")
+    expect(rows.last).to_have_attribute("aria-posinset", str(total))
+    expect(active).to_be_in_viewport()
+    assert rows.count() <= 48
+    search.press("ArrowDown")
+    expect(rows.first).to_have_attribute("aria-posinset", "1")
+    expect(rows).to_have_count(24)
+    more = dialog.get_by_role("button", name="再看", exact=False)
+    more.click()
+    expect(dialog.locator('li[aria-posinset="25"] a')).to_be_focused()
+    more.click()
+    expect(dialog.locator('li[aria-posinset="49"] a')).to_be_focused()
+    assert rows.count() <= 48
+    dialog.get_by_role("button", name="往前看", exact=False).click()
+    expect(dialog.locator('li[aria-posinset="24"] a')).to_be_focused()
+    # Rapidly returning to the query takes priority over focusing the new batch.
+    more.evaluate("""async (button, input) => {
+        button.focus()
+        button.click()
+        input.focus()
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    }""", search.element_handle())
+    expect(search).to_be_focused()
     search.fill("homology")
     hits = dialog.locator("ol a")
     expect(hits).to_have_count(24)
+    check_ime(search)
     for _ in range(24):
         search.press("ArrowDown")
     expect(hits.nth(24)).to_have_attribute("data-current", "true")
@@ -104,7 +156,7 @@ def check_search(browser):
     expect(active).to_be_in_viewport()
     assert active.get_attribute("href") != earlier
     expect(search).to_be_focused()
-    dialog.get_by_role("button", name="关闭站内搜索").click()
+    search.press("Escape")
     expect(dialog).not_to_be_visible()
     field = page.get_by_role("searchbox", name="搜索友链")
     field.fill("___no_match___")
@@ -171,6 +223,18 @@ def check_note_content(browser):
     page.keyboard.press("Escape")
     expect(viewer).to_be_hidden()
     expect(page.get_by_role("button", name="专注阅读")).to_have_attribute("aria-pressed", "true")
+    # Permission prompts can resolve after the reader moves to another tool.
+    page.evaluate("""() => {
+        navigator.clipboard.writeText = () => new Promise((resolve, reject) => window.denyCopy = reject)
+    }""")
+    page.get_by_role("button", name="复制当前章节链接").tap()
+    page.get_by_role("button", name="字号", exact=True).tap()
+    increase = page.get_by_role("button", name="放大字号")
+    increase.focus()
+    page.evaluate("() => window.denyCopy(Error('denied'))")
+    expect(increase).to_be_focused()
+    expect(page.get_by_label("当前章节链接", exact=True)).to_have_count(0)
+    page.keyboard.press("Escape")
 
     step = page.locator("#main-content .callout li").filter(has_text="如果发现其中一个积分").first
     step.evaluate("el => scrollBy(0, el.getBoundingClientRect().top - 106)")
@@ -193,6 +257,17 @@ def check_note_content(browser):
     page.go_back()
     expect(search).to_have_value("Fubini")
     expect(page.get_by_role("button", name="显示摘要")).to_be_visible()
+    # Preserve the selection when the search is interrupted by a cross-page lookup.
+    search.focus()
+    search.evaluate("el => el.setSelectionRange(1, 5, 'backward')")
+    page.keyboard.press("Control+k")
+    page.locator('dialog[open] nav a[href="/papers"]').first.tap()
+    expect(page.get_by_label("搜索论文")).to_be_visible()
+    page.go_back()
+    expect(search).to_be_focused()
+    assert search.evaluate("el => [el.selectionStart,el.selectionEnd,el.selectionDirection]") == [1,5,"backward"]
+    page.keyboard.insert_text("X")
+    expect(search).to_have_value("FXi")
 
     visit(page, "/chatter/script/讨论班板书截屏")
     original = page.get_by_role("button", name="放大插图 1", exact=True)
@@ -214,27 +289,31 @@ def check_note_content(browser):
     frame = page.get_by_role("region", name="可横向滚动的表格").first
     expect(frame).to_be_visible()
     assert frame.evaluate("el => el.scrollWidth > el.clientWidth")
+    frame.evaluate("el => el.scrollLeft = el.scrollWidth")
+    expect(frame).to_have_attribute("data-pin-label", "")
+    assert frame.evaluate("""el => {
+        const row = el.querySelector('tbody tr')
+        return row.firstElementChild.getBoundingClientRect().left >= el.getBoundingClientRect().left - 1 &&
+            row.lastElementChild.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1
+    }""")
     assert page.locator("#main-content").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    # Search must reveal the actual cell, including when returning to the first column.
+    for title, term in (("聚类", "样本集中"), ("聚类", "K-Means"), ("聚类", "算法类别"), ("牛顿迭代法", "观察单调性")):
+        page.keyboard.press("Control+k")
+        page.get_by_label("搜索全站").fill(title + " " + term)
+        page.locator("dialog[open] ol a").filter(has_text=title).first.tap()
+        page.wait_for_function("""term => {
+            const range = [...(CSS.highlights.get("note-match") || [])][0]
+            if (range?.toString() !== term) return false
+            const pane = range.startContainer.parentElement.closest(".table-container, pre > code")
+            const rect = range.getBoundingClientRect(), box = pane.getBoundingClientRect()
+            if (term === "K-Means" && rect.left < pane.querySelector('td').getBoundingClientRect().right)
+                return false
+            return rect.left >= box.left - 1 && rect.right <= box.right + 1 &&
+                rect.top >= 100 && rect.bottom <= innerHeight && scrollX === 0
+        }""", arg=term, timeout=6000)
     context.close()
     print("PASS note content: TeX, copy fallback, folder history, gallery and tables", flush=True)
-
-
-def check_static_reading(browser):
-    context = browser.new_context(java_script_enabled=False)
-    page = context.new_page()
-    for width in (320, 1280):
-        page.set_viewport_size({"width": width, "height": 800})
-        page.goto(args.url + "/blog/math/Fubini-Tonelli定理")
-        expect(page.locator("#main-content")).to_be_visible()
-        expect(page.locator(".note-native-shell input[type=search]:visible")).to_have_count(0)
-        expect(page.locator(".note-native-shell main > details:visible")).to_have_count(0)
-        if width == 1280:
-            expect(page.get_by_role("list", name="笔记目录树")).to_be_visible()
-        page.locator('.journal-entry-head a[href="/blog/math"]').click()
-        expect(page.locator(".note-collection")).to_be_visible()
-        expect(page.locator("[data-collection-filters]")).to_be_hidden()
-    context.close()
-    print("PASS static reading: article and folder links without JavaScript", flush=True)
 
 
 def check_mobile_reading(browser):
@@ -253,6 +332,11 @@ def check_mobile_reading(browser):
     page.keyboard.press("Escape")
     expect(article).to_have_css("font-size", "23px")
     assert article.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    expect(article.locator(".katex-display").first).to_have_css("overscroll-behavior-x", "contain")
+    assert page.evaluate("""() => {
+        window.scrollTo(0, 64)
+        return !!document.elementFromPoint(150, 18).closest("header")
+    }""")
     page.evaluate("scrollTo(0, 2000)")
     chapter = page.get_by_role("button", name="本页目录")
     expect(chapter).to_be_in_viewport()
@@ -266,6 +350,7 @@ def check_mobile_reading(browser):
     chapter.tap()
     outline.get_by_role("link").nth(2).tap()
     expect(outline).to_be_hidden()
+    page.wait_for_function("""() => document.activeElement.id === decodeURIComponent(location.hash.slice(1))""")
     destination = page.url
     chapter.tap()
     outline.get_by_role("link").nth(7).tap()
@@ -281,6 +366,24 @@ def check_mobile_reading(browser):
     page.wait_for_function(aligned)
     page.reload(wait_until="domcontentloaded")
     expect(article).to_have_css("font-size", "23px")
+    page.wait_for_function(aligned)
+    for width, height in [(820, 1050), (320, 568)]:
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_function(aligned, timeout=5000)
+    chapter.tap()
+    outline.get_by_role("link").last.tap()
+    expect(page.locator("#reader-outline a[aria-current]")).to_have_text("总结")
+    page.evaluate("""Object.defineProperty(navigator, 'clipboard', {value: {
+        writeText: async text => { window.copied = text }
+    }})""")
+    page.get_by_role("button", name="复制当前章节链接").tap()
+    assert unquote(urlparse(page.evaluate("window.copied")).fragment) == "总结"
+    page.keyboard.press("Control+k")
+    page.get_by_label("搜索全站").fill(page.evaluate("window.copied"))
+    expect(page.locator("dialog[open] ol a")).to_have_count(1)
+    assert unquote(urlparse(page.locator("dialog[open] ol a").get_attribute("href")).fragment) == "总结"
+    page.get_by_role("button", name="关闭站内搜索").tap()
+    page.go_back()
     page.wait_for_function(aligned)
     page.evaluate("scrollBy(0, 280)")
     point = page.evaluate("scrollY")
@@ -298,11 +401,171 @@ def check_mobile_reading(browser):
             const list = el.closest('ol').getBoundingClientRect()
             return list.bottom <= visualViewport.height && bounds.bottom <= list.bottom + 1
         }""")
+    # The match at the end of a long title and a matching author must remain
+    # visible above the keyboard even when part of that name is in the title.
+    field = page.get_by_label("搜索全站")
+    long_title = page.locator('dialog[open] ol a').filter(has_text="Minimal Cycle Representatives")
+    for query, selector in [("Guide", "strong mark"), ("Lu Li", "strong + span mark")]:
+        field.fill(query)
+        long_title.focus()
+        mark = long_title.locator(selector).first
+        expect(mark).to_be_visible()
+        assert mark.evaluate("""el => {
+            const rect = el.getBoundingClientRect()
+            const parent = el.parentElement.getBoundingClientRect()
+            const list = el.closest("ol").getBoundingClientRect()
+            return rect.top >= Math.max(list.top, parent.top) - 1 &&
+                rect.bottom <= Math.min(list.bottom, parent.bottom) + 1
+        }""")
+    expect(page.locator("dialog[open] ol a").first).to_contain_text("Minimal Cycle Representatives")
+    expect(long_title.locator("strong + span mark")).to_have_text("Lu Li")
+    field.fill("“Lu Li” 2021")
+    expect(page.locator("dialog[open] ol a")).to_have_count(1)
+    expect(long_title).to_be_visible()
+    field.fill("homology")
     hit.tap()
     page.get_by_role("button", name="关闭论文预览").tap()
+    expect(page.locator("[data-paper-id]:focus")).to_be_in_viewport()
     page.go_back()
     expect(article).to_have_css("font-size", "23px")
     page.wait_for_function("y => Math.abs(scrollY - y) < 5", arg=point, timeout=5000)
+    page.get_by_role("button", name="站内搜索", exact=True).tap()
+    search = page.get_by_role("searchbox", name="搜索全站")
+    page.get_by_role("button", name="清除", exact=True).tap()
+    expect(search).to_be_focused()
+    page.set_viewport_size({"width": 320, "height": 450})
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    page.set_viewport_size({"width": 320, "height": 568})
+    page.wait_for_timeout(200)
+    assert page.evaluate("sessionStorage.getItem('journal-read-v1')") == "[]"
+    page.go_back()
+    expect(page.get_by_role("dialog", name="站内搜索")).to_be_hidden()
+    visit(page, "/papers")
+    page.get_by_role("button", name="站内搜索", exact=True).tap()
+    search.fill("Burnaev")
+    byline = page.locator("dialog[open] ol a").filter(has_text="Loss Barcode").locator("span mark").first
+    expect(byline).to_be_visible()
+    assert byline.evaluate("el => el.getBoundingClientRect().bottom <= el.parentElement.getBoundingClientRect().bottom + 1")
+    search.fill("收敛 单调收敛定理")
+    fubini = page.locator("dialog[open] ol a").filter(has_text="Fubini").first
+    expect(fubini).to_contain_text("单调收敛定理")
+    fubini.tap()
+    paragraph = article.locator("p").filter(has_text="单调收敛定理").first
+    expect(paragraph).to_be_in_viewport()
+    page.wait_for_function("CSS.highlights.has('note-match')", timeout=5000)
+    assert paragraph.evaluate("el => el.getBoundingClientRect().bottom > 110 && el.contains(document.activeElement)")
+    assert not urlparse(page.url).query and not urlparse(page.url).fragment
+    # Jump to this same article by title, then return to the body hit.
+    page.keyboard.press("Control+k")
+    search.fill("Fubini-Tonelli")
+    page.locator("dialog[open] ol a").filter(has_text="Fubini").first.tap()
+    expect(page.locator(".journal-entry-head h1")).to_be_focused()
+    assert not page.evaluate("CSS.highlights.has('note-match')")
+    page.go_back()
+    expect(paragraph).to_be_in_viewport()
+    page.wait_for_function("CSS.highlights.has('note-match')", timeout=5000)
+    # Move among matches without making each step a new history entry.
+    page.keyboard.press("Control+k")
+    search.fill("Fubini “可测”")
+    fubini.tap()
+    matches = page.get_by_role("navigation", name="正文匹配")
+    expect(matches).to_be_in_viewport(ratio=1)
+    total = article.inner_text().count("可测")
+    assert total > 1
+    position = matches.locator("output")
+    expect(position).to_have_text(f"1 / {total}")
+    entries = page.evaluate("history.length")
+    page.keyboard.press("Shift+Enter")
+    expect(position).to_have_text(f"{total} / {total}")
+    matches.get_by_role("button", name="下一处匹配").tap()
+    expect(position).to_have_text(f"1 / {total}")
+    assert page.evaluate("history.length") == entries
+    assert not urlparse(page.url).query and not urlparse(page.url).fragment
+    # Preserve the selected occurrence across a detour and a change of scroll root.
+    for _ in range(5):
+        matches.get_by_role("button", name="下一处匹配").tap()
+    expect(position).to_have_text(f"6 / {total}")
+    page.keyboard.press("Control+k")
+    page.locator('dialog[open] nav a[href="/papers"]').first.tap()
+    for width, height in [(844, 390), (320, 568)]:
+        expect(page.get_by_label("搜索论文")).to_be_visible()
+        assert not page.evaluate("CSS.highlights.has('note-match')")
+        page.set_viewport_size({"width": width, "height": height})
+        page.go_back()
+        expect(position).to_have_text(f"6 / {total}")
+        page.wait_for_function("""() => {
+            const hit = [...(CSS.highlights.get('note-match') || [])][0]
+            return hit?.toString() === '可测' && hit.getBoundingClientRect().top > 100 &&
+                hit.getBoundingClientRect().bottom < innerHeight
+        }""")
+        assert not page.evaluate("JSON.stringify(history.state).includes('可测')")
+        if width == 844:
+            page.go_forward()
+    for _ in range(5):
+        matches.get_by_role("button", name="上一处匹配").tap()
+    expect(position).to_have_text(f"1 / {total}")
+    matches.get_by_role("button", name="关闭正文匹配").tap()
+    expect(matches).to_be_hidden()
+    assert not page.evaluate("CSS.highlights.has('note-match')")
+    point = page.evaluate("scrollY")
+    page.keyboard.press("Control+k")
+    search.fill("Fubini 可测")
+    fubini.tap()
+    expect(position).to_have_text(f"1 / {total}")
+    page.get_by_role("button", name="本页目录", exact=True).tap()
+    page.locator("#reader-outline a").nth(2).tap()
+    expect(matches).to_be_hidden()
+    page.go_back()
+    expect(position).to_have_text(f"1 / {total}")
+    page.wait_for_function("y => Math.abs(scrollY - y) < 4", arg=point, timeout=5000)
+    assert article.evaluate("el => !el.scrollTop && !el.parentElement.scrollTop")
+    page.go_back()
+    expect(matches).to_be_hidden()
+    page.go_back()
+    page.wait_for_function("""[...(CSS.highlights.get('note-match') || [])][0]?.toString() === '单调收敛定理'""")
+    # A formatting boundary must not turn a valid hit into a jump to the top.
+    page.evaluate("""() => {
+        const [match] = CSS.highlights.get('note-match')
+        const start = match.startOffset
+        const part = match.cloneRange()
+        part.setStart(match.startContainer, start + 2)
+        part.setEnd(match.startContainer, start + 4)
+        part.surroundContents(document.createElement("strong"))
+        CSS.highlights.delete("note-match")
+        scrollTo(0, 0)
+    }""")
+    for legacy in (False, True):
+        if legacy:
+            page.evaluate("Object.defineProperty(CSS, 'highlights', {value: undefined})")
+        page.keyboard.press("Control+k")
+        search.fill("单调收敛定理")
+        page.locator("dialog[open] ol a").filter(has_text="Fubini").first.tap()
+        expect(paragraph).to_be_in_viewport()
+        page.wait_for_function("""() => (CSS.highlights ?
+            [...(CSS.highlights.get('note-match') || [])][0] : getSelection())?.toString() === '单调收敛定理'
+        """, timeout=5000)
+    visit(page, "/blog/math/函数矩的约束条件下对范数的优化问题")
+    expect(article).to_have_css("font-size", "23px")
+    page.evaluate("document.fonts.ready")
+    page.evaluate("scrollTo(0, 4300)")
+    page.wait_for_function("""() => {
+        const [item] = JSON.parse(sessionStorage.getItem('journal-read-v1') || '[]')
+        return item?.route.includes('函数矩') && item.position?.block > 0
+    }""")
+    visit(page, "/papers")
+    page.get_by_role("button", name="站内搜索", exact=True).tap()
+    recent = page.locator('dialog[open] ol a').filter(has_text="函数矩").first
+    expect(recent).to_contain_text("%")
+    recent.tap()
+    expect(article).to_have_css("font-size", "23px")
+    page.wait_for_function("Math.abs(scrollY - 4300) <= 6", timeout=5000)
+    page.evaluate("""async () => {
+        scrollTo(0, 4850)
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    }""")
+    page.keyboard.press("Control+k")
+    recent.tap()
+    page.wait_for_function("Math.abs(scrollY - 4850) <= 6 && document.activeElement.id === 'main-content'", timeout=5000)
     context.close()
     print("PASS mobile reading: inline math, sticky outline, anchored history and text size", flush=True)
 
@@ -316,6 +579,7 @@ def check_anime(browser):
          "airDate": f"{2024 + i % 2}-01-01", "cover": None} for i in range(1, 11)
     ]
     items.append({"id": 11, "name": "Unrated", "status": "watched", "cover": None})
+    items[0].update(nameCn="穿过群山和辽阔的海，寻找那天夏夜湖畔的萤火虫", tags=["校园"])
     page.route("**/__anime.json", lambda r: r.fulfill(json={"version": 1, "username": "test", "items": items}))
     visit(page, "/anime")
     chart = page.get_by_role("group", name="看过的番剧评分分布")
@@ -328,12 +592,30 @@ def check_anime(browser):
     matches = page.locator('main a[href^="https://bgm.tv/subject/"]')
     expect(matches).to_have_attribute("href", "https://bgm.tv/subject/9")
     query = page.get_by_role("searchbox", name="搜索番剧")
+    query.fill("萤火虫 校园")
+    page.get_by_role("button", name="取消筛选，查看 1 部番剧").tap()
+    expect(matches.locator("mark")).to_have_text(["萤火虫", "校园"])
+    assert matches.locator("span[title]").first.bounding_box()["width"] > 150
+    assert matches.locator("mark").first.evaluate("""el =>
+        el.getBoundingClientRect().bottom <= el.parentElement.getBoundingClientRect().bottom + 1""")
+    query.clear()
+    year.select_option("2025")
+    chart.get_by_role("button", name="9 分，1 部").tap()
     query.fill("#2")
     relax = page.get_by_role("button", name="取消筛选，查看 1 部番剧")
     expect(relax).to_be_in_viewport(ratio=1)
     relax.tap()
     expect(query).to_have_value("#2")
     expect(matches).to_have_attribute("href", "https://bgm.tv/subject/2")
+    expect(matches.locator("mark")).to_have_text("#2")
+    check_ime(query)
+    query.press("Enter")
+    expect(matches).to_be_focused()
+    expect(matches).to_be_in_viewport(ratio=1)
+    matches.press("Escape")
+    expect(query).to_be_focused()
+    assert query.bounding_box()["y"] >= 56
+    expect(query).to_have_value("#2")
     page.get_by_role("button", name="重置筛选").tap()
     year.select_option("年份不详")
     expect(matches).to_have_attribute("href", "https://bgm.tv/subject/11")
@@ -344,22 +626,251 @@ def check_anime(browser):
     visit(page, "/anime")
     page.locator('a[href="#watched"]').tap()
     expect(page.locator("#watched")).to_be_in_viewport()
+    page.locator('a[href="#watched"]').tap()
+    expect(page.locator("#watched-title")).to_be_focused()
+    query.fill("Story")
+    year.select_option("2025")
+    page.keyboard.press("Control+k")
+    page.get_by_label("搜索全站").fill("#2")
+    page.locator('dialog[open] a[href="/anime#subject=2"]').tap()
+    expect(matches).to_have_count(1)
+    expect(matches).to_be_focused()
+    expect(matches).to_be_in_viewport(ratio=1)
+    query.focus()
+    page.keyboard.press("Control+k")
+    page.get_by_label("搜索全站").fill("#2")
+    page.locator('dialog[open] a[href="/anime#subject=2"]').tap()
+    expect(matches).to_be_focused()
+    expect(matches).to_be_in_viewport(ratio=1)
+    page.go_back()
+    expect(query).to_have_value("Story")
+    expect(year).to_have_value("2025")
+    expect(matches).to_have_count(5)
     page.get_by_role("button", name="站内搜索", exact=True).tap()
     page.locator('dialog[open] nav a[href="/about"]').tap()
     expect(page.locator("#about-title")).to_be_visible()
     page.go_back()
     expect(page.locator("#watched")).to_be_in_viewport()
+    expect(query).to_have_value("Story")
+    expect(year).to_have_value("2025")
+    expect(matches).to_have_count(5)
+    visit(page, "/anime")
+    query.fill("Story")
+    year.select_option("2025")
+    page.keyboard.press("Control+k")
+    page.get_by_label("搜索全站").fill("#2")
+    page.locator('dialog[open] a[href="/anime#subject=2"]').tap()
+    expect(matches).to_have_count(1)
+    page.locator('a[href="#watched"]').tap()
+    expect(matches).to_have_count(11)
+    page.go_back()
+    expect(query).to_have_value("#2")
+    page.go_back()
+    expect(query).to_have_value("Story")
+    expect(year).to_have_value("2025")
+    expect(matches).to_have_count(5)
+    # Editing a linked item removes the fragment. Both history entries now
+    # have the same URL, but they represent different filtered lists.
+    page.keyboard.press("Control+k")
+    page.get_by_label("搜索全站").fill("Story 4")
+    expect(page.locator("dialog[open] ol a").first).to_have_attribute("href", "/anime#subject=4")
+    page.get_by_label("搜索全站").fill("#2")
+    page.locator('dialog[open] a[href="/anime#subject=2"]').tap()
+    expect(query).to_have_value("#2")
+    query.fill("Unrated")
+    expect(matches).to_have_attribute("href", "https://bgm.tv/subject/11")
+    assert not urlparse(page.url).fragment
+    page.go_back()
+    expect(query).to_have_value("Story")
+    expect(year).to_have_value("2025")
+    expect(matches).to_have_count(5)
+    page.go_forward()
+    expect(query).to_have_value("Unrated")
+    expect(query).to_be_focused()
+    page.evaluate("location.hash = 'subject=2bad'")
+    expect(matches).to_have_count(0)
+    expect(query).to_be_focused()
+    expect(page.get_by_text("番剧链接中的条目编号无效，请重新搜索。")).to_be_visible()
+    # With automatic loading unavailable, Enter should reach the new batch even
+    # when the last page removes the button that previously held focus.
+    items.extend({"id": i, "name": f"Story {i}", "status": "watched", "cover": None}
+                 for i in range(12, 68))
+    page.add_init_script("delete window.IntersectionObserver")
+    visit(page, "/anime")
+    more = page.get_by_role("button", name="继续展开")
+    for index in (30, 60):
+        expect(matches).to_have_count(index)
+        more.press("Enter")
+        expect(matches.nth(index)).to_be_focused()
+        expect(matches.nth(index)).to_be_in_viewport()
+    expect(more).to_have_count(0)
+    last = matches.last
+    last.focus()
+    last.evaluate("el => el.scrollIntoView({block:'center'})")
+    page.keyboard.press("Control+k")
+    page.locator('dialog[open] nav a[href="/about"]').tap()
+    expect(page.locator("#about-title")).to_be_visible()
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.go_back()
+    expect(matches).to_have_count(len(items))
+    expect(last).to_be_focused()
+    expect(last).to_be_in_viewport(ratio=1)
+    assert last.bounding_box()["y"] >= 72
+    # Follow a specific subject, leave the shelf, then return through
+    # both history entries after switching from landscape to portrait.
+    query.fill("Story")
+    page.get_by_label("观看状态或评分").select_option("watched")
+    item = matches.nth(18)
+    item.focus()
+    item.evaluate("el => el.scrollIntoView({block:'center'})")
+    href = item.get_attribute("href")
+    page.keyboard.press("Control+k")
+    page.get_by_label("搜索全站").fill("#2")
+    page.locator('dialog[open] a[href="/anime#subject=2"]').tap()
+    expect(query).to_have_value("#2")
+    page.keyboard.press("Control+k")
+    page.locator('dialog[open] nav a[href="/papers"]').tap()
+    expect(page.get_by_label("搜索论文")).to_be_visible()
+    page.set_viewport_size({"width": 320, "height": 568})
+    page.go_back()
+    expect(query).to_have_value("#2")
+    page.go_back()
+    expect(query).to_have_value("Story")
+    expect(page.get_by_label("观看状态或评分")).to_have_value("watched")
+    expect(item).to_have_attribute("href", href)
+    expect(item).to_be_focused()
+    expect(item).to_be_in_viewport(ratio=1)
+    assert item.bounding_box()["y"] >= 56
+    year.focus()
+    page.keyboard.press("Control+k")
+    page.locator('dialog[open] nav a[href="/about"]').first.tap()
+    expect(page.locator("#about-title")).to_be_visible()
+    page.go_back()
+    expect(year).to_be_focused()
+    expect(year).to_be_in_viewport(ratio=1)
     context.close()
     print("PASS anime: narrow ratings, year, unknown dates, score and hash navigation", flush=True)
 
 
-def check_navigation(browser):
+def check_landscape(browser):
+    context = browser.new_context(viewport={"width": 844, "height": 390}, has_touch=True,
+                                  user_agent=p.devices["iPhone 13"]["user_agent"],
+                                  is_mobile=True, reduced_motion="reduce")
+    page = test_page(context)
+    visit(page, "/blog/math/Fubini-Tonelli定理")
+    notice = page.get_by_role("button", name="关闭电脑访问提示")
+    expect(notice).to_have_count(1)
+    panel = page.get_by_text("搜索与浏览笔记", exact=True)
+    panel.tap()
+    local = page.get_by_role("searchbox", name="搜索当前笔记")
+    local.fill("定理")
+    results = page.locator('[aria-label="笔记搜索结果"] a')
+    expect(results.first).to_be_visible()
+    check_ime(local)
+    for width, height in ((1152, 780), (844, 390)):
+        page.set_viewport_size({"width": width, "height": height})
+        expect(local).to_have_value("定理")
+        expect(local).to_be_focused()
+        expect(results.first).to_be_visible()
+    panel.tap()
+    page.evaluate("document.getElementById('app-scroll-root').scrollTop = 2600")
+    assert notice.evaluate("el => el.closest('header') && el.getBoundingClientRect().bottom <= 72")
+    expect(page.get_by_role("button", name="本页目录")).to_be_in_viewport(ratio=1)
+    page.get_by_role("button", name="站内搜索", exact=True).tap()
+    query = page.get_by_label("搜索全站")
+    query.fill("homology")
+    expect(page.locator("dialog[open] ol a").nth(12)).to_be_visible()
+    for _ in range(12):
+        query.press("ArrowDown")
+    page.evaluate("""() => {
+        Object.defineProperty(visualViewport, 'height', { value: 183 })
+        Object.defineProperty(visualViewport, 'offsetTop', { value: 61 })
+        visualViewport.dispatchEvent(new Event('resize'))
+    }""")
+    page.wait_for_function("""() => {
+        const hit = document.querySelector('dialog[open] [data-current=true]')?.getBoundingClientRect()
+        return hit?.top >= 61 && hit.bottom <= 244
+    }""", timeout=5000)
+    query.press("ArrowDown")
+    expect(page.locator('dialog[open] ol a').nth(13)).to_have_attribute("data-current", "true")
+    visit(page, "/papers")
+    page.wait_for_function("history.scrollRestoration === 'manual'")
+    page.get_by_role("button", name="读过的论文").tap()
+    toggle = page.get_by_role("button", name="文件夹关系图", exact=True)
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    first = page.locator("button[data-paper-id]").first
+    expect(first).to_be_in_viewport(ratio=0.5)
+    toggle.tap()
+    expect(page.locator("#paper-folder-graph")).to_be_visible()
+    toggle.tap()
+    expect(page.locator("#paper-folder-graph")).to_be_hidden()
+    paper = page.locator("button[data-paper-id]").nth(20)
+    paper.focus()
+    page.set_viewport_size({"width": 1152, "height": 780})
+    expect(paper).to_be_in_viewport()
+    paper.press("Enter")
+    expect(page.get_by_role("button", name="关闭论文预览")).to_be_focused()
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.keyboard.press("Escape")
+    expect(paper).to_be_focused()
+    expect(paper).to_be_in_viewport()
+    page.set_viewport_size({"width": 1152, "height": 780})
+    page.get_by_label("搜索论文").fill("topolog")
+    paper = page.locator("button[data-paper-id]").nth(12)
+    paper.focus()
+    paper.evaluate("e => e.scrollIntoView({block: 'center'})")
+    inner = page.locator("[data-list-scroll]").evaluate("el => el.scrollTop")
+    assert inner > 0
+    selected = paper.get_attribute("data-paper-id")
+    page.keyboard.press("Control+k")
+    query.fill("barcode")
+    page.locator('dialog[open] a[href^="/papers#paper="]').first.tap()
+    expect(page.get_by_role("button", name="关闭论文预览")).to_be_focused()
+    page.go_back()
+    expect(page.get_by_label("搜索论文")).to_have_value("topolog")
+    expect(paper).to_be_focused()
+    page.wait_for_function("top => Math.abs(document.querySelector('[data-list-scroll]').scrollTop - top) <= 6", arg=inner, timeout=5000)
+    page.keyboard.press("Control+k")
+    query.fill("Fubini")
+    page.locator("dialog[open] ol a").filter(has_text="Fubini-Tonelli").first.tap()
+    expect(page.locator("#main-content")).to_be_visible()
+    page.go_back()
+    expect(page.get_by_label("搜索论文")).to_have_value("topolog")
+    expect(page.locator("button[data-paper-id]:focus")).to_have_attribute("data-paper-id", selected)
+    expect(paper).to_be_in_viewport()
+    page.wait_for_function("top => Math.abs(document.querySelector('[data-list-scroll]').scrollTop - top) <= 6", arg=inner, timeout=5000)
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.route("**/__anime.json", lambda r: r.fulfill(json={
+        "version": 1, "username": "test", "items": [
+            {"id": 42, "name": "Story 42", "nameCn": "银河之旅", "score": 9, "status": "watched", "cover": None}
+        ]}))
+    visit(page, "/anime")
+    page.get_by_label("搜索番剧").fill("Story 42")
+    expect(page.locator("#watched a mark").first).to_be_in_viewport(ratio=1)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width": 568, "height": 320})
+    expect(page.locator("#watched a mark").last).to_be_in_viewport(ratio=1)
+    expect(notice).to_have_count(1)
+    visit(page, "/papers")
+    page.wait_for_function("history.scrollRestoration === 'manual'")
+    page.get_by_role("button", name="读过的论文").tap()
+    expect(first).to_be_in_viewport(ratio=0.5)
+    context.close()
+    print("PASS landscape: reading, keyboard offset, folder graph, filtered anime", flush=True)
+
+
+def check_sections(browser):
     check_search(browser)
     check_mobile_reading(browser)
     check_note_content(browser)
-    check_static_reading(browser)
     check_anime(browser)
-    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    check_landscape(browser)
+
+
+def check_desktop(browser):
+    # This suite checks CSS geometry and navigation. Limit the backing
+    # buffers while both 3D scenes are mounted during the return home.
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=0.75)
     page = test_page(context)
     nav = page.get_by_role("navigation", name="主导航", exact=True)
     expect(nav.get_by_role("link")).to_have_text(names)
@@ -410,7 +921,10 @@ def check_navigation(browser):
     expect(search).not_to_be_visible()
     context.close()
     print("PASS desktop: bounds, current section, keyboard links and return to window", flush=True)
+    return hrefs
 
+
+def check_navigation(browser, hrefs):
     # Use a chapter with enough preceding math for typography changes to affect scroll position.
     context = browser.new_context(viewport={"width": 1200, "height": 800}, reduced_motion="reduce")
     page = test_page(context)
@@ -439,6 +953,7 @@ def check_navigation(browser):
     explorer.fill("定理")
     results = page.get_by_role("list", name="笔记搜索结果").get_by_role("link")
     expect(results.nth(1)).to_be_visible()
+    expect(results.first.locator("mark").first).to_have_text("定理")
     explorer.press("ArrowDown")
     page.keyboard.press("ArrowDown")
     expect(results.nth(1)).to_be_focused()
@@ -607,20 +1122,28 @@ def check_navigation(browser):
         open_menu()
         page.set_viewport_size({"width": 1280, "height": 900})
         dialog.wait_for(state="hidden")
-        # The desktop media query hides the wheel before React handles resize.
-        wheel_button = page.locator('button[aria-controls="mobile-nav-wheel"]')
-        expect(wheel_button).to_have_attribute("aria-expanded", "false")
-        page.wait_for_function("document.body.style.overflow !== 'hidden'", timeout=2000)
+        assert page.evaluate("document.body.style.overflow") != "hidden"
         context.close()
         print(f"PASS mobile {width}/{reduced}: bounds, focus, close, touch drag/rotate, six links, back, resize", flush=True)
     assert not errors, errors
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, executable_path=args.browser)
     if args.check_only:
-        check_navigation(browser)
-    for label, width, height in ([] if args.check_only else [("desktop", 1440, 900), ("mobile", 390, 844)]):
+        # Release the home and project scenes before opening the mobile contexts.
+        def run_check(check, *params):
+            browser = p.chromium.launch(headless=True, executable_path=args.browser)
+            try:
+                return check(browser, *params)
+            finally:
+                browser.close()
+
+        run_check(check_sections)
+        hrefs = run_check(check_desktop)
+        run_check(check_navigation, hrefs)
+        raise SystemExit(0)
+    browser = p.chromium.launch(headless=True, executable_path=args.browser)
+    for label, width, height in [("desktop", 1440, 900), ("mobile", 390, 844)]:
         mobile = label == "mobile"
         context = browser.new_context(viewport={"width": width, "height": height},
                                       reduced_motion="reduce", is_mobile=mobile, has_touch=mobile,

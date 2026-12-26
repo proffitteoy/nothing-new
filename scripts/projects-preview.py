@@ -432,6 +432,11 @@ def navigation_checks(browser):
     context.close()
 
 
+# Reduced motion freezes the waves, but daylight still changes between page loads.
+# Compare both entries at the same point in the Beijing sunset.
+camera_time = "2026-12-26T11:30:00Z"
+
+
 def compare_original_project_camera(browser, page):
     from PIL import Image, ImageChops, ImageStat
     actual = Image.open(capture_canvas(page, 'project-canvas')).convert('RGBA')
@@ -441,6 +446,7 @@ def compare_original_project_camera(browser, page):
     reference.route('**/api/music?*', music_route)
     reference.route(re.compile(r'.*/(?:anime/latest\.json|api/anime)$'), lambda route: route.fulfill(status=503, json={}))
     original = reference.new_page()
+    original.clock.set_fixed_time(camera_time)
     original.goto((args.reference_url or args.url) + '/projects', wait_until='networkidle')
     ready(original)
     original.wait_for_function("document.documentElement.classList.contains('splash-seen')")
@@ -516,6 +522,7 @@ def connection_checks(browser):
     context.route('**/projects-check.wav', audio_route)
     context.route(re.compile(r'.*/(?:anime/latest\.json|api/anime)$'), lambda route: route.fulfill(status=503, content_type='application/json', body='{}'))
     page = context.new_page()
+    page.clock.set_fixed_time(camera_time)
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.on('console', lambda message: errors.append(message.text) if message.type=='error' and re.search(r'WebGL|Shader Error|VALIDATE_STATUS|GL_INVALID', message.text, re.I) else None)
     model_requests = []

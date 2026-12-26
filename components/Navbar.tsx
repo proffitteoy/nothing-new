@@ -20,6 +20,7 @@ import styles from "./Navbar.module.css"
 import EulerBridgeMark from "./EulerBridgeMark"
 import { Menu, Monitor, Search, X } from "lucide-react"
 import { isMobileHomeClient } from "../lib/home-scene"
+import { isCompositionKey } from "../lib/search"
 
 const SiteSearch = dynamic(() => import("./SiteSearch"), { ssr: false })
 const subscribe = () => () => {}
@@ -136,12 +137,16 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
 
   const [finding, setFinding] = useState(false)
   useEffect(() => {
+    function dismiss() {
+      setFinding(false)
+      setIsMobileMenuOpen(false)
+    }
     function find(event: KeyboardEvent) {
       if (
         !(event.metaKey || event.ctrlKey) ||
         event.key.toLowerCase() !== "k" ||
         event.altKey ||
-        event.isComposing
+        isCompositionKey(event)
       )
         return
       if (
@@ -154,7 +159,11 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
       if (!event.repeat) setFinding(!finding)
     }
     window.addEventListener("keydown", find)
-    return () => window.removeEventListener("keydown", find)
+    window.addEventListener("popstate", dismiss)
+    return () => {
+      window.removeEventListener("keydown", find)
+      window.removeEventListener("popstate", dismiss)
+    }
   }, [finding, isMobileMenuOpen])
   const finder = finding ? (
     <SiteSearch close={() => setFinding(false)} mobile={mobileDevice} />
@@ -173,6 +182,24 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
     >
       <Search size={19} aria-hidden />
     </button>
+  )
+  const notice = mobileDevice && showDesktopNotice && (
+    <aside role="status" data-site-ui className={`${styles.visualScope} ${styles.desktopNotice}`}>
+      <Monitor size={20} aria-hidden="true" />
+      <p>观景窗与项目书房可在电脑上打开。</p>
+      <button
+        type="button"
+        aria-label="关闭电脑访问提示"
+        onClick={() => {
+          setShowDesktopNotice(false)
+          try {
+            sessionStorage.setItem("journal-desktop-notice", "dismissed")
+          } catch {}
+        }}
+      >
+        <X size={18} aria-hidden="true" />
+      </button>
+    </aside>
   )
   if (pathname === "/")
     return (
@@ -223,6 +250,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
               </svg>
             </span>
           </Link>
+          {notice}
           <nav aria-label="主导航" className={styles.desktopLinks}>
             {navLinks.map((link) => (
               <Link
@@ -251,28 +279,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
           {searchButton}
         </div>
       </header>
-      {mobileDevice && showDesktopNotice && (
-        <aside
-          role="status"
-          data-site-ui
-          className={`${styles.visualScope} ${styles.desktopNotice}`}
-        >
-          <Monitor size={20} aria-hidden="true" />
-          <p>观景窗与项目书房可在电脑上打开。</p>
-          <button
-            type="button"
-            aria-label="关闭电脑访问提示"
-            onClick={() => {
-              setShowDesktopNotice(false)
-              try {
-                sessionStorage.setItem("journal-desktop-notice", "dismissed")
-              } catch {}
-            }}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-        </aside>
-      )}
+      {notice}
 
       <div className={`${styles.visualScope} ${styles.mobile}`} data-site-ui>
         <motion.button

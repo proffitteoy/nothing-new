@@ -3,9 +3,7 @@
 import Link from "next/link"
 import dynamic from "next/dynamic"
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -23,8 +21,9 @@ import {
   LAKE_LOADING_LIMIT,
   LAKE_SCREENS,
 } from "../lib/home-scene"
-import { preloadRoomAssets } from "../app/projects/room-preload"
+import { preloadRoomAssets } from "../lib/scene-preload"
 import type { RoomTarget } from "../app/projects/projects"
+import { HomeProjectContext, type Mode, type SceneStatus } from "./HomeProjectContext"
 
 const UnifiedScene = dynamic(
   () => import("../app/projects/RoomScene").then((module) => module.UnifiedScene),
@@ -35,22 +34,7 @@ const RoomDetail = dynamic(
   { ssr: false },
 )
 
-type Mode = "narrative" | "free" | "returning"
 type Stage = "window" | "room" | "landscape" | "transition"
-type SceneStatus = "idle" | "loading" | "ready" | "error"
-const noop = () => {}
-const Context = createContext({
-  enabled: false,
-  progress: { current: 0 },
-  mode: "narrative" as Mode,
-  setFreeView: noop as (free: boolean) => void,
-  returnWindow: noop as (delay?: number) => void,
-  sceneStatus: "idle" as SceneStatus,
-  requestScene: noop,
-  choose: noop as (id: RoomTarget) => void,
-  panelOpen: false,
-})
-export const useHomeProjectState = () => useContext(Context)
 const subscribe = () => () => {}
 const capable = () => !isMobileHomeClient()
 const smooth = (value: number) => {
@@ -520,7 +504,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
   )
 
   return (
-    <Context.Provider value={value}>
+    <HomeProjectContext.Provider value={value}>
       {active ? (
         <div
           data-home-project-track
@@ -567,6 +551,6 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       ) : (
         children
       )}
-    </Context.Provider>
+    </HomeProjectContext.Provider>
   )
 }

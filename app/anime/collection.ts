@@ -1,15 +1,6 @@
 import type { AnimeItem } from "../../lib/anime/schema"
 import { normalizeAnimeScore } from "../../lib/anime/normalize"
-import { foldSearchText, searchTerms } from "../../lib/search"
-
-export function animeSubjectId(terms: string[]) {
-  // A bare number may be a year or part of a title. #42 is an explicit ID.
-  if (terms.length !== 1) return null
-  const subject = terms[0].match(
-    /^(?:#|(?:https?:\/\/)?(?:bgm\.tv|bangumi\.tv|chii\.in)\/subject\/)(\d+)\/?(?:[?#].*)?$/,
-  )
-  return subject ? Number(subject[1]) : null
-}
+import { animeSubjectId, foldSearchText, searchTerms } from "../../lib/search"
 
 const searchIndex = new WeakMap<object[], { source: string; text: string }[]>()
 
@@ -25,7 +16,7 @@ export function searchAnime<
   index.length = items.length
   searchIndex.set(items, index)
   return items.filter((item, i) => {
-    const source = [item.name, item.nameCn, item.airDate, ...(item.tags ?? [])].join(" ")
+    const source = [item.name, item.nameCn, item.airDate, ...(item.tags ?? [])].join("\n")
     let cached = index[i]
     if (!cached || cached.source !== source) {
       cached = { source, text: foldSearchText(source) }
