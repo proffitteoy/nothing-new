@@ -72,15 +72,13 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: `
-          if (location.pathname === '/' || location.pathname === '/projects') {
-            var mobileHome = !/bot|crawler|spider/i.test(navigator.userAgent) &&
-              (/Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle/i.test(navigator.userAgent) ||
-              (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ||
-              (!/Windows/i.test(navigator.userAgent) && matchMedia('(hover: none) and (pointer: coarse)').matches));
-            if (mobileHome) {
-              document.documentElement.dataset.homeDevice = 'mobile';
-              location.replace('/blog');
-            }
+          var mobileHome = !/bot|crawler|spider/i.test(navigator.userAgent) &&
+            (/Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle/i.test(navigator.userAgent) ||
+            (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ||
+            (!/Windows/i.test(navigator.userAgent) && matchMedia('(hover: none) and (pointer: coarse)').matches));
+          if (mobileHome) {
+            document.documentElement.dataset.homeDevice = 'mobile';
+            if (location.pathname === '/' || location.pathname === '/projects') location.replace('/blog');
           }
         `,
           }}
@@ -118,7 +116,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             </div>
 
             <div className="md:hidden block" data-site-ui>
-              <MobileBackButton />
+              <MobileBackButton blogHref={blogHref} />
             </div>
           </div>
         </MusicProvider>

@@ -32,12 +32,13 @@
 }
 .list {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 26px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 288px), 1fr));
+  gap: clamp(16px, 2vw, 26px);
   list-style: none;
 }
 .friendRow {
   position: relative;
+  scroll-margin-top: 12px;
   isolation: isolate;
   min-width: 0;
   background: var(--surface);
@@ -69,11 +70,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto 1fr;
-  gap: 16px;
+  gap: 10px 12px;
   align-items: center;
   min-height: 198px;
   height: 100%;
-  padding: 24px 22px 48px;
+  padding: 18px 16px 52px;
   transition: color 180ms ease;
 }
 .friend:hover {
@@ -108,7 +109,7 @@
 .host {
   display: block;
   margin-top: 3px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -116,7 +117,7 @@
   grid-column: 1 / -1;
   align-self: start;
   color: var(--muted);
-  font: 16px/1.8 var(--journal-hand);
+  font: 16px/1.7 var(--journal-hand);
   overflow-wrap: anywhere;
 }
 .previewToggle {
@@ -124,7 +125,6 @@
   bottom: 5px;
   right: 16px;
   min-width: 66px;
-  font-size: 13px;
   cursor: pointer;
 }
 .previewToggle:hover {
@@ -134,7 +134,7 @@
 .application {
   display: grid;
   grid-template-columns: 1fr 1.1fr;
-  gap: 48px;
+  gap: 12px 24px;
   margin-top: 40px;
   padding: 32px;
   border: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
@@ -143,7 +143,7 @@
   scroll-margin-top: 96px;
 }
 .application h2 {
-  margin: 16px 0;
+  margin: 0 0 10px;
   font-family: var(--font-serif);
   font-size: 26px;
   line-height: 1.5;
@@ -151,8 +151,8 @@
 }
 .applicationNote > p {
   color: var(--muted);
-  font-size: 13px;
-  line-height: 2;
+  font-size: 14px;
+  line-height: 1.75;
 }
 .applyLink {
   display: inline-flex;
@@ -160,12 +160,12 @@
   justify-content: center;
   gap: 20px;
   min-height: 44px;
-  margin-top: 20px;
+  margin-top: 12px;
   padding: 11px 18px;
   color: var(--core-accent);
   border: 1px solid var(--core-accent);
   border-radius: 5px;
-  font-size: 12px;
+  font-size: 14px;
 }
 .applyLink:hover {
   background: var(--core-accent);
@@ -185,7 +185,7 @@
   border-bottom: 1px solid var(--line);
 }
 .formatHeading label {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
 }
 .formatHeading button {
@@ -194,7 +194,7 @@
   gap: 8px;
   min-height: 44px;
   color: var(--accent);
-  font-size: 12px;
+  font-size: 14px;
   cursor: pointer;
 }
 .formatHeading button:disabled {
@@ -205,7 +205,7 @@
   display: block;
   width: 100%;
   min-height: 150px;
-  margin-top: 16px;
+  margin-top: 12px;
   padding: 12px;
   resize: vertical;
   border: 1px solid var(--line);
@@ -213,14 +213,14 @@
   background: color-mix(in srgb, var(--surface) 80%, transparent);
   color: var(--ink);
   font:
-    12px/2 ui-monospace,
+    16px/1.55 ui-monospace,
     "Microsoft YaHei",
     monospace;
   overflow-wrap: anywhere;
 }
 .copyStatus {
   margin-top: 12px;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.8;
   color: var(--muted);
 }
@@ -244,27 +244,30 @@
 .previewHeader {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   min-height: 36px;
   flex-shrink: 0;
-  padding: 0 8px 0 14px;
+  padding: 0 4px;
   border-bottom: 1px solid var(--line);
 }
 .previewHeader strong {
   min-width: 0;
   flex: 1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font: 600 15px var(--journal-display);
 }
 .previewHeader a {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 4px;
   min-height: 44px;
   color: var(--accent);
-  font-size: 13px;
+  font-size: 14px;
 }
 .previewHeader button {
   display: flex;
@@ -335,31 +338,15 @@
     transform: rotate(360deg);
   }
 }
-@media (min-width: 768px) {
-  .applyLink,
-  .formatHeading button,
-  .format textarea {
-    font-size: 14px;
-  }
-}
-@media (max-width: 1099px) {
-  .list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
 @media (max-width: 767px) {
-  .list {
-    grid-template-columns: 1fr;
-    gap: 16px;
+  .friendRow {
+    scroll-margin-top: 64px;
   }
   .friend {
     min-height: 178px;
-    padding: 18px 18px 44px;
-    gap: 12px;
   }
   .application {
     grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
     margin-top: 24px;
     padding: 16px;
     scroll-margin-top: 66px;

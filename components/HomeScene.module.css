@@ -445,10 +445,13 @@
 }
 .artCredit {
   position: absolute;
-  right: 18px;
-  bottom: 12px;
+  right: 12px;
+  bottom: 4px;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--journal-heading);
-  font-size: 12px;
+  font-size: 13px;
   pointer-events: auto;
   text-decoration: none;
   text-shadow: 0 1px 3px #fff;
@@ -481,26 +484,24 @@
     --rail-width: 44px;
   }
 }
-@media (max-width: 900px) {
+@media (max-width: 900px), (max-height: 600px) {
   .scene {
-    --tab-height: clamp(56px, 10dvh, 80px);
-    --edge-gap: 6px;
+    --tab-height: clamp(44px, (var(--view-height, 220px) - 12px) / 4, 64px);
+    --edge-gap: 4px;
   }
   .tab {
-    font-size: 13px;
-    gap: 8px;
+    font-size: 14px;
+    gap: 3px;
     border-radius: 2px;
+  }
+  .tab > span {
+    letter-spacing: 0.08em;
+  }
+  .tab > svg {
+    height: clamp(0px, var(--tab-height) - 42px, 16px);
   }
 }
 @media (max-height: 600px) {
-  .scene {
-    --tab-height: clamp(42px, calc((var(--view-height, 220px) - 15px) / 4), 58px);
-    --edge-gap: 5px;
-  }
-  .tab {
-    font-size: 13px;
-    gap: 3px;
-  }
   .lyrics {
     font-size: 12px;
   }
@@ -523,22 +524,6 @@
   }
   .musicDock {
     width: min(560px, calc(100% - 144px), var(--view-width, 75.3vw) * 0.94);
-  }
-  .scene {
-    --edge-gap: 2px;
-    --tab-height: clamp(30px, calc((var(--view-height, 180px) - 6px) / 4), 64px);
-  }
-  .tab {
-    font-size: 13px;
-    gap: 3px;
-  }
-}
-@media (max-width: 515px), (max-height: 320px) {
-  .tab > svg {
-    display: none;
-  }
-  .tab > span {
-    letter-spacing: 0.08em;
   }
 }
 @media (prefers-reduced-motion: reduce) {

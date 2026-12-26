@@ -40,6 +40,7 @@ export default function FriendsBoard() {
   const formatRef = useRef<HTMLTextAreaElement>(null)
   const previewRef = useRef<HTMLDivElement>(null)
   const anchorRef = useRef<HTMLLIElement>(null)
+  const previewTrigger = useRef<HTMLButtonElement | null>(null)
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const skipFocus = useRef(false)
@@ -100,10 +101,17 @@ export default function FriendsBoard() {
     dismiss()
     if (!previewRef.current) return
     skipFocus.current = true
-    anchorRef.current?.querySelector<HTMLAnchorElement>("a")?.focus({ preventScroll: true })
+    const trigger =
+      previewTrigger.current ?? anchorRef.current?.querySelector<HTMLAnchorElement>("a")
+    trigger?.focus({ preventScroll: true })
     skipFocus.current = false
   }, [dismiss])
-  const openPreview = (friend: Friend, anchor: HTMLLIElement, delay = 0) => {
+  const openPreview = (
+    friend: Friend,
+    anchor: HTMLLIElement,
+    delay = 0,
+    trigger?: HTMLButtonElement,
+  ) => {
     if (skipFocus.current) return
     cancelClose()
     // A pointer moving inside one card should not keep postponing its preview.
@@ -112,6 +120,7 @@ export default function FriendsBoard() {
     const show = () => {
       openTimer.current = null
       anchorRef.current = anchor
+      previewTrigger.current = trigger ?? null
       setPreview((current) =>
         current?.friend.id === friend.id
           ? current
@@ -129,7 +138,8 @@ export default function FriendsBoard() {
   useEffect(() => {
     if (!loading) return
     if (focusPreview.current) {
-      previewRef.current?.querySelector<HTMLButtonElement>("button")?.focus()
+      anchorRef.current?.scrollIntoView({ block: "nearest", behavior: "instant" })
+      previewRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true })
       focusPreview.current = false
     }
     const timeout = setTimeout(
@@ -150,9 +160,10 @@ export default function FriendsBoard() {
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || (!openTimer.current && !previewRef.current)) return
       event.preventDefault()
-      closePreview()
+      if (previewRef.current?.contains(document.activeElement)) closePreview()
+      else dismiss()
     }
-    const outside = (event: PointerEvent) => {
+    const outside = (event: Event) => {
       if (!openTimer.current && !previewRef.current) return
       if (
         !previewRef.current?.contains(event.target as Node) &&
@@ -164,11 +175,13 @@ export default function FriendsBoard() {
       // Browsers can deliver scroll after the pointer enters a newly visible row.
       // Pointer leave already cancels pending previews.
       if (!previewRef.current) return
+      if (previewRef.current.contains(document.activeElement)) return
       if (event.target instanceof Node && previewRef.current?.contains(event.target)) return
       dismiss()
     }
     window.addEventListener("keydown", escape)
     window.addEventListener("pointerdown", outside)
+    window.addEventListener("focusin", outside)
     window.addEventListener("resize", dismiss)
     window.addEventListener("scroll", scroll, true)
     return () => {
@@ -176,6 +189,7 @@ export default function FriendsBoard() {
       cancelClose()
       window.removeEventListener("keydown", escape)
       window.removeEventListener("pointerdown", outside)
+      window.removeEventListener("focusin", outside)
       window.removeEventListener("resize", dismiss)
       window.removeEventListener("scroll", scroll, true)
     }
@@ -428,7 +442,12 @@ export default function FriendsBoard() {
                       if (preview?.friend.id === friend.id) closePreview()
                       else {
                         focusPreview.current = event.detail === 0
-                        openPreview(friend, event.currentTarget.closest("li")!)
+                        openPreview(
+                          friend,
+                          event.currentTarget.closest("li")!,
+                          0,
+                          event.currentTarget,
+                        )
                       }
                     }}
                   >

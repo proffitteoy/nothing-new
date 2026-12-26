@@ -32,6 +32,7 @@ with sync_playwright() as p:
         assert page.get_by_role("heading", name="关于", exact=True).count() == 1
 
         article = page.locator("article[aria-labelledby='about-title']")
+        assert article.locator('a[href="/papers"]').is_visible()
         nav = article.get_by_role("navigation", name="关于页章节导航")
         buttons = nav.get_by_role("button")
         assert buttons.count() == 3
@@ -58,8 +59,13 @@ with sync_playwright() as p:
 
         assert article.locator("#activity-heatmap-title").count() == 0
         assert article.get_by_text("GitHub 贡献数据暂时不可用").count() == 0
-        assert article.locator("img").evaluate_all(
-            "(images) => images.every((image) => image.complete && image.naturalWidth > 0)"
+        # The lazy avatar can start decoding after the network becomes idle.
+        page.wait_for_function(
+            """() => {
+                const images = document.querySelectorAll("article[aria-labelledby='about-title'] img")
+                return images.length >= 2 && Array.from(images).every(img => img.complete && img.naturalWidth > 0)
+            }""",
+            timeout=15000,
         )
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         for i, section_id in enumerate(SECTIONS):
@@ -69,6 +75,8 @@ with sync_playwright() as p:
                 arg=i,
             )
             assert article.locator("#" + section_id).is_visible()
+        page.go_back()
+        page.wait_for_function("document.querySelector('button[aria-controls=about-engineering]').getAttribute('aria-current') === 'location'")
         article.locator("#about-website").scroll_into_view_if_needed()
         page.wait_for_function(
             "() => document.querySelector('nav[aria-label=\"关于页章节导航\"] button').getAttribute('aria-current') === 'location'"

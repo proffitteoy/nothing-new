@@ -272,13 +272,13 @@
 }
 .directoryBody {
   position: absolute;
-  width: min(412px, calc(100vw - 48px));
-  max-height: min(540px, calc(100dvh - 194px));
+  width: min(460px, 100vw - 48px);
+  max-height: min(620px, 100dvh - 186px);
   overflow-y: auto;
   overscroll-behavior: contain;
   bottom: 55px;
   left: 0;
-  padding: 24px;
+  padding: 12px 16px;
   border-radius: 0;
   border: 1px solid var(--line);
   border-left: 5px solid #90452f;
@@ -287,20 +287,20 @@
   box-shadow: 0 14px 32px #271b1644;
 }
 .directoryBody h2 {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--accent);
   letter-spacing: 0.08em;
-  margin: 3px 0 12px;
+  margin: 3px 0 6px;
 }
 .directoryBody section + section {
-  margin-top: 24px;
+  margin-top: 16px;
 }
 .directoryRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px;
   border-bottom: 1px solid var(--line);
-  padding: 9px 0 12px;
+  padding: 5px 0 8px;
 }
 .directoryRow button {
   text-align: left;
@@ -314,8 +314,8 @@
 }
 .directoryRow small {
   display: block;
-  margin-top: 3px;
-  font-size: 10px;
+  margin-top: 1px;
+  font-size: 13px;
   color: var(--muted);
 }
 .directoryRow a {
@@ -326,18 +326,21 @@
 .directoryRow p {
   grid-column: 1 / -1;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.8;
-  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.6;
+  margin-top: 4px;
 }
 .directoryLife {
   display: flex;
-  gap: 22px;
-  padding-top: 15px;
-  font-size: 12px;
+  gap: 14px;
+  padding-top: 6px;
+  font-size: 14px;
 }
 .directoryLife :is(a, button) {
-  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
 }
 .directoryLife button {
   cursor: pointer;
@@ -351,11 +354,11 @@
 }
 .staticButton {
   min-height: 44px;
-  padding: 0 5px;
-  font-size: 11px;
-  text-decoration: underline;
-  text-underline-offset: 5px;
-  color: var(--muted);
+  padding: 0 14px;
+  font-size: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--accent);
   cursor: pointer;
 }
 .hint {
@@ -391,7 +394,7 @@
   width: min(434px, calc(100vw - 36px));
   max-width: none;
   max-height: calc(100dvh - 64px);
-  padding: 32px 34px 22px;
+  padding: 0 34px 22px;
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid #ae8d5e;
@@ -403,7 +406,7 @@
   box-shadow:
     -16px 16px 48px #1b100940,
     inset 6px 0 0 #91452a;
-  scroll-padding-block: 24px;
+  scroll-padding-block: 64px 24px;
   outline: none;
   animation: reveal 0.26s ease-out;
 }
@@ -421,15 +424,17 @@
   }
 }
 .close {
-  position: absolute;
-  right: 17px;
-  top: 17px;
+  flex: none;
+  margin-left: auto;
   border-color: transparent;
-  background: transparent;
 }
 .panel .eyebrow {
-  margin-top: 0;
-  padding-right: 36px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-top: 16px;
+  margin-right: -14px;
+  background: #fcf5e4 var(--journal-grain);
   font: 700 15px var(--title-font);
   color: var(--pink);
 }
@@ -443,7 +448,7 @@
 .detailIllustration {
   position: relative;
   height: clamp(110px, 19dvh, 172px);
-  margin: 24px 0;
+  margin: 14px 0 24px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -495,7 +500,7 @@
   stroke: var(--pink);
 }
 .category {
-  font-size: 11px;
+  font-size: 13px;
   letter-spacing: 0.12em;
   color: var(--muted);
 }
@@ -521,7 +526,7 @@
   margin-top: 24px;
 }
 .tags li {
-  font: 11px var(--ui-font);
+  font: 13px var(--ui-font);
   padding: 6px 0;
   margin-right: 12px;
   border-bottom: 1px solid var(--line);
@@ -529,7 +534,7 @@
   color: var(--muted);
 }
 .contributionNote {
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.8;
   color: var(--muted);
   border-left: 2px solid var(--accent);
@@ -550,7 +555,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--ink);
-  font-size: 12px;
+  font-size: 14px;
   cursor: pointer;
 }
 .panelFoot {
@@ -600,21 +605,13 @@
     font-size: 12px;
   }
   .directoryToggle > span,
-  .directoryBody h2,
-  .directoryRow small,
-  .directoryLife,
   .panel .eyebrow,
   .detailIllustration > small,
-  .category,
-  .tags li,
-  .contributionNote,
   .panelFoot {
     font-size: 13px;
   }
   .directoryToggle,
-  .staticButton,
-  .primaryLink,
-  .directoryRow p {
+  .staticButton {
     font-size: 14px;
   }
 }
@@ -637,23 +634,18 @@
     bottom: 12px;
     right: 16px;
   }
-  .directoryBody {
-    width: min(380px, calc(100vw - 32px));
-    max-height: min(480px, calc(100svh - 168px));
-    padding: 20px;
-  }
   .panel {
     inset: 0;
     margin: auto;
     max-height: calc(100dvh - 28px);
-    padding: 24px;
+    padding: 0 24px 24px;
   }
   .panel h2 {
     font-size: 24px;
   }
   .detailIllustration {
     height: 100px;
-    margin: 20px 0;
+    margin: 8px 0 20px;
   }
   .detailIllustration > span {
     font-size: 56px;
@@ -1149,19 +1141,18 @@
 }
 @media (max-width: 540px), (max-height: 620px) {
   .panel {
-    padding: 20px 22px 12px;
+    padding: 0 22px 12px;
     max-height: calc(100dvh - 24px);
   }
-  .panel .close {
-    top: 6px;
-    right: 8px;
+  .panel .eyebrow {
+    padding-top: 6px;
   }
   .panel h2 {
     font-size: 22px;
     line-height: 1.2;
   }
   .panel .detailIllustration {
-    margin: 14px 0;
+    margin: 4px 0 14px;
     height: 86px;
   }
   .panel .detailIllustration > span {
@@ -1185,6 +1176,23 @@
   }
   .panelFoot {
     margin-top: 5px;
+  }
+}
+@media (min-width: 480px) and (max-height: 620px) {
+  .panel {
+    width: min(560px, 100vw - 36px);
+  }
+  .panel .detailIllustration {
+    float: right;
+    width: 42%;
+    margin: 4px 0 6px 16px;
+  }
+  .panel .category {
+    margin-top: 8px;
+  }
+  .panel .tags {
+    clear: both;
+    margin-top: 10px;
   }
 }
 @media (max-height: 560px) {

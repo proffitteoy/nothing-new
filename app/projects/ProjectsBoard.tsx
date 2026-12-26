@@ -306,15 +306,15 @@ export function RoomDetail({ target, closePanel }: { target: RoomTarget; closePa
         }
       }}
     >
-      <button type="button" className={styles.close} onClick={closePanel} aria-label="关闭详情">
-        <X size={20} />
-      </button>
+      <div className={styles.eyebrow}>
+        {selected ? (selected.contribution ? "开源协作" : "代表作品") : "日常"}
+        {selected && <span>{selected.object}</span>}
+        <button type="button" className={styles.close} onClick={closePanel} aria-label="关闭详情">
+          <X size={20} />
+        </button>
+      </div>
       {selected ? (
         <>
-          <p className={styles.eyebrow}>
-            {selected.contribution ? "开源协作" : "代表作品"}
-            <span>{selected.object}</span>
-          </p>
           <div className={styles.detailIllustration} aria-hidden="true">
             <span>{String(index + 1).padStart(2, "0")}</span>
             <ProjectSketch id={selected.id} />
@@ -358,7 +358,6 @@ export function RoomDetail({ target, closePanel }: { target: RoomTarget; closePa
         </>
       ) : (
         <>
-          <p className={styles.eyebrow}>日常</p>
           <div className={styles.detailIllustration} aria-hidden="true">
             <Headphones size={58} strokeWidth={1} />
           </div>

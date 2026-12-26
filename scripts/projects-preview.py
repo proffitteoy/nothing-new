@@ -371,6 +371,18 @@ def navigation_checks(browser):
     page.wait_for_timeout(500)
     assert page.url == args.url + '/about'
     results.append('pending-link/escape/wheel/keeps-requested-page')
+    # Exercise the desktop room in a short window without the mobile redirect.
+    page.set_viewport_size({'width': 540, 'height': 320})
+    page.goto(args.url + '/projects#project=topp', wait_until='domcontentloaded')
+    dialog = page.get_by_role('dialog', name='topp', exact=True)
+    expect(dialog).to_be_visible()
+    assert dialog.evaluate('el => (el.scrollTop = el.scrollHeight, el.scrollTop > 0)')
+    close = dialog.get_by_role('button', name='关闭详情')
+    expect(close).to_be_in_viewport(ratio=1)
+    unobscured(close)
+    close.click()
+    expect(dialog).to_have_count(0)
+    results.append('short-window/project-close-after-scroll')
     context.close()
 
 
@@ -1093,7 +1105,7 @@ with sync_playwright() as p:
     expect(poster).to_be_visible()
     expect(poster).to_have_css('opacity', '1')
     shot(page, 'home-context-loss')
-    page.get_by_role('button', name='重试', exact=True).click()
+    page.get_by_role('button', name='重试 3D', exact=True).click()
     expect(poster).to_have_attribute('data-home-artwork-kind', 'scene', timeout=45000)
     expect(canvas).to_have_count(1)
     expect(poster).to_be_hidden()

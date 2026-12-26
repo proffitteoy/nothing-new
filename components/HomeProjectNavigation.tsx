@@ -546,18 +546,20 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
             {sceneStatus === "error" && pathname === "/" && (
               <div
                 data-home-project-controls
-                style={{
-                  position: "fixed",
-                  bottom: 24,
-                  left: 24,
-                  zIndex: 30,
-                  padding: 16,
-                  background: "var(--site-surface)",
-                }}
+                className="fixed bottom-2 left-3 z-30 flex items-center gap-3 bg-[var(--site-surface)] px-3 text-sm text-[var(--site-ink)] sm:bottom-4 sm:left-5"
                 role="status"
               >
-                暂时无法加载山湖小屋。<button onClick={requestScene}>重试</button>{" "}
-                <Link href="/projects">项目目录</Link>
+                <span className="hidden sm:inline">暂时无法加载山湖小屋。</span>
+                <button
+                  type="button"
+                  className="min-h-11 cursor-pointer text-[var(--site-accent)] underline underline-offset-4"
+                  onClick={requestScene}
+                >
+                  重试 3D
+                </button>
+                <Link href="/projects" className="flex min-h-11 items-center text-[var(--site-accent)]">
+                  项目目录
+                </Link>
               </div>
             )}
           </div>

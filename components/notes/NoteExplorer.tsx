@@ -22,7 +22,7 @@ function ExplorerFolder({ node, currentPath }: { node: NoteTreeNode; currentPath
         onToggle={(event) => setOpen(event.currentTarget.open)}
         className="group/folder"
       >
-        <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2 py-1.5 text-[13px] font-semibold text-[var(--site-ink)] transition-colors hover:bg-[var(--site-accent)]/10 [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-semibold text-[var(--site-ink)] transition-colors hover:bg-[var(--site-accent)]/10 lg:min-h-0 lg:text-[13px] [&::-webkit-details-marker]:hidden">
           <ChevronRight
             className="h-3.5 w-3.5 shrink-0 transition-transform group-open/folder:rotate-90"
             aria-hidden="true"
@@ -30,7 +30,7 @@ function ExplorerFolder({ node, currentPath }: { node: NoteTreeNode; currentPath
           <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--site-muted)]" aria-hidden="true" />
           <span className="truncate">{node.title}</span>
         </summary>
-        <ul className="ml-[0.9rem] border-l border-[var(--site-line)] pl-2">
+        <ul className="ml-2.5 border-l border-[var(--site-line)] pl-1 lg:ml-[0.9rem] lg:pl-2">
           {open &&
             node.children?.map((child) => (
               <ExplorerNode
@@ -57,7 +57,7 @@ function ExplorerNode({ node, currentPath }: { node: NoteTreeNode; currentPath: 
         href={node.path}
         prefetch={false}
         aria-current={active ? "page" : undefined}
-        className={`flex items-start gap-1.5 rounded-md px-2 py-1.5 text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--site-accent)] md:text-sm md:leading-6 ${
+        className={`flex min-h-11 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--site-accent)] md:leading-6 lg:min-h-0 ${
           active
             ? "bg-[var(--site-recess)] font-bold text-[var(--journal-rust)]"
             : "text-[var(--site-muted)] hover:bg-[var(--site-accent)]/8 hover:text-[var(--site-accent)]"
@@ -144,14 +144,27 @@ function ExplorerPanel({
             if (!loadError) void ensureSearch()
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || !results.length) return
-            const first = menu.current?.querySelector("a")
-            if (event.key === "ArrowDown") {
+            if (
+              event.nativeEvent.isComposing ||
+              event.altKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.shiftKey
+            )
+              return
+            if (event.key === "Escape" && query) {
               event.preventDefault()
-              first?.focus()
-            } else if (event.key === "Enter") {
+              handleQuery("")
+              return
+            }
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              const links = menu.current?.querySelectorAll<HTMLElement>("li a, li summary")
+              if (!links?.length) return
               event.preventDefault()
-              first?.click()
+              links[event.key === "ArrowUp" ? links.length - 1 : 0].focus()
+            } else if (event.key === "Enter" && search && results.length) {
+              event.preventDefault()
+              menu.current?.querySelector("a")?.click()
             }
           }}
           onChange={(event) => handleQuery(event.target.value)}
@@ -164,13 +177,45 @@ function ExplorerPanel({
       <div
         ref={menu}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && search && !event.nativeEvent.isComposing) {
+          if (
+            event.nativeEvent.isComposing ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey
+          )
+            return
+          const target = event.target as HTMLElement
+          if (event.key === "Escape") {
             event.preventDefault()
-            handleQuery("")
+            if (query) handleQuery("")
             input.current?.focus()
+          } else if (event.key === "ArrowRight" && target.matches("summary")) {
+            event.preventDefault()
+            const folder = target.closest("details")
+            if (!folder) return
+            if (folder.open)
+              folder.querySelector<HTMLElement>(":scope > ul :is(summary, a)")?.focus()
+            else folder.open = true
+          } else if (event.key === "ArrowLeft" && target.closest("li")) {
+            const folder = target.closest<HTMLDetailsElement>("li details[open]")
+            if (!folder) return
+            event.preventDefault()
+            if (folder.firstElementChild === target) folder.open = false
+            else folder.querySelector("summary")?.focus()
+          } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+            const options = Array.from(
+              event.currentTarget.querySelectorAll<HTMLElement>("li a, li button, li summary"),
+            )
+            const index = options.indexOf(target)
+            if (index < 0) return
+            event.preventDefault()
+            if (event.key === "Home") options[0].focus()
+            else if (event.key === "End") options[options.length - 1].focus()
+            else (options[index + (event.key === "ArrowDown" ? 1 : -1)] ?? input.current)?.focus()
           }
         }}
-        className="mt-3 max-h-[calc(100dvh-14rem)] overflow-y-auto overscroll-contain pr-1 [scrollbar-color:var(--site-muted)_transparent] [scrollbar-width:thin]"
+        className="mt-3 max-h-[max(8rem,calc(100dvh-14rem))] overflow-y-auto overscroll-contain pr-1 [scrollbar-color:var(--site-muted)_transparent] [scrollbar-width:thin]"
       >
         {loadError && (
           <p
@@ -206,12 +251,12 @@ function ExplorerPanel({
                       {result.title}
                     </span>
                     {result.excerpt && (
-                      <span className="mt-1 block text-xs leading-5 text-[var(--site-muted)] [overflow-wrap:anywhere]">
+                      <span className="mt-1 line-clamp-3 text-[13px] leading-5 text-[var(--site-muted)] [overflow-wrap:anywhere] lg:text-xs">
                         {result.excerpt}
                       </span>
                     )}
                     {result.tags.length > 0 && (
-                      <span className="mt-1 block truncate text-[11px] text-[var(--site-muted)] md:text-xs">
+                      <span className="mt-1 block truncate text-[13px] text-[var(--site-muted)] lg:text-xs">
                         {result.tags.join(" · ")}
                       </span>
                     )}
@@ -236,9 +281,19 @@ function ExplorerPanel({
               )}
             </ul>
           ) : (
-            <p role="status" className="px-2 py-2 text-xs text-[var(--site-muted)]">
-              没有匹配的{sectionTitle}。
-            </p>
+            <div className="px-2 py-2 text-sm text-[var(--site-muted)]">
+              <p role="status">没有匹配的{sectionTitle}。</p>
+              <button
+                type="button"
+                className="min-h-11 text-[var(--site-accent)] underline underline-offset-4"
+                onClick={() => {
+                  handleQuery("")
+                  input.current?.focus()
+                }}
+              >
+                清空搜索，浏览目录
+              </button>
+            </div>
           )
         ) : (
           <ul className="space-y-0.5" aria-label={`${sectionTitle}目录树`}>

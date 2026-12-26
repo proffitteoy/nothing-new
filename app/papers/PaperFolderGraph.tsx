@@ -1,7 +1,14 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
-import { ArrowUpRight, ChevronRight, Folder, FolderOpen, RotateCcw } from "lucide-react"
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
+import {
+  ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  FolderOpen,
+  RotateCcw,
+} from "lucide-react"
 import {
   createPaperSearch,
   paperSearchText,
@@ -26,8 +33,8 @@ export default function PaperFolderGraph({
   const root = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const controller = useRef<GraphController | null>(null)
-  const open = useRef<(paper: LibraryPaper, trigger: HTMLElement) => void>(() => {})
-  const queryRef = useRef(query)
+  const directory = useRef<HTMLDetailsElement>(null)
+  const [showGraph, setShowGraph] = useState(false)
   const [folder, setFolder] = useState("")
   const [expanded, setExpanded] = useState(new Set<string>())
   const [failed, setFailed] = useState(false)
@@ -45,16 +52,32 @@ export default function PaperFolderGraph({
   const name = collections.find((collection) => collection.id === folder)?.name ?? "全部文件夹"
 
   useEffect(() => {
+    const wide = window.matchMedia("(min-width: 768px)")
+    function layout() {
+      setShowGraph(wide.matches)
+      if (directory.current) directory.current.open = wide.matches
+    }
+    layout()
+    wide.addEventListener("change", layout)
+    return () => wide.removeEventListener("change", layout)
+  }, [])
+
+  useEffect(() => {
     if (list.current) list.current.scrollTop = 0
   }, [query, folder])
 
-  useEffect(() => {
-    open.current = (paper, target) => onOpen(paper, target, filtered)
-  }, [onOpen, filtered])
+  const open = useEffectEvent((paper: LibraryPaper, target: HTMLElement) =>
+    onOpen(paper, target, filtered),
+  )
+  // The graph can be opened after choosing a folder or while a search is in flight.
+  const restoreFilters = useEffectEvent((graph: GraphController) => {
+    if (query) graph.patchFilters({ query })
+    if (folder) graph.select("c:" + folder)
+  })
 
   useEffect(() => {
     const element = root.current
-    if (!element) return
+    if (!element || !showGraph) return
     let disposed = false
     import("./graph/index")
       .then(({ mountKnowledgeGraph }) => {
@@ -75,10 +98,10 @@ export default function PaperFolderGraph({
               return
             }
             const paper = papers.find((item) => item.id === node.postId)
-            if (paper) open.current(paper, canvas)
+            if (paper) open(paper, canvas)
           },
         )
-        if (queryRef.current) controller.current.patchFilters({ query: queryRef.current })
+        restoreFilters(controller.current)
       })
       .catch(() => {
         if (!disposed) setFailed(true)
@@ -88,10 +111,9 @@ export default function PaperFolderGraph({
       controller.current?.destroy()
       controller.current = null
     }
-  }, [data, papers])
+  }, [data, papers, showGraph])
 
   useEffect(() => {
-    queryRef.current = query
     controller.current?.patchFilters({ query })
   }, [query])
 
@@ -99,6 +121,10 @@ export default function PaperFolderGraph({
     setFolder(id)
     controller.current?.select(id ? `c:${id}` : null)
     if (id) setExpanded((previous) => new Set(previous).add(id))
+    if (directory.current && window.matchMedia("(max-width: 767px)").matches) {
+      directory.current.open = false
+      directory.current.querySelector("summary")?.focus({ preventScroll: true })
+    }
   }
 
   function renderFolder(
@@ -158,7 +184,16 @@ export default function PaperFolderGraph({
 
   return (
     <div className={styles.readWorkspace}>
-      <div className={styles.graph} ref={root}>
+      <button
+        type="button"
+        className={styles.graphToggle}
+        aria-expanded={showGraph}
+        aria-controls="paper-folder-graph"
+        onClick={() => setShowGraph(!showGraph)}
+      >
+        文件夹关系图 <ChevronDown size={16} aria-hidden />
+      </button>
+      <div className={styles.graph} ref={root} id="paper-folder-graph" hidden={!showGraph}>
         <div data-kg-surface className={styles.graphSurface}>
           <canvas
             data-kg-canvas
@@ -167,7 +202,7 @@ export default function PaperFolderGraph({
             aria-label="读过的论文文件夹关系图"
           />
           <p data-kg-status className={styles.graphStatus} role="status">
-            {failed ? "关系图暂不可用，可以使用右侧文件夹目录。" : "正在加载文件夹关系图…"}
+            {failed ? "关系图暂不可用，可以使用文件夹目录。" : "正在加载文件夹关系图…"}
           </p>
           <div data-kg-tooltip className={styles.graphTooltip} role="tooltip" hidden>
             <strong data-kg-tip-title />
@@ -186,7 +221,7 @@ export default function PaperFolderGraph({
         </div>
       </div>
       <aside className={styles.folderPanel} aria-label="按文件夹浏览已读论文">
-        <details className={styles.folderDirectory} open>
+        <details ref={directory} className={styles.folderDirectory}>
           <summary>
             文件夹 <span>{collections.length}</span>
           </summary>

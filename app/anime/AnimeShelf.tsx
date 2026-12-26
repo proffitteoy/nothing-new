@@ -93,6 +93,11 @@ function subjectQuery(hash: string) {
   const id = hash.match(/^#subject=(\d+)$/)?.[1]
   return id ? "#" + id : ""
 }
+
+function airYear(item: AnimeItem) {
+  return item.airDate?.match(/^\d{4}(?=-|$)/)?.[0] ?? "年份不详"
+}
+
 function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
   const loadingPolicy = useImageLoadingPolicy("anime")
   const [hashTarget, setHashTarget] = useState(() =>
@@ -101,19 +106,39 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
   const input = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState(() => subjectQuery(hashTarget))
   const [filter, setFilter] = useState("all")
-  const filtering = !!query.trim() || filter !== "all"
+  const [year, setYear] = useState("")
+  const filtering = !!query.trim() || filter !== "all" || !!year
+  const years = useMemo(
+    () =>
+      [...new Set(snapshot.items.map(airYear))].sort((a, b) => (Number(b) || 0) - (Number(a) || 0)),
+    [snapshot.items],
+  )
   const scores = useMemo(
     () => groupAnimeByScore(snapshot.items.filter((item) => item.status === "watched")),
     [snapshot.items],
   )
-  const peak = Math.max(1, ...scores.map((group) => group.items.length))
+  const results = useMemo(() => searchAnime(snapshot.items, query), [snapshot.items, query])
+  const aired = useMemo(
+    () => (year ? results.filter((item) => airYear(item) === year) : results),
+    [results, year],
+  )
+  const counts = useMemo(() => {
+    const groups =
+      aired === snapshot.items
+        ? scores
+        : groupAnimeByScore(aired.filter((item) => item.status === "watched"))
+    return new Map(groups.map(({ score, items }) => [score, items.length]))
+  }, [aired, scores, snapshot.items])
+  const peak = Math.max(1, ...counts.values())
   const matches = useMemo(
     () =>
-      searchAnime(snapshot.items, query).filter((item) => {
-        if (filter === "all" || item.status === filter) return true
-        return item.status === "watched" && String(item.score ?? "unrated") === filter
-      }),
-    [snapshot.items, query, filter],
+      filter === "all"
+        ? aired
+        : aired.filter((item) => {
+            if (item.status === filter) return true
+            return item.status === "watched" && String(item.score ?? "unrated") === filter
+          }),
+    [aired, filter],
   )
   const watching = matches.filter((item) => item.status === "watching")
   const watched = useMemo(
@@ -137,19 +162,20 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
   )
   const prioritizeWatched = !watching.length || (hashTarget === "#watched" && watched.length > 0)
 
-  function update(nextQuery: string, nextFilter: string) {
+  function update(nextQuery: string, nextFilter: string, nextYear = year) {
     if (location.hash.startsWith("#subject=")) {
       history.replaceState(null, "", location.pathname + location.search)
       setHashTarget("")
     }
     setQuery(nextQuery)
     setFilter(nextFilter)
+    setYear(nextYear)
     watchingBatch.reset()
     watchedBatch.reset()
   }
 
   function reset() {
-    update("", "all")
+    update("", "all", "")
     input.current?.focus()
   }
 
@@ -158,9 +184,10 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
       const hash = window.location.hash
       setHashTarget(hash)
       const subject = subjectQuery(hash)
-      if (subject || (!hash && subjectQuery(new URL(event.oldURL).hash))) {
+      if (subject || subjectQuery(new URL(event.oldURL).hash)) {
         setQuery(subject)
         setFilter("all")
+        setYear("")
       }
     }
     window.addEventListener("hashchange", updateHashTarget)
@@ -197,10 +224,10 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
         </div>
         {scores.length > 0 && (
           <div className="anime-scores" role="group" aria-label="看过的番剧评分分布">
-            {scores.map(({ score, items }) => {
+            {scores.map(({ score }) => {
+              const count = counts.get(score) ?? 0
               const value = String(score ?? "unrated")
-              const label =
-                (score === null ? "未评分" : score + " 分") + "，" + items.length + " 部"
+              const label = (score === null ? "未评分" : score + " 分") + "，" + count + " 部"
               return (
                 <button
                   key={value}
@@ -208,10 +235,11 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
                   title={label}
                   aria-label={label}
                   aria-pressed={filter === value}
+                  disabled={!count && filter !== value}
                   onClick={() => update(query, filter === value ? "all" : value)}
                 >
-                  <span>{items.length}</span>
-                  <i style={{ height: Math.max(3, (items.length / peak) * 52) }} />
+                  <span>{count}</span>
+                  <i style={{ height: count ? Math.max(3, (count / peak) * 52) : 0 }} />
                   <strong>{score ?? "未评"}</strong>
                 </button>
               )
@@ -223,7 +251,7 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
       <div
         role="search"
         aria-label="番剧筛选"
-        className="mb-8 flex flex-wrap items-center gap-x-6 gap-y-2"
+        className="anime-filters mb-6 flex flex-wrap items-center gap-x-5 gap-y-2"
       >
         <label className="journal-search">
           <Search size={17} aria-hidden />
@@ -259,6 +287,19 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
             ))}
           </optgroup>
         </select>
+        <select
+          aria-label="播出年份"
+          value={year}
+          onChange={(event) => update(query, filter, event.target.value)}
+          className="min-h-11 border-b border-[var(--site-line)] bg-transparent text-sm text-[var(--site-accent)]"
+        >
+          <option value="">全部年份</option>
+          {years.map((value) => (
+            <option key={value} value={value}>
+              {value}
+            </option>
+          ))}
+        </select>
         {filtering && (
           <button
             type="button"
@@ -271,7 +312,26 @@ function AnimeShelfContent({ snapshot }: { snapshot: AnimeSnapshot }) {
         )}
       </div>
       {filtering && !matches.length && (
-        <EmptyShelf message="没有匹配的番剧，试试其他片名或重置筛选。" />
+        <EmptyShelf
+          message={
+            results.length
+              ? "当前筛选下没有匹配的番剧。"
+              : "没有匹配的番剧，试试其他片名或条目编号。"
+          }
+        >
+          {results.length > 0 && (
+            <button
+              type="button"
+              className="mt-2 min-h-11 text-sm text-[var(--site-accent)] underline underline-offset-4"
+              onClick={() => {
+                update(query, "all", "")
+                input.current?.focus()
+              }}
+            >
+              取消筛选，查看 {results.length} 部番剧
+            </button>
+          )}
+        </EmptyShelf>
       )}
       {(!filtering || watching.length > 0) && (
         <section
@@ -393,7 +453,7 @@ function AnimeGrid({
             </span>
             <span
               title={title}
-              className="mt-2.5 line-clamp-2 text-[13px] leading-5 font-semibold [font-family:var(--journal-display)] text-[var(--site-ink)] transition-colors group-hover:text-[var(--site-accent)] sm:text-[15px] sm:leading-6"
+              className="mt-2.5 line-clamp-2 text-sm leading-5 font-semibold [overflow-wrap:anywhere] [font-family:var(--journal-display)] text-[var(--site-ink)] transition-colors group-hover:text-[var(--site-accent)] sm:text-[15px] sm:leading-6"
             >
               {title}
             </span>
@@ -404,11 +464,15 @@ function AnimeGrid({
   )
 }
 
-function EmptyShelf({ message }: { message: string }) {
+function EmptyShelf({ message, children }: { message: string; children?: React.ReactNode }) {
   return (
-    <div className="rounded-md bg-[var(--site-surface)] px-6 py-9 text-center">
-      <Clapperboard className="mx-auto h-8 w-8 text-[var(--site-accent)]" aria-hidden="true" />
-      <p className="mt-4 text-sm font-black text-[var(--site-ink)]">{message}</p>
+    <div className="rounded-md bg-[var(--site-surface)] px-6 py-3 text-center sm:py-9">
+      <Clapperboard
+        className="mx-auto mb-4 hidden h-8 w-8 text-[var(--site-accent)] sm:block"
+        aria-hidden="true"
+      />
+      <p className="text-sm font-black text-[var(--site-ink)]">{message}</p>
+      {children}
     </div>
   )
 }

@@ -33,7 +33,13 @@ const getMobileDragConstraints = (inRoom: boolean) => {
 
 export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
-  const [showDesktopNotice, setShowDesktopNotice] = useState(true)
+  const [showDesktopNotice, setShowDesktopNotice] = useState(() => {
+    try {
+      return sessionStorage.getItem("journal-desktop-notice") !== "dismissed"
+    } catch {
+      return true
+    }
+  })
   const device = useSyncExternalStore<"mobile" | "desktop" | null>(
     subscribe,
     clientDevice,
@@ -141,7 +147,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
       if (
         !document.documentElement.classList.contains("splash-seen") ||
         isMobileMenuOpen ||
-        (document.querySelector("dialog[open],[role=dialog]") && !finding)
+        (document.querySelector("dialog[open],[role=dialog][aria-modal=true]") && !finding)
       )
         return
       event.preventDefault()
@@ -153,8 +159,27 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
   const finder = finding ? (
     <SiteSearch close={() => setFinding(false)} mobile={mobileDevice} />
   ) : null
-  // Home owns its scoped scene navigation. Keep the existing inner-page shell.
-  if (pathname === "/") return finder
+  const searchButton = (
+    <button
+      type="button"
+      data-site-ui
+      className={pathname === "/" ? styles.windowSearch : styles.openSearch}
+      aria-label="站内搜索"
+      aria-haspopup="dialog"
+      title="站内搜索 (Ctrl K)"
+      aria-keyshortcuts="Control+k Meta+k"
+      onClick={() => setFinding(true)}
+    >
+      <Search size={19} aria-hidden />
+    </button>
+  )
+  if (pathname === "/")
+    return (
+      <>
+        {finder}
+        {searchButton}
+      </>
+    )
 
   return (
     <>
@@ -222,16 +247,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
               </Link>
             ))}
           </nav>
-          <button
-            type="button"
-            className={styles.openSearch}
-            aria-label="站内搜索"
-            title="站内搜索 (Ctrl K)"
-            aria-keyshortcuts="Control+k Meta+k"
-            onClick={() => setFinding(true)}
-          >
-            <Search size={19} aria-hidden />
-          </button>
+          {searchButton}
         </div>
       </header>
       {mobileDevice && showDesktopNotice && (
@@ -241,11 +257,16 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
           className={`${styles.visualScope} ${styles.desktopNotice}`}
         >
           <Monitor size={20} aria-hidden="true" />
-          <p>使用电脑访问，可获得完整体验。</p>
+          <p>观景窗与项目书房可在电脑上打开。</p>
           <button
             type="button"
             aria-label="关闭电脑访问提示"
-            onClick={() => setShowDesktopNotice(false)}
+            onClick={() => {
+              setShowDesktopNotice(false)
+              try {
+                sessionStorage.setItem("journal-desktop-notice", "dismissed")
+              } catch {}
+            }}
           >
             <X size={18} aria-hidden="true" />
           </button>

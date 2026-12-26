@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useMemo } from "react"
 import Link from "next/link"
-import { ArrowUpRight, Search, X, History, ChevronRight } from "lucide-react"
+import { ArrowUpRight, Search, History, ChevronRight } from "lucide-react"
 import { navigationLinks } from "../siteConfig"
 import { loadNoteSearch, searchNotes, readingTrail, saveTrail } from "@/lib/notes/search"
 import { foldSearchText, searchTerms } from "@/lib/search"
@@ -10,6 +10,7 @@ import { loadAnimeSnapshot } from "@/lib/anime/client"
 import { paperSearchRef } from "@/lib/paper-library"
 import { animeSubjectId } from "@/app/anime/collection"
 import { getAnimeTitle } from "@/lib/anime/schema"
+import { followFragment } from "./ScrollRootManager"
 import styles from "./Navbar.module.css"
 
 type Hit = { title: string; label: string; info: string; href: string; refs?: string[] }
@@ -55,7 +56,7 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
   const input = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState("")
   const [scope, setScope] = useState("全部")
-  const [active, setActive] = useState(0)
+  const [active, setActive] = useState("")
   const [limit, setLimit] = useState(24)
   const [recent, setRecent] = useState(readingTrail)
   const previousFocus = useRef<HTMLElement | null>(null)
@@ -72,7 +73,21 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     el.showModal()
     input.current?.focus()
+    const viewport = window.visualViewport
+    const fitKeyboard = () => {
+      if (!viewport || viewport.scale !== 1) return
+      el.toggleAttribute("data-compact", viewport.height < 380)
+      // Recent reading and a failed index can both need a row above the keyboard.
+      el.toggleAttribute("data-short", viewport.height < 260)
+      el.style.setProperty("--available-height", viewport.height + "px")
+      el.style.setProperty("--viewport-top", viewport.offsetTop + "px")
+    }
+    fitKeyboard()
+    viewport?.addEventListener("resize", fitKeyboard)
+    viewport?.addEventListener("scroll", fitKeyboard)
     return () => {
+      viewport?.removeEventListener("resize", fitKeyboard)
+      viewport?.removeEventListener("scroll", fitKeyboard)
       el.close()
       previousFocus.current?.focus({ preventScroll: true })
     }
@@ -181,25 +196,50 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
   }, [recent, blog, chatter])
   const sections = navigationLinks.filter((x) => !mobile || x.href !== "/projects")
   const typed = !!query.trim()
-  // Highlight literal matches without rewriting the displayed spelling.
+  // Match the same accents and dashes as the index, keeping the original spelling.
   const pattern = searchTerms(query)
+    .sort((a, b) => b.length - a.length)
     .slice(0, 12)
     .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
     .join("|")
   const matcher = pattern ? new RegExp("(" + pattern + ")", "iu") : null
   function highlighted(text: string) {
-    return matcher
-      ? text.split(matcher).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))
-      : text
+    if (!matcher) return text
+    const folded = foldSearchText(text)
+    // A ligature may change length. Do not slice the original at shifted offsets.
+    const source = folded.length === text.length ? folded : text
+    let offset = 0
+    return source.split(matcher).map((part, i) => {
+      const original = text.slice(offset, offset + part.length)
+      offset += part.length
+      return i % 2 ? <mark key={i}>{original}</mark> : original
+    })
   }
   const filtered =
     !typed || scope === "全部" ? matches : matches.filter((hit) => hit.label === scope)
-  const displayed = typed ? filtered.slice(0, limit) : trail
-  const selected = Math.min(active, displayed.length - 1)
+  const results = typed ? filtered : trail
+  // Late responses can insert higher-ranked hits above the keyboard selection.
+  const selected = results.length
+    ? Math.max(
+        0,
+        results.findIndex((hit) => hit.href === active),
+      )
+    : -1
+  const displayed = results.slice(0, Math.max(limit, selected + 1))
+  useEffect(() => {
+    if (active)
+      box.current?.querySelector('[data-current="true"]')?.scrollIntoView({ block: "nearest" })
+  }, [selected, active])
   function reset() {
-    setActive(0)
+    setActive("")
     setLimit(24)
     box.current?.querySelector("ol")?.scrollTo(0, 0)
+  }
+  function selectScope(label: string) {
+    setScope(label)
+    reset()
+    if (label === "全部") box.current?.querySelector('[role="group"]')?.scrollTo(0, 0)
+    input.current?.focus()
   }
 
   return (
@@ -221,7 +261,8 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
           <input
             type="search"
             aria-label="搜索全站"
-            placeholder="搜索全站"
+            placeholder="标题、作者、标签或编号"
+            aria-describedby={selected >= 0 ? "finder-selection" : undefined}
             maxLength={160}
             ref={input}
             value={query}
@@ -233,23 +274,39 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
               reset()
             }}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || selected < 0) return
-              const anchors = box.current?.querySelectorAll<HTMLAnchorElement>("ol a")
+              if (
+                e.nativeEvent.isComposing ||
+                selected < 0 ||
+                e.altKey ||
+                e.metaKey ||
+                e.ctrlKey ||
+                e.shiftKey
+              )
+                return
               if (e.key === "Enter") {
                 e.preventDefault()
-                anchors?.[selected]?.click()
+                box.current?.querySelector<HTMLAnchorElement>('a[data-current="true"]')?.click()
+                return
               }
-              if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                e.preventDefault()
-                const next =
-                  (selected + (e.key === "ArrowUp" ? -1 : 1) + displayed.length) % displayed.length
-                setActive(next)
-                anchors?.[next]?.scrollIntoView({ block: "nearest" })
-              }
+              let next: number
+              if (e.key === "PageUp" || e.key === "PageDown") {
+                const list = box.current?.querySelector("ol")
+                const row = list?.querySelector('[data-current="true"]')
+                if (!list || !row?.clientHeight) return
+                const step = Math.max(1, Math.floor(list.clientHeight / row.clientHeight))
+                const offset = e.key === "PageUp" ? -step : step
+                next = Math.min(results.length - 1, Math.max(0, selected + offset))
+              } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                const offset = e.key === "ArrowUp" ? -1 : 1
+                next = (selected + offset + results.length) % results.length
+              } else return
+              e.preventDefault()
+              if (next >= limit) setLimit(Math.ceil((next + 1) / 24) * 24)
+              setActive(results[next].href)
             }}
           />
           <button type="button" title="关闭 (Esc)" aria-label="关闭站内搜索" onClick={close}>
-            <X size={21} />
+            关闭
           </button>
         </header>
         {typed ? (
@@ -261,11 +318,7 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
                   type="button"
                   key={g}
                   aria-pressed={scope === g}
-                  onClick={() => {
-                    setScope(g)
-                    reset()
-                    input.current?.focus()
-                  }}
+                  onClick={() => selectScope(g)}
                 >
                   {g}
                   <small>
@@ -288,17 +341,25 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
         {!typed && trail.length > 0 && (
           <div className={styles.recent}>
             <History size={16} />
-            最近读到
+            <span>最近读到</span>
             <button
               type="button"
               onClick={() => {
                 saveTrail("", "", "")
                 setRecent([])
+                reset()
+                input.current?.focus()
               }}
             >
               清除
             </button>
           </div>
+        )}
+        {selected >= 0 && (
+          <span className="sr-only" aria-live="polite" id="finder-selection">
+            {selected + 1} / {results.length}，{displayed[selected].label}，
+            {displayed[selected].title}
+          </span>
         )}
         <ol aria-label={typed ? "站内搜索结果" : "最近阅读"}>
           {displayed.map(({ href, title, label, info }, i) => (
@@ -307,16 +368,13 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
                 prefetch={false}
                 href={href}
                 data-current={i === selected}
+                onFocus={() => setActive(href)}
                 onClick={(event) => {
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                   const target = event.currentTarget
                   if (target.pathname === location.pathname && target.hash) {
                     event.preventDefault()
-                    if (location.hash === target.hash)
-                      document
-                        .getElementById(decodeURIComponent(target.hash.slice(1)))
-                        ?.scrollIntoView()
-                    else location.hash = target.hash
+                    followFragment(target.hash)
                   }
                   close()
                 }}
@@ -330,32 +388,72 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
               </Link>
             </li>
           ))}
-          {typed && filtered.length > limit && (
+          {typed && filtered.length > displayed.length && (
             <li>
-              <button type="button" onClick={() => setLimit((prev) => prev + 24)}>
-                再看 {Math.min(filtered.length - limit, 24)} 条
+              <button
+                type="button"
+                onClick={() => {
+                  setLimit(displayed.length + 24)
+                  requestAnimationFrame(() =>
+                    box.current
+                      ?.querySelectorAll<HTMLAnchorElement>("ol a")
+                      [displayed.length]?.focus(),
+                  )
+                }}
+              >
+                再看 {Math.min(filtered.length - displayed.length, 24)} 条
               </button>
             </li>
           )}
         </ol>
+        {typed && !waiting && !filtered.length && (
+          <div className={styles.finderEmpty}>
+            {matches.length ? (
+              <button type="button" onClick={() => selectScope("全部")}>
+                查看全部 {matches.length} 条匹配
+                <ChevronRight size={16} aria-hidden />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("")
+                  selectScope("全部")
+                }}
+              >
+                清空搜索，浏览栏目
+              </button>
+            )}
+          </div>
+        )}
         <div role="status" className={styles.finderStatus}>
           {typed
             ? waiting
               ? "正在查找…"
               : filtered.length
                 ? "找到 " + filtered.length + " 条"
-                : "没有匹配结果"
+                : scope === "全部"
+                  ? "没有匹配结果"
+                  : scope + "中没有匹配结果"
             : ""}
+          {typed && filtered.length > 0 && !errors.length && (
+            <span className={styles.keys}>↑ ↓ 选择　回车打开　Esc 关闭</span>
+          )}
           {errors.length > 0 && (
             <button
               type="button"
+              aria-label={"重新加载" + errors.join("、")}
               onClick={() => {
+                input.current?.focus()
                 setErrors([])
                 setWaiting(true)
                 setAttempt((n) => n + 1)
               }}
             >
-              重新加载{errors.join("、")}
+              <span>重新加载{errors.join("、")}</span>
+              <span className={styles.shortRetry} aria-hidden>
+                重试
+              </span>
             </button>
           )}
         </div>
