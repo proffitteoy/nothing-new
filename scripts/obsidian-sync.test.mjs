@@ -1,15 +1,22 @@
 import assert from "node:assert/strict"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { tmpdir } from "node:os"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { fileURLToPath } from "node:url"
 import { test } from "node:test"
 
-test("public notes and images sync while PDFs require their own explicit approval", async (t) => {
-  const root = fileURLToPath(new URL("../", import.meta.url))
-  const directory = await fs.mkdtemp(path.join(root, ".sync", "tmp-paper-pdf-test-"))
+const root = fileURLToPath(new URL("../", import.meta.url))
+
+async function syncFixture(t) {
+  const directory = await fs.mkdtemp(path.join(tmpdir(), "nothing-new-sync-"))
   t.after(() => fs.rm(directory, { recursive: true, force: true }))
+  return directory
+}
+
+test("public notes and images sync while PDFs require their own explicit approval", async (t) => {
+  const directory = await syncFixture(t)
   await fs.mkdir(path.join(directory, "source"))
   await fs.mkdir(path.join(directory, "content"))
   await fs.writeFile(
@@ -60,9 +67,7 @@ test("public notes and images sync while PDFs require their own explicit approva
 })
 
 test("revoking a managed PDF supersedes chatter preservation without removing edited notes", async (t) => {
-  const root = fileURLToPath(new URL("../", import.meta.url))
-  const directory = await fs.mkdtemp(path.join(root, ".sync", "tmp-chatter-pdf-test-"))
-  t.after(() => fs.rm(directory, { recursive: true, force: true }))
+  const directory = await syncFixture(t)
   await fs.mkdir(path.join(directory, "source/misc"), { recursive: true })
   await fs.mkdir(path.join(directory, "content"))
   await fs.writeFile(path.join(directory, "source/misc/note.md"), "# Public\n\n[Paper](paper.pdf)")
@@ -99,9 +104,7 @@ test(
     skip: process.platform !== "win32",
   },
   async (t) => {
-    const root = fileURLToPath(new URL("../", import.meta.url))
-    const directory = await fs.mkdtemp(path.join(root, ".sync", "tmp-windows-sync-"))
-    t.after(() => fs.rm(directory, { recursive: true, force: true }))
+    const directory = await syncFixture(t)
     await fs.copyFile(path.join(root, "同步博客.bat"), path.join(directory, "sync.bat"))
     await fs.copyFile(path.join(root, "审阅未决笔记.bat"), path.join(directory, "review.bat"))
     await fs.writeFile(
