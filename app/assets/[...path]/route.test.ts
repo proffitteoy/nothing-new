@@ -91,6 +91,25 @@ test("a missing compatibility key reads the packaged asset and forwards its vali
   assert.equal(api.requests[0].headers.has("authorization"), false)
 })
 
+test("a temporary storage outage can use a packaged image without pinning the fallback", async () => {
+  const api = route(
+    new Response("offline", { status: 503 }),
+    () => new Response("image", { headers: { "Content-Type": "IMAGE/WEBP" } }),
+  )
+  const modified = "Wed, 21 Oct 2015 07:28:00 GMT"
+  const image = await api.get(["avatar.jpg"], { "If-Modified-Since": modified })
+  assert.equal(image.status, 200)
+  assert.equal(await image.text(), "image")
+  assert.equal(api.requests[0].headers.get("if-modified-since"), modified)
+  assert.equal(image.headers.get("cache-control"), "no-store")
+  assert.equal(image.headers.get("cdn-cache-control"), "no-store")
+  const missing = route(
+    new Response(null, { status: 503 }),
+    () => new Response(null, { status: 404 }),
+  )
+  assert.equal((await missing.get(["avatar.jpg"])).status, 502)
+})
+
 test("invalid legacy paths never call storage and an HTML asset fallback is not served as an image", async () => {
   const api = route(
     new Response(null, { status: 404 }),
