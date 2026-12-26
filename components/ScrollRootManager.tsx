@@ -4,17 +4,18 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useSyncExternalStor
 import { usePathname } from "next/navigation"
 import { highlightRanges } from "@/lib/search"
 import { readingBounds, type ReadingPosition } from "@/lib/notes/reading"
+import {
+  DESKTOP_QUERY,
+  SCROLL_ROOT_ID,
+  nextHistoryId,
+  pageScroller,
+  scrollOffset,
+  positionKey,
+  savedPosition,
+  rememberOffset,
+  type PagePosition,
+} from "@/lib/page-scroll"
 
-const DESKTOP_QUERY = "(min-width: 768px)"
-const SCROLL_ROOT_ID = "app-scroll-root"
-// Only the entry key goes into browser history. Store offsets and search
-// selections in this tab, and live DOM ranges for the mounted article alone.
-type PagePosition = {
-  top: number
-  reading?: { position: ReadingPosition; width: number; font: string }
-  match?: { term: string; index: number; top: number }
-}
-const scrollPositions = new Map<string, PagePosition>()
 type ArticleMatch = { term: string; ranges: Range[]; index: number }
 let activeMatch: ArticleMatch | null = null
 
@@ -42,29 +43,6 @@ function clearMatch() {
   window.dispatchEvent(new Event("note-match"))
 }
 
-function positionKey(): string {
-  return history.state?.journalNote ?? location.href
-}
-
-function rememberOffset(top: number): PagePosition {
-  const key = positionKey()
-  const entry = { ...scrollPositions.get(key), top }
-  scrollPositions.delete(key)
-  scrollPositions.set(key, entry)
-  if (scrollPositions.size > 100) scrollPositions.delete(scrollPositions.keys().next().value!)
-  return entry
-}
-
-export function rememberReadingBlock(article: HTMLElement, position: ReadingPosition) {
-  const entry = scrollPositions.get(positionKey())
-  if (entry)
-    entry.reading = {
-      position,
-      width: article.clientWidth,
-      font: getComputedStyle(article).fontSize,
-    }
-}
-
 let pendingMatch: { path: string; target: string | ReadingPosition } | null = null
 
 // Carry a body hit or saved position only through this client navigation.
@@ -76,11 +54,10 @@ export function followNoteMatch(href: string, target: string | ReadingPosition) 
     pendingMatch = target ? { path, target } : null
     return false
   }
-  const root = matchMedia(DESKTOP_QUERY).matches ? document.getElementById(SCROLL_ROOT_ID) : window
-  const top = root ? scrollOffset(root) : 0
+  const top = scrollOffset()
   if (location.href !== destination.href || (typeof target === "string" && (top > 0 || target))) {
     rememberOffset(top)
-    history.pushState({ journalNote: String(Date.now()) }, "", href)
+    history.pushState({ journalNote: nextHistoryId() }, "", href)
   }
   requestAnimationFrame(() => {
     if (location.href !== destination.href) return
@@ -212,7 +189,7 @@ export function dismissArticleMatch() {
     const block = parent?.closest<HTMLElement>(".katex") ?? parent
     block?.focus({ preventScroll: true })
   }
-  const entry = scrollPositions.get(positionKey())
+  const entry = savedPosition()
   if (entry) delete entry.match
   clearMatch()
 }
@@ -265,10 +242,6 @@ function focusChapter(target: HTMLElement) {
   if (!target.hasAttribute("tabindex")) target.tabIndex = -1
   target.focus({ preventScroll: true })
   return true
-}
-
-function scrollOffset(root: Window | HTMLElement) {
-  return root instanceof Window ? root.scrollY : root.scrollTop
 }
 
 // A final batch removes its button. If the reader has already moved to
@@ -355,7 +328,7 @@ export function followFragment(hash: string) {
   if (location.hash !== hash) {
     const oldURL = location.href
     history.pushState(
-      document.getElementById("main-content") ? { journalNote: String(Date.now()) } : null,
+      document.getElementById("main-content") ? { journalNote: nextHistoryId() } : null,
       "",
       hash,
     )
@@ -540,7 +513,7 @@ export default function ScrollRootManager() {
       if (!document.getElementById("main-content")) return
       clearMatch()
       const key = positionKey()
-      const entry = scrollPositions.get(key)
+      const entry = savedPosition()
       restorePosition(desktop.matches ? scrollRoot : window, entry)
       requestAnimationFrame(() => {
         if (key !== positionKey()) return
@@ -579,17 +552,14 @@ export default function ScrollRootManager() {
     pendingMatch = null
     clearMatch()
     if (document.getElementById("main-content") && !history.state?.journalNote)
-      history.replaceState({ ...history.state, journalNote: String(Date.now()) }, "", location.href)
+      history.replaceState({ ...history.state, journalNote: nextHistoryId() }, "", location.href)
     if (initial && (!location.hash || !document.getElementById("main-content"))) return
 
-    const desktop = window.matchMedia(DESKTOP_QUERY).matches
-    const scrollRoot = desktop ? document.getElementById(SCROLL_ROOT_ID) : window
-    if (!scrollRoot) return
+    const scrollRoot = pageScroller()
 
-    const previous =
-      historyPath.current === pathname ? scrollPositions.get(positionKey()) : undefined
+    const previous = historyPath.current === pathname ? savedPosition() : undefined
     historyPath.current = ""
-    if (!desktop && previous === undefined && !location.hash && !match) return
+    if (scrollRoot === window && previous === undefined && !location.hash && !match) return
 
     let secondFrame = 0
     const firstFrame = window.requestAnimationFrame(() => {

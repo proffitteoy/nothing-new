@@ -14,15 +14,11 @@ import {
   ChevronDown,
   X,
 } from "lucide-react"
-import {
-  dismissArticleMatch,
-  rememberReadingBlock,
-  stepArticleMatch,
-  useArticleMatch,
-} from "../ScrollRootManager"
+import { dismissArticleMatch, stepArticleMatch, useArticleMatch } from "../ScrollRootManager"
+import { pageScroller, rememberReadingBlock, SCROLL_ROOT_ID } from "@/lib/page-scroll"
 import NoteViewer from "./NoteViewer"
 import { enhanceArticle } from "./article"
-import { readingBounds, saveTrail } from "@/lib/notes/reading"
+import { readingBounds, readingMarker, saveTrail } from "@/lib/notes/reading"
 import { isCompositionKey } from "@/lib/search"
 
 // Read each expression only once instead of combining MathML, TeX and visual glyphs.
@@ -40,11 +36,10 @@ function chapterLabel(heading: HTMLElement) {
 // Reuse the last visible line even when the type popover obscures it.
 function alignLine(line?: { element: Element; fraction: number }) {
   if (!line?.element.isConnected) return
-  const desktop = window.matchMedia("(min-width:768px)").matches
-  const scroller = desktop ? document.getElementById("app-scroll-root") : window
+  const scroller = pageScroller()
   const block = line.element.getBoundingClientRect()
-  const top = block.top + line.fraction * block.height - (desktop ? 128 : 110)
-  scroller?.scrollBy({ top, behavior: "instant" })
+  const top = block.top + line.fraction * block.height - readingMarker(scroller)
+  scroller.scrollBy({ top, behavior: "instant" })
 }
 
 export default function ReadingTools({ route, children }: { route: string; children: ReactNode }) {
@@ -105,7 +100,7 @@ export default function ReadingTools({ route, children }: { route: string; child
     const article = shell.querySelector<HTMLElement>("#main-content")!
     const bar = tools.current!.querySelector<HTMLElement>("[role=progressbar]")!
     const progress = tools.current!.querySelector<HTMLElement>("[data-percent]")!
-    const root = document.getElementById("app-scroll-root")!
+    const root = document.getElementById(SCROLL_ROOT_ID)!
     const headings = Array.from(
       article.querySelectorAll<HTMLElement>("h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]"),
     )
@@ -124,8 +119,7 @@ export default function ReadingTools({ route, children }: { route: string; child
       frame = 0
       // Switching between the window and desktop scroller resets both offsets.
       // Carry the paragraph under the toolbar across reflow, including rotation.
-      const desktop = window.matchMedia("(min-width:768px)").matches
-      const marker = desktop ? 128 : 110
+      const marker = readingMarker(pageScroller())
       if (width !== window.innerWidth) alignLine(line.current)
       width = window.innerWidth
       const rect = article.getBoundingClientRect()
