@@ -14,8 +14,9 @@ import AnimeLoading from "./loading"
 import { loadAnimeSnapshot } from "../../lib/anime/client"
 import { groupAnimeByScore, searchAnime, sortAnimeByScore } from "./collection"
 import { animeSubjectId, isCompositionKey, matchingDetails, searchTerms } from "@/lib/search"
-import { createHighlighter } from "@/components/SearchMatch"
-import { focusNewResult, useListHistory } from "@/components/ScrollRootManager"
+import { createHighlighter, focusNewResult } from "@/components/SearchMatch"
+import { focusListRow, listLink, useListHistory } from "@/components/useListHistory"
+import { scrollOffset, pageScroller, nextHistoryId } from "@/lib/page-scroll"
 
 function useProgressiveCount(total: number) {
   const [count, setCount] = useState(ANIME_BATCH_SIZE)
@@ -114,11 +115,10 @@ const savedLists = new Map<
   }
 >()
 
-let listNumber = 0
 function identifyList(editSubject = false) {
   const key = history.state?.animeList
   if (!editSubject && typeof key === "string" && key.startsWith("list-")) return key
-  const animeList = "list-" + performance.timeOrigin + "-" + ++listNumber
+  const animeList = "list-" + nextHistoryId()
   if (editSubject) history.replaceState({ animeList }, "", location.pathname + location.search)
   else history.replaceState({ ...history.state, animeList }, "", location.href)
   return animeList
@@ -247,9 +247,7 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
         query,
         filter,
         year,
-        top: window.matchMedia("(min-width: 768px)").matches
-          ? (document.getElementById("app-scroll-root")?.scrollTop ?? 0)
-          : window.scrollY,
+        top: scrollOffset(),
         href:
           active instanceof HTMLAnchorElement && active.matches("#watching a, #watched a")
             ? active.href
@@ -290,21 +288,9 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
     const previous = savedLists.get(listKey.current)
     if (previous) {
       savedLists.delete(listKey.current)
-      const root = window.matchMedia("(min-width: 768px)").matches
-        ? document.getElementById("app-scroll-root")
-        : window
-      root?.scrollTo({ top: previous.top, behavior: "instant" })
-      const target = previous.typing
-        ? input.current
-        : previous.href
-          ? document.querySelector<HTMLAnchorElement>(`main a[href="${CSS.escape(previous.href)}"]`)
-          : null
-      if (target) {
-        target.focus({ preventScroll: true })
-        const rect = target.getBoundingClientRect()
-        if (rect.top < (root === window ? 56 : 72) || rect.bottom > innerHeight)
-          target.scrollIntoView({ block: "center", behavior: "instant" })
-      }
+      pageScroller().scrollTo({ top: previous.top, behavior: "instant" })
+      const target = previous.typing ? input.current : listLink(previous.href)
+      if (target) focusListRow(target)
       return
     }
     if (viewKey !== "#watched" && viewKey !== "#watching") return

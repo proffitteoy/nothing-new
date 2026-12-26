@@ -6,8 +6,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { loadNoteSearch, searchNotes } from "@/lib/notes/search"
 import { isCompositionKey } from "@/lib/search"
-import { createHighlighter } from "../SearchMatch"
-import { followFragment, followNoteMatch, focusNewResult } from "../ScrollRootManager"
+import { createHighlighter, focusNewResult } from "../SearchMatch"
+import { followFragment, followNoteMatch } from "../ScrollRootManager"
 import type { NoteSection, NoteTreeNode } from "@/lib/notes/types"
 
 function containsPath(node: NoteTreeNode, currentPath: string) {

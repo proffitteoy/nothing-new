@@ -30,9 +30,9 @@ import { getCachedPaperReports, loadPaperReports } from "@/lib/paper-reports-cli
 import reading from "./PaperReports.module.css"
 import styles from "./PaperLibrary.module.css"
 import PaperFolderGraph from "./PaperFolderGraph"
-import { createHighlighter } from "@/components/SearchMatch"
+import { createHighlighter, focusNewResult } from "@/components/SearchMatch"
 import { observeReadingOverflow } from "@/components/notes/article"
-import { focusNewResult, useListHistory } from "@/components/ScrollRootManager"
+import { useListHistory } from "@/components/useListHistory"
 import { isCompositionKey } from "@/lib/search"
 
 function Badges({ paper, weekly = false }: { paper: LibraryPaper; weekly?: boolean }) {

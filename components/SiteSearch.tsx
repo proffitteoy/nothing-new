@@ -7,7 +7,7 @@ import { navigationLinks } from "../siteConfig"
 import { loadNoteSearch, type NoteSearch } from "@/lib/notes/search"
 import { readingTrail, saveTrail } from "@/lib/notes/reading"
 import { isCompositionKey } from "@/lib/search"
-import { createHighlighter } from "./SearchMatch"
+import { createHighlighter, focusNewResult } from "./SearchMatch"
 import { loadAnimeSnapshot } from "@/lib/anime/client"
 import type { AnimeItem } from "@/lib/anime/schema"
 import {
@@ -18,7 +18,7 @@ import {
   type DirectoryItem,
   type SearchHit,
 } from "@/lib/site-search"
-import { followFragment, followNoteMatch, focusNewResult } from "./ScrollRootManager"
+import { followFragment, followNoteMatch } from "./ScrollRootManager"
 import styles from "./Navbar.module.css"
 
 const pageSize = 24

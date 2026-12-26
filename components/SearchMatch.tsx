@@ -39,3 +39,16 @@ export function createHighlighter(query: string | string[]) {
     return offset ? [...parts, text.slice(offset)] : text
   }
 }
+
+// A final batch removes its button. If the reader has already moved to
+// another control, the next paint must not take focus back from it.
+export function focusNewResult(find: () => HTMLElement | null | undefined) {
+  const trigger = document.activeElement
+  requestAnimationFrame(() => {
+    if (
+      document.activeElement === trigger ||
+      (!trigger?.isConnected && document.activeElement === document.body)
+    )
+      find()?.focus()
+  })
+}

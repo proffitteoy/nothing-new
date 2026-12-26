@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { List, Search, Text, X } from "lucide-react"
 import { foldSearchText, isCompositionKey, searchTerms } from "../../lib/search"
-import { useListHistory } from "../ScrollRootManager"
+import { useListHistory } from "../useListHistory"
 
 // The server owns the excerpts, including MathML. Only send the short fields
 // used by these filters to the client, never the underlying article bodies.
