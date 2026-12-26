@@ -4,6 +4,8 @@ const isCloudflareBuild =
   Boolean(process.env.WORKERS_CI) || process.env.NEXT_PRIVATE_STANDALONE === "true"
 
 const nextConfig: NextConfig = {
+  // Keep the repository's checked AGENTS.md stable when starting next dev.
+  agentRules: false,
   // Site-owned images remain on the static/CDN path.
   // Workers Builds packages OpenNext after Next; both paths need standalone output.
   output: isCloudflareBuild || process.env.HOSTING_STANDALONE === "1" ? "standalone" : undefined,
