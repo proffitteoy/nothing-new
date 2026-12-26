@@ -1,16 +1,19 @@
 import "server-only"
 
+import { bangumiSubjectId, type BangumiCollection, type BangumiSubject } from "./normalize"
 import type { AnimeStatus } from "./schema"
-import type { BangumiCollection, BangumiSubject } from "./normalize"
 
 const BANGUMI_API_BASE = "https://api.bgm.tv/v0"
 const BANGUMI_PAGE_SIZE = 50
 const BANGUMI_TIMEOUT_MS = 8_000
 const BANGUMI_RETRY_DELAYS_MS = [500, 1_500] as const
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504])
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504])
 
 class BangumiHttpError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
     super(message)
     this.name = "BangumiHttpError"
   }
@@ -33,8 +36,10 @@ export async function bangumiRequest<T>(path: string): Promise<T> {
   let lastError: unknown
 
   for (let attempt = 0; attempt <= BANGUMI_RETRY_DELAYS_MS.length; attempt += 1) {
+    let retryAfter = 0
     try {
       const response = await fetch(BANGUMI_API_BASE + path, {
+        redirect: "error",
         cache: "no-store",
         headers: {
           Accept: "application/json",
@@ -46,6 +51,14 @@ export async function bangumiRequest<T>(path: string): Promise<T> {
 
       if (response.ok) return (await response.json()) as T
 
+      if (response.status === 429 || response.status === 503) {
+        const wait = response.headers.get("retry-after")
+        if (wait) {
+          const delay = /^\d+$/.test(wait) ? Number(wait) * 1000 : Date.parse(wait) - Date.now()
+          if (delay > 0) retryAfter = delay
+        }
+      }
+      void response.body?.cancel().catch(() => {})
       const error = new BangumiHttpError(
         response.status,
         `Bangumi request failed: ${response.status} ${path}`,
@@ -58,8 +71,8 @@ export async function bangumiRequest<T>(path: string): Promise<T> {
     }
 
     const delay = BANGUMI_RETRY_DELAYS_MS[attempt]
-    if (delay === undefined) break
-    await sleep(delay)
+    if (delay === undefined || retryAfter > BANGUMI_TIMEOUT_MS) break
+    await sleep(Math.max(delay, retryAfter))
   }
 
   throw lastError instanceof Error ? lastError : new Error(`Bangumi request failed: ${path}`)
@@ -95,9 +108,12 @@ function collectionType(status: AnimeStatus) {
 }
 
 export async function getBangumiCollections(username: string, status: AnimeStatus) {
+  let total: number | undefined
+  const seen = new Set<number>()
   const items: BangumiCollection[] = []
 
-  for (let offset = 0; ; offset += BANGUMI_PAGE_SIZE) {
+  for (;;) {
+    const offset = items.length
     const params = new URLSearchParams({
       subject_type: "2",
       type: String(collectionType(status)),
@@ -107,8 +123,28 @@ export async function getBangumiCollections(username: string, status: AnimeStatu
     const page = await bangumiRequest<BangumiCollectionPage>(
       `/users/${encodeURIComponent(username)}/collections?${params}`,
     )
+    if (!Array.isArray(page.data) || !Number.isSafeInteger(page.total) || page.total < 0)
+      throw new Error("Invalid Bangumi page")
+    if (page.offset !== offset) throw new Error("Unexpected Bangumi offset")
+    if (total !== undefined && total !== page.total)
+      throw new Error("Bangumi collection changed during sync")
+    total = page.total
+    for (const entry of page.data) {
+      const id = bangumiSubjectId(entry)
+      if (id === null || seen.has(id)) throw new Error("Invalid or repeated Bangumi subject")
+      seen.add(id)
+    }
+    if (
+      !Number.isSafeInteger(page.limit) ||
+      page.limit <= 0 ||
+      page.limit > BANGUMI_PAGE_SIZE ||
+      page.data.length > page.limit
+    )
+      throw new Error("Invalid Bangumi page limit")
     items.push(...page.data)
-    if (items.length >= page.total || page.data.length < BANGUMI_PAGE_SIZE) break
+    if (items.length > page.total) throw new Error("Oversized Bangumi collection")
+    if (items.length === page.total) break
+    if (page.data.length < page.limit) throw new Error("Incomplete Bangumi collection")
   }
 
   return items

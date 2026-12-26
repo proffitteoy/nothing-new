@@ -24,23 +24,24 @@ export type CoverSyncResult = {
 
 async function readCoverManifest(): Promise<CoverManifest> {
   try {
-    return await readAnimeBlobJson<CoverManifest>(COVER_MANIFEST_PATH)
+    return (await readAnimeBlobJson<CoverManifest>(COVER_MANIFEST_PATH)) ?? {}
   } catch {
     return {}
   }
 }
 
-function imageExtension(contentType: string) {
-  if (contentType.includes("png")) return "png"
-  if (contentType.includes("webp")) return "webp"
-  if (contentType.includes("avif")) return "avif"
-  if (contentType.includes("gif")) return "gif"
-  return "jpg"
-}
-
 async function mirrorCover(item: AnimeItem, previous?: CoverRecord) {
   const source = item.cover
   if (!source) return { item, record: undefined, state: "reused" as const }
+  if (
+    previous &&
+    (typeof previous.source !== "string" ||
+      !previous.source ||
+      typeof previous.blob !== "string" ||
+      !previous.blob.startsWith("/anime/blob/covers/" + item.id + "-") ||
+      !/^\/anime\/blob\/covers\/\d+-[a-f0-9]{12}\.(?:jpg|png|webp|avif|gif)$/.test(previous.blob))
+  )
+    previous = undefined
   if (previous?.source === source) {
     return { item: { ...item, cover: previous.blob }, record: previous, state: "reused" as const }
   }
@@ -51,12 +52,18 @@ async function mirrorCover(item: AnimeItem, previous?: CoverRecord) {
       headers: { "User-Agent": "nothing-new/1.0 (https://github.com/proffitteoy/nothing-new)" },
       signal: AbortSignal.timeout(10_000),
     })
-    if (!response.ok) throw new Error(`cover request failed: ${response.status}`)
 
+    const contentType =
+      response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() || ""
+    const extension = /^image\/(jpeg|png|gif|webp|avif)$/.exec(contentType)?.[1]
+    if (response.status !== 200 || !extension) {
+      void response.body?.cancel().catch(() => {})
+      throw new Error("Invalid cover response: " + response.status)
+    }
     const bytes = await response.arrayBuffer()
-    const contentType = response.headers.get("content-type") || "image/jpeg"
+    if (!bytes.byteLength) throw new Error("Empty image")
     const hash = createHash("sha256").update(Buffer.from(bytes)).digest("hex").slice(0, 12)
-    const pathname = `anime/covers/${item.id}-${hash}.${imageExtension(contentType)}`
+    const pathname = `anime/covers/${item.id}-${hash}.${extension === "jpeg" ? "jpg" : extension}`
     await putAnimeBlob(pathname, bytes, {
       contentType,
       cacheControlMaxAge: ANIME_CACHE.immutableSeconds,

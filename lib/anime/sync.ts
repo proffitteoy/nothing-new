@@ -3,8 +3,10 @@ import "server-only"
 import { getBangumiUsername } from "./bgm-client"
 import { syncAnimeCovers } from "./covers"
 import {
+  AnimeSnapshotMissing,
   createAnimeSnapshot,
   readLatestAnimeSnapshot,
+  validateAnimeSnapshot,
   writeAnimeSnapshot,
 } from "./snapshot"
 import { loadAnimeItemsFromBangumi } from "./source"
@@ -44,13 +46,20 @@ export async function syncAnimeData(): Promise<AnimeSyncMetrics> {
   let previousItems: AnimeItem[] = []
   try {
     previousItems = (await readLatestAnimeSnapshot()).snapshot.items
-  } catch {
-    // First sync or an unavailable pointer is allowed. A valid latest pointer is never deleted here.
+  } catch (error) {
+    if (!(error instanceof AnimeSnapshotMissing)) throw error
   }
 
   const normalizedItems = await loadAnimeItemsFromBangumi(username)
+  // A bad image URL should not prevent the rest of the shelf from syncing.
+  for (const item of normalizedItems) {
+    if (item.cover && (!/^https:\/\//i.test(item.cover) || !URL.canParse(item.cover)))
+      item.cover = null
+  }
+  const snapshot = createAnimeSnapshot(username, normalizedItems)
+  validateAnimeSnapshot(snapshot, previousItems.length)
   const coverSync = await syncAnimeCovers(normalizedItems)
-  const snapshot = createAnimeSnapshot(username, coverSync.items)
+  snapshot.items = coverSync.items
   const latest = await writeAnimeSnapshot(snapshot, previousItems.length)
 
   const finished = Date.now()
