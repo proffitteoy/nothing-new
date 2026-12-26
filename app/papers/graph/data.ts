@@ -1,4 +1,4 @@
-import { paperSearchText, type LibraryPaper, type ZoteroPaper } from "@/lib/paper-library"
+import type { LibraryPaper, ZoteroPaper } from "@/lib/paper-library"
 import type { KGNode, KGLink } from "./types"
 
 export function papersByFolder(papers: LibraryPaper[], collections: ZoteroPaper["collections"]) {
@@ -81,7 +81,7 @@ export function buildPaperFolderData(
       categoryId: `c:${root ?? "unfiled"}`,
       value: 0,
       postId: paper.id,
-      searchText: paperSearchText(paper),
+      paper,
     })
   }
   return { nodes, links, byFolder }

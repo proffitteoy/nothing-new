@@ -26,10 +26,14 @@ describe("anime collection helpers", () => {
       "/anime#subject=42",
       "https://nothing-new.cn/anime#subject=42",
       "https://chii.in/subject/42#info",
+      "[水之空 第 1 季](https://bgm.tv/subject/42)",
+      "<https://bangumi.tv/subject/42>",
+      "[水之空](</anime#subject=42>)",
     ]) {
       assert.deepStrictEqual(searchAnime(works, query), [works[0]])
     }
     assert.deepStrictEqual(searchAnime(works, "other.bgm.tv/subject/42"), [])
+    assert.deepStrictEqual(searchAnime(works, "[水之空](https://other.bgm.tv/subject/42)"), [])
     assert.deepStrictEqual(searchAnime(works, "https://other.example/anime#subject=42"), [])
     assert.deepStrictEqual(searchAnime(works, "2024"), [works[0]])
   })

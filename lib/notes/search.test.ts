@@ -122,13 +122,32 @@ test("search decodes Quartz quotes once and preserves literal source entities", 
 })
 
 test("copied chapter links resolve only to an indexed route and keep the fragment", () => {
-  const notes = prepareNoteSearch([note("定理"), note("定理二", "系数/2")])
+  const notes = prepareNoteSearch([
+    { ...note("定理"), chapters: { 第三节: "第三节 · 一致收敛", "第三节-1": "第三节 · 证明" } },
+    note("定理二", "系数/2"),
+  ])
   const path = encodeURI("/blog/定理#第三节")
-  for (const query of [path, "https://nothing-new.cn" + path]) {
+  for (const query of [
+    path,
+    "https://nothing-new.cn" + path,
+    "[第三节](" + path + ")",
+    "<https://nothing-new.cn" + path + ">",
+    "[原文](<" + path + ">)",
+  ]) {
     const hits = searchNotes(notes, query)
     assert.equal(hits.length, 1)
     assert.equal(hits[0].title, "定理")
     assert.equal(decodeURIComponent(hits[0].hash), "#第三节")
+    assert.equal(hits[0].excerpt, "第三节 · 一致收敛")
+  }
+  assert.equal(searchNotes(notes, "[自定义名称](/blog/定理#第三节-1)")[0].excerpt, "第三节 · 证明")
+  for (const path of [
+    "/blog/定理#%zz",
+    "/blog/定理#unknown",
+    "/blog/定理#constructor",
+    "/blog/定理二#第三节",
+  ]) {
+    assert.equal(searchNotes(notes, path)[0].excerpt, "")
   }
   assert.equal(searchNotes(notes, "/blog/未知").length, 0)
   assert.equal(searchNotes(notes, "/2").length, 1)
@@ -136,9 +155,37 @@ test("copied chapter links resolve only to an indexed route and keep the fragmen
     "//other.example" + path,
     "https://other.example" + path,
     "https://name@nothing-new.cn" + path,
+    "[第三节](https://other.example" + path + ")",
+    "[第三节](//nothing-new.cn" + path + ")",
+    "[第一篇](" + path + ")[第二篇](" + path + ")",
+    "见 [第三节](" + path + ")",
+    "![插图](" + path + ")",
     "/blog/%zz",
   ])
     assert.equal(siteSearchLink(query), null)
+})
+
+test("readable math labels jump to the original heading without changing text or TeX hits", () => {
+  const records = prepareNoteSearch([
+    {
+      ...note("Fubini", "反例 \\sigma\\text{-finite} 条件缺失。一个可测函数。", ["分析"]),
+      chapters: {
+        "反例-sigmatext-finite": "反例 σ-finite 条件缺失",
+        other: "Γ函数",
+        "\ud800": "损坏",
+      },
+    },
+  ])
+  for (const value of ["Fubini σ-finite", "分析 “σ-finite 条件缺失”", "反例 σ-finite"]) {
+    const [hit] = searchNotes(records, value)
+    assert.equal(decodeURIComponent(hit.hash), "#反例-sigmatext-finite")
+    assert.equal(hit.bodyTerm, "")
+    assert.equal(hit.excerpt, "反例 σ-finite 条件缺失")
+  }
+  assert.equal(searchNotes(records, "\\sigma")[0].bodyTerm, "\\sigma")
+  assert.equal(searchNotes(records, "可测")[0].bodyTerm, "可测")
+  assert.deepEqual(searchNotes(records, "σ-finite Γ函数"), [])
+  assert.deepEqual(searchNotes(records, "损坏"), [])
 })
 
 test("plain-text matches expose a short readable context and all results beyond ten", () => {

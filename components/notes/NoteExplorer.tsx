@@ -5,12 +5,12 @@ import { ChevronDown, ChevronRight, Folder, Search } from "lucide-react"
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { loadNoteSearch, searchNotes } from "@/lib/notes/search"
+import { rememberOffset, savedPosition, scrollOffset } from "@/lib/page-scroll"
 import { isCompositionKey } from "@/lib/search"
+import { focusListRow } from "../useListHistory"
 import { createHighlighter, focusNewResult } from "../SearchMatch"
 import { followFragment, followNoteMatch } from "../ScrollRootManager"
 import type { NoteSection, NoteTreeNode } from "@/lib/notes/types"
-
-const explorerActions = "a, summary, button"
 
 function containsPath(node: NoteTreeNode, currentPath: string) {
   return node.path === currentPath || currentPath.startsWith(`${node.path}/`)
@@ -84,6 +84,12 @@ function ExplorerNode({ node, currentPath }: { node: NoteTreeNode; currentPath: 
 }
 
 const wideExplorer = "(min-width: 64rem)"
+const explorerActions = "a, summary, button"
+
+function forgetExplorerReturn() {
+  const entry = savedPosition()
+  if (entry) delete entry.explorer
+}
 
 function ExplorerPanel({
   section,
@@ -124,6 +130,49 @@ function ExplorerPanel({
     focusMenu(key)
   }, [loading])
 
+  // Only remember a search when it actually opened another article. The index
+  // is already cached in this tab, so Back needs just the query and clicked link.
+  useLayoutEffect(() => {
+    const saved = savedPosition()?.explorer
+    if (!saved || saved.path !== currentPath) return
+    const pane = menu.current!
+    let disposed = false
+    let frame = 0
+    void loadNoteSearch(section)
+      .then((data) => {
+        if (disposed || savedPosition()?.explorer !== saved) return
+        setSearchData(data)
+        setQuery(saved.query)
+        setLimit(saved.limit)
+        const panel = pane.closest("details")
+        if (panel) panel.open = true
+        // The outer article scroll is restored on the second paint.
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => {
+            if (
+              savedPosition()?.explorer !== saved ||
+              document.querySelector("dialog[open]") ||
+              document.activeElement?.matches("input, button, select, textarea, summary, a")
+            )
+              return
+            const link = Array.from(pane.querySelectorAll("a")).find(
+              (row) => row.getAttribute("href") === saved.href,
+            )
+            if (!link || !link.getClientRects().length) return
+            pane.scrollTop = saved.top
+            focusListRow(link, pane)
+          })
+        })
+      })
+      .catch(() => {
+        if (!disposed) setLoadError(true)
+      })
+    return () => {
+      disposed = true
+      cancelAnimationFrame(frame)
+    }
+  }, [currentPath, section])
+
   async function ensureSearch() {
     if (searchData || loading) return
     setLoading(true)
@@ -138,6 +187,7 @@ function ExplorerPanel({
   }
 
   function handleQuery(value: string) {
+    forgetExplorerReturn()
     pendingDirection.current = null
     setQuery(value)
     setLimit(10)
@@ -185,9 +235,19 @@ function ExplorerPanel({
               event.shiftKey
             )
               return
-            if (event.key === "Escape" && query) {
-              event.preventDefault()
-              handleQuery("")
+            if (event.key === "Escape") {
+              if (query) {
+                event.preventDefault()
+                handleQuery("")
+              } else if (!matchMedia(wideExplorer).matches) {
+                const panel = event.currentTarget.closest("details")
+                if (!panel) return
+                event.preventDefault()
+                panel.open = false
+                const trigger = panel.querySelector("summary")
+                trigger?.focus({ preventScroll: true })
+                trigger?.scrollIntoView({ block: "center", behavior: "instant" })
+              }
               return
             }
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -281,6 +341,15 @@ function ExplorerPanel({
                     prefetch={false}
                     onNavigate={(event) => {
                       const panel = menu.current?.closest("details")
+                      if (result.route !== currentPath && menu.current) {
+                        rememberOffset(scrollOffset()).explorer = {
+                          path: currentPath,
+                          query,
+                          limit,
+                          href: result.route + result.hash,
+                          top: menu.current.scrollTop,
+                        }
+                      }
                       if (panel && !matchMedia(wideExplorer).matches) panel.open = false
                       if (result.hash && result.route === currentPath) {
                         event.preventDefault()
@@ -372,8 +441,24 @@ export default function NoteExplorer({
       element.open = desktop.matches || element.contains(document.activeElement)
     }
     layout()
+    // A result can retain DOM focus outside both the resized list and the page.
+    let frame = 0
+    const reveal = () => {
+      const active = document.activeElement
+      if (!active || !element.contains(active)) return
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        if (active === document.activeElement)
+          active.scrollIntoView({ block: "nearest", behavior: "instant" })
+      })
+    }
     desktop.addEventListener("change", layout)
-    return () => desktop.removeEventListener("change", layout)
+    window.addEventListener("resize", reveal)
+    return () => {
+      cancelAnimationFrame(frame)
+      desktop.removeEventListener("change", layout)
+      window.removeEventListener("resize", reveal)
+    }
   }, [])
   return (
     <aside className="min-w-0" aria-label={section === "blog" ? "笔记探索栏" : "杂谈探索栏"}>
@@ -381,7 +466,12 @@ export default function NoteExplorer({
         ref={panel}
         className="group min-w-0 max-lg:px-2 max-lg:open:rounded-md max-lg:open:bg-[var(--site-surface)] max-lg:open:pb-3 lg:sticky lg:top-24 lg:pt-3"
       >
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-[var(--site-accent)] lg:group-open:hidden [&::-webkit-details-marker]:hidden">
+        {/* Explicitly closing the explorer returns priority to the article. A
+            programmatic collapse while opening a result must keep its snapshot. */}
+        <summary
+          onClick={forgetExplorerReturn}
+          className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-[var(--site-accent)] lg:group-open:hidden [&::-webkit-details-marker]:hidden"
+        >
           <Search size={16} aria-hidden="true" />
           {section === "blog" ? "搜索与浏览笔记" : "搜索与浏览杂谈"}
           <ChevronDown size={16} aria-hidden="true" className="ml-auto group-open:rotate-180" />

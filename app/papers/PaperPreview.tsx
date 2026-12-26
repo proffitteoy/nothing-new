@@ -12,7 +12,7 @@ import {
 } from "lucide-react"
 import { paperCitation, paperLinks, type LibraryPaper } from "@/lib/paper-library"
 import type { PaperReport } from "@/lib/papers"
-import { observeReadingOverflow } from "@/components/notes/article"
+import { observeReadingOverflow, readingPanes } from "@/components/notes/article"
 import { isCompositionKey } from "@/lib/search"
 import { SCROLL_ROOT_ID } from "@/lib/page-scroll"
 import reading from "./PaperReports.module.css"
@@ -135,6 +135,7 @@ export default function PaperPreview({
   const showing = !!preview
   const dialog = useRef<HTMLDialogElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
+  const savePosition = useRef<(() => void) | null>(null)
   const previewOffsets = useRef(
     new Map<
       string,
@@ -144,6 +145,7 @@ export default function PaperPreview({
         block: number
         fraction: number
         expanded: boolean[]
+        horizontal?: number[]
       }
     >(),
   )
@@ -200,6 +202,10 @@ export default function PaperPreview({
         section.open = saved.expanded[i] ?? section.open
       })
     article.scrollTop = saved?.top ?? 0
+    const panes = article.querySelectorAll<HTMLElement>(readingPanes)
+    saved?.horizontal?.forEach((left, i) => {
+      if (left && panes[i]) panes[i].scrollLeft = left
+    })
 
     // A different column width invalidates pixel offsets. Follow the same
     // paragraph in both the active article and previously visited issues.
@@ -232,9 +238,15 @@ export default function PaperPreview({
     reflow()
     const observer = new ResizeObserver(reflow)
     observer.observe(article)
+    savePosition.current = () => {
+      remember()
+      const position = positions.get(id)
+      if (position) position.horizontal = Array.from(panes, (pane) => pane.scrollLeft)
+    }
     article.addEventListener("scroll", remember, { passive: true })
     article.addEventListener("toggle", remember, true)
     return () => {
+      savePosition.current = null
       observer.disconnect()
       article.removeEventListener("scroll", remember)
       article.removeEventListener("toggle", remember, true)
@@ -245,6 +257,8 @@ export default function PaperPreview({
     if (!preview) return
     const index = preview.index + delta
     if (!preview.entries[index]) return
+    // A pager key can arrive before the last scroll or details toggle event.
+    savePosition.current?.()
     // A focused link in the outgoing article disappears on navigation.
     if (dialog.current?.querySelector("article")?.contains(document.activeElement))
       closeButton.current?.focus({ preventScroll: true })
@@ -259,7 +273,6 @@ export default function PaperPreview({
       aria-labelledby="library-paper-title"
       onCancel={close}
       onKeyDown={(event) => {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
         if (
           event.altKey ||
           event.ctrlKey ||
@@ -272,8 +285,27 @@ export default function PaperPreview({
           )
         )
           return
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault()
+          move(event.key === "ArrowLeft" ? -1 : 1)
+          return
+        }
+        // The initial focus and both pager buttons are outside the scrollable
+        // article. Leave native keys alone once focus has entered the text.
+        if (!(event.target as HTMLElement).closest("header")) return
+        const article = event.currentTarget.querySelector("article")
+        if (!article) return
+        const page = Math.max(40, article.clientHeight - 48)
+        let top = article.scrollTop
+        if (event.key === "Home") top = 0
+        else if (event.key === "End") top = article.scrollHeight
+        else if (event.key === "ArrowUp") top -= 40
+        else if (event.key === "ArrowDown") top += 40
+        else if (event.key === "PageUp") top -= page
+        else if (event.key === "PageDown") top += page
+        else return
         event.preventDefault()
-        move(event.key === "ArrowLeft" ? -1 : 1)
+        article.scrollTo({ top, behavior: "instant" })
       }}
       onClick={(event) => {
         if (event.target === event.currentTarget) close()

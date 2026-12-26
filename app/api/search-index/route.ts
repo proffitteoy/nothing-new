@@ -5,7 +5,12 @@ import { projects } from "@/app/projects/projects"
 import { friendsData } from "@/data/friends"
 import snapshot from "@/data/paper-library.json"
 
-import { buildPaperLibrary, publicPaperRefs, type ZoteroPaper } from "@/lib/paper-library"
+import {
+  buildPaperLibrary,
+  publicPaperRefs,
+  citationHeading,
+  type ZoteroPaper,
+} from "@/lib/paper-library"
 import type { DirectoryItem } from "@/lib/site-search"
 import { readPaperReports } from "@/lib/paper-reports-server"
 
@@ -48,6 +53,7 @@ export async function GET() {
           .join("　"),
         href: "/papers#paper=" + encodeURIComponent(paper.id),
         refs: publicPaperRefs(paper),
+        citation: citationHeading(paper),
       })),
     ...friendsData.map<DirectoryItem>(({ id, name, url, description }) => ({
       title: name,

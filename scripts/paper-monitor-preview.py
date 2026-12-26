@@ -224,6 +224,14 @@ def check_search(browser):
     expect(reader.get_by_role("button", name="上一篇论文")).to_be_disabled()
     expect(reader.locator("dd a")).to_have_attribute("href", shared["url"])
     article = reader.locator("article")
+    close = reader.get_by_role("button", name="关闭论文预览")
+    close.press("PageDown")
+    assert article.evaluate("el => el.scrollTop > 0 && el.scrollTop < el.clientHeight")
+    page.keyboard.press("End")
+    assert article.evaluate("el => Math.abs(el.scrollTop + el.clientHeight - el.scrollHeight) <= 1")
+    page.keyboard.press("Home")
+    assert article.evaluate("el => el.scrollTop === 0")
+    expect(close).to_be_focused()
     article.evaluate("el => el.scrollTop = 160")
     offset = article.evaluate("el => el.scrollTop")
     assert offset > 0
@@ -231,6 +239,17 @@ def check_search(browser):
     assert article.evaluate("el => el.scrollTop") == 0
     reader.get_by_role("button", name="上一篇论文").tap()
     assert article.evaluate("el => el.scrollTop") == offset
+    # Switch before the browser has delivered the scroll and toggle events.
+    article.evaluate("""el => {
+        el.querySelectorAll('summary')[1].click()
+        el.scrollTop = 372
+        el.closest('dialog').querySelector('[aria-label="下一篇论文"]').click()
+    }""")
+    expect(reader.locator("#library-paper-title")).to_have_text(other["title"])
+    reader.get_by_role("button", name="上一篇论文").tap()
+    expect(article.locator("details[open]")).to_have_count(2)
+    assert article.evaluate("el => el.scrollTop") == 372
+    article.locator("details").last.locator("summary").tap()
     # Opening another issue is part of the reading position. Keep it across
     # papers, even if the window was rotated while viewing the second one.
     previous_issue = reader.locator("details").last
@@ -243,6 +262,16 @@ def check_search(browser):
     assert previous_issue.locator("pre").last.get_attribute("tabindex") is None
     paragraph = previous_issue.locator('[data-order="7"]')
     expect(paragraph).to_be_visible()
+    code = previous_issue.locator("pre").first
+    # Set and capture the offset in the same frame. The previous ArrowRight
+    # may still be animating between a position change and Playwright's tap.
+    code.evaluate("""el => {
+        el.scrollLeft = 140
+        el.closest('dialog').querySelector('[aria-label="下一篇论文"]').click()
+    }""")
+    expect(reader.locator("#library-paper-title")).to_have_text(other["title"])
+    reader.get_by_role("button", name="上一篇论文").tap()
+    assert abs(code.evaluate("el => el.scrollLeft") - 140) <= 1
     paragraph.evaluate("""p => {
         const article = p.closest("article")
         article.scrollTop += p.getBoundingClientRect().top - article.getBoundingClientRect().top - 12
@@ -374,8 +403,24 @@ def check_search(browser):
     years = page.get_by_role("combobox", name="选择发表年份")
     years.select_option(index=1)
     expect(page.get_by_role("heading", name=years.input_value(), exact=True)).to_be_visible()
+    selected_year = years.input_value()
+    search.fill("___no_year_matches___")
+    expect(years).to_have_value(selected_year)
+    expect(years.locator("option:checked")).to_contain_text("0 篇")
+    page.set_viewport_size({"width": 568, "height": 320})
+    page.evaluate("scrollTo(0, 0)")
+    expect(page.get_by_role("button", name="清空搜索", exact=True)).to_be_in_viewport(ratio=1)
+    page.set_viewport_size({"width": 320, "height": 568})
+    page.get_by_role("button", name="清空搜索", exact=True).tap()
+    expect(search).to_be_focused()
+    expect(years).to_have_value(selected_year)
     years.select_option(value="")
     expect(page.locator(entry_selector)).to_have_count(30)
+    rows = page.locator(entry_selector)
+    rows.first.press("ArrowDown")
+    expect(rows.nth(1)).to_be_focused()
+    page.keyboard.press("Home")
+    expect(rows.first).to_be_focused()
     page.get_by_role("button", name="再看 30 篇").tap()
     expect(page.locator(entry_selector).nth(30)).to_be_focused()
     page.evaluate("location.hash='paper=___missing___'")

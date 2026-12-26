@@ -134,6 +134,9 @@ test("public search keeps exact DOI and arXiv aliases without exporting library 
     "2401.12345v2.",
     "https://arxiv.org/abs/2401.12345/",
     "https://arxiv.org/pdf/2401.12345v2.pdf#page=3",
+    "[Read PDF](https://arxiv.org/pdf/2401.12345v2.pdf#page=3)",
+    "[DOI](<https://doi.org/10.1234/Another>)",
+    "<https://doi.org/10.1234/Another>",
     "https://doi.org/10.48550/arXiv.2401.12345",
     "DOI: 10.1234/Another",
     "/papers#paper=doi%3A10.1234%2FAnother",
@@ -144,6 +147,8 @@ test("public search keeps exact DOI and arXiv aliases without exporting library 
   }
   assert.ok(!refs.includes(paperSearchRef("arxiv:2401.1234")!))
   assert.equal(paperSearchRef("other.arxiv.org/abs/2401.12345"), null)
+  assert.equal(paperSearchRef("[Paper](https://doi.org/10.1234/a(b))"), "doi:10.1234/a(b)")
+  assert.equal(paperSearchRef("[Paper](https://other.arxiv.org/abs/2401.12345)"), null)
 })
 
 test("pasted paper links select the same entry without adding library keys to full text", () => {
@@ -224,6 +229,48 @@ test("identifier links and plain citations use only present bibliographic fields
   const invalid = zotero({ doi: "bad", arxiv: "invalid", url: "javascript:alert(1)" })
   assert.deepEqual(paperLinks(invalid), { doi: null, arxiv: null })
   assert.equal(paperCitation(invalid), "A. Author (2024). Authoritative title.")
+})
+
+test("copied citations find the same paper in the read, year and weekly views", () => {
+  for (const source of [
+    zotero({ title: "Why?", readingStatus: "read" }),
+    zotero({ doi: null, title: "A study.", readingStatus: "read" }),
+    zotero({ doi: null, arxiv: null, readingStatus: "read", url: "https://example.org/paper" }),
+    zotero({ doi: null, arxiv: null, year: "", authors: [], readingStatus: "read" }),
+  ]) {
+    const [paper] = buildPaperLibrary([source], [])
+    const query = paperCitation(paper)
+    assert.deepEqual(searchReadPapers([paper], query), [paper])
+    assert.equal(yearlyPapers([paper], query, "").entries[0]?.paper, paper)
+  }
+  const weekly = buildPaperLibrary([], reports)
+  assert.equal(weeklyPapers(weekly, paperCitation(weekly[0])).total, 1)
+  assert.equal(
+    paperSearchRef("A. Author. Title. https://doi.org/10.1234/abc(2)"),
+    "doi:10.1234/abc(2)",
+  )
+  assert.equal(
+    paperSearchRef("Title. https://example.org/?next=https://arxiv.org/abs/2401.12345"),
+    null,
+  )
+  assert.equal(paperSearchRef("Title. https://www.zotero.org/users/123/items/ABCD2345"), null)
+})
+
+test("an exact citation without a URL is distinct from keywords, IDs and a bibliography", () => {
+  const [paper] = buildPaperLibrary([zotero({ readingStatus: "read" })], [])
+  const heading = "A. Author (2024). Authoritative title."
+  for (const query of [heading, heading.replace("). ", ").\n  ")]) {
+    assert.deepEqual(searchReadPapers([paper], query), [paper])
+    assert.equal(yearlyPapers([paper], query, "").total, 1)
+  }
+  for (const query of [
+    "“Author (2024). Authoritative”",
+    heading + " https://doi.org/10.1234/different",
+    "Other. https://example.org/first " + paperCitation(paper),
+    "Other. https://doi.org/10.1234/different\n" + paperCitation(paper),
+  ])
+    assert.deepEqual(searchReadPapers([paper], query), [], query)
+  assert.deepEqual(searchReadPapers([paper], "author 2024 title"), [paper])
 })
 
 test("resolves DOI links in Markdown and Chinese prose, preserving balanced parentheses", () => {
@@ -402,4 +449,15 @@ test("publication years use unique read papers and keep search counts outside th
   )
   assert.equal(yearlyPapers(papers, "https://arxiv.org/abs/2401.12345v3", "").total, 1)
   assert.equal(yearlyPapers(papers, "not-present", "").total, 0)
+  const outside = yearlyPapers(papers, "arXiv:2401.12345", "年份不详")
+  assert.deepEqual(
+    [...outside.counts],
+    [
+      ["2024", 1],
+      ["年份不详", 0],
+    ],
+  )
+  assert.deepEqual(outside.entries, [])
+  assert.equal(outside.total, 1)
+  assert.deepEqual([...yearlyPapers(papers, "not-present", "2024").counts], [["2024", 0]])
 })

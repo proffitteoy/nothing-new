@@ -59,6 +59,7 @@ it("emits one public search index and resolves aliases, backlinks and paper link
       children: [],
     })
     target[1].data.aliases = ["旧名" as FullSlug]
+    target[1].data.toc = [{ depth: 0, text: "标题", slug: "标题" }]
     const source = note("misc/随想")
     source[1].data.links = ["旧名", "math/原文"] as SimpleSlug[]
     source[0].children.push({
@@ -126,7 +127,9 @@ it("emits one public search index and resolves aliases, backlinks and paper link
       ["/chatter/随想"],
     )
     assert.ok(paths.includes(path.join("public", "quartz-assets", "search", "blog.json")))
-    assert.equal((await read("public/quartz-assets/search/blog.json"))[0].text, " 搜索正文 ")
+    const [record] = await read("public/quartz-assets/search/blog.json")
+    assert.equal(record.text, " 搜索正文 ")
+    assert.deepEqual(record.chapters, { 标题: "标题" })
     await assert.rejects(read(".quartz-cache/next/search/blog.json"), { code: "ENOENT" })
     source[1].data.aliases = ["旧名" as FullSlug]
     await assert.rejects(emit(), /Ambiguous note alias/)
@@ -203,10 +206,30 @@ it("keeps the original TOC anchors and renders heading math without nested links
   ]
   const result = getNoteToc(tree, entries)
   assert.equal(result[0].slug, "condition")
+  assert.equal(result[0].text, "条件 σ-finite")
   assert.match(result[0].mathHtml!, /条件 .*class="katex"/)
   assert.match(result[0].mathHtml!, /σ/)
   assert.doesNotMatch(result[0].mathHtml!, /<a\b/)
   assert.deepEqual(result[1], entries[1])
+})
+
+it("plain chapter labels keep scripts grouped and fall back to TeX for stacked math", async () => {
+  const pipeline = mathPipeline()
+  for (const [tex, expected] of [
+    ["r_c\\geq r_a", "r_c≥r_a"],
+    ["1/q^{2+\\epsilon}", "1/q^(2+ϵ)"],
+    ["\\sin(\\pi z)", "sin(πz)"],
+    ["\\frac{1}{x}", "\\frac{1}{x}"],
+    ["\\sqrt{x}", "\\sqrt{x}"],
+  ]) {
+    const tree = await pipeline.run(pipeline.parse("### 条件 $" + tex + "$"))
+    const heading = tree.children[0]
+    assert.ok(heading.type === "element")
+    heading.properties.id = "formula"
+    const [entry] = getNoteToc(tree, [{ slug: "formula", text: "条件 " + tex, depth: 1 }])
+    assert.equal(entry.text, "条件 " + expected)
+    assert.equal(entry.slug, "formula")
+  }
 })
 
 describe("Next content artifact routes", () => {

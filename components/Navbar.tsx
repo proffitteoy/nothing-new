@@ -54,6 +54,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
   }, [pathname])
   const reducedMotion = useReducedMotion()
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const desktopLinks = useRef<HTMLElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const triggerDragged = useRef(false)
@@ -83,6 +84,23 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
 
   const dragY = useMotionValue(0)
   const [constraints, setConstraints] = useState(() => getMobileDragConstraints(inRoom))
+
+  // Crossing the breakpoint hides one set of links. Carry only its keyboard
+  // focus across, without moving focus away from a form or opening the wheel.
+  function transferFocus(event: React.FocusEvent<HTMLElement>) {
+    const nav = desktopLinks.current
+    if (!nav || event.relatedTarget || event.currentTarget.getClientRects().length) return
+    const href = event.target.closest("a")?.href
+    const next =
+      event.currentTarget === nav
+        ? triggerRef.current
+        : (Array.from(nav.querySelectorAll("a")).find((link) => link.href === href) ??
+          nav.querySelector<HTMLAnchorElement>('a[aria-current="page"]') ??
+          nav.querySelector("a"))
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) next?.focus({ preventScroll: true })
+    })
+  }
 
   useEffect(() => {
     const resize = () => {
@@ -251,7 +269,12 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
             </span>
           </Link>
           {notice}
-          <nav aria-label="主导航" className={styles.desktopLinks}>
+          <nav
+            aria-label="主导航"
+            ref={desktopLinks}
+            onBlur={transferFocus}
+            className={styles.desktopLinks}
+          >
             {navLinks.map((link) => (
               <Link
                 key={link.href}
@@ -281,7 +304,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
       </header>
       {notice}
 
-      <div className={`${styles.visualScope} ${styles.mobile}`} data-site-ui>
+      <div className={`${styles.visualScope} ${styles.mobile}`} data-site-ui onBlur={transferFocus}>
         <motion.button
           ref={triggerRef}
           type="button"

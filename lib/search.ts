@@ -7,8 +7,19 @@ export function foldSearchText(text: string) {
   return folded.normalize("NFC").replace(/[‐‑‒–—]/g, "-")
 }
 
+// Accept one Markdown link or autolink as a pasted lookup key. Preserve
+// case-sensitive paths and balanced parentheses in identifiers. The caller
+// still decides which origins and indexed destinations are supported.
+export function pastedLink(query: string) {
+  const input = query.trim()
+  if (!input.startsWith("[") && !input.startsWith("<")) return input
+  const target = input.match(/^\[[^\][\r\n]*\]\((.+)\)$/)?.[1] ?? input
+  const url = target.replace(/^<([^<>]+)>$/, "$1")
+  return /^(?:https?:\/\/|\/(?!\/))[^\s<>[\]]+$/i.test(url) ? url : input
+}
+
 export function searchTerms(query: string) {
-  const text = foldSearchText(query)
+  const text = foldSearchText(pastedLink(query))
   if (!/["“]/u.test(text)) return text.match(/\S+/g) ?? []
   // Group multiword phrases and Chinese quotations. A single ASCII-quoted
   // token such as "hello" stays literal for searches in source code.
@@ -32,7 +43,7 @@ export function encodable(value: unknown): value is string {
 
 // A copied link is a lookup key only. Always navigate via a known index entry.
 export function siteSearchLink(query: string) {
-  const input = query.trim()
+  const input = pastedLink(query)
   if (!/^(?:\/(?!\/)|https?:\/\/)/i.test(input)) return null
   const site = "https://nothing-new.cn"
   const here = typeof location === "undefined" ? site : location.origin

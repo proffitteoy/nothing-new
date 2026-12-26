@@ -141,6 +141,7 @@ test("paper highlights accept publication links, versioned preprints and words a
     "https://doi.org/10.1234/PAPER?ref=journal",
     "DOI: 10.1234/paper",
     "johnson  THIN  2026",
+    "Éva Johnson (2026). Thin position.",
     "eva grandchild",
   ]) {
     applyFilters(scene, { ...defaultFilters(scene), query })

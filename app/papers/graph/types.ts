@@ -1,6 +1,7 @@
 // Adapted from MmzMing/my-blog@524fd989bd332c7480033aef6983f8423ced63cc.
 // MIT; copyright and source details: docs/licenses/MmzMing-Graph-MIT.txt.
 import type { SimulationLinkDatum, SimulationNodeDatum } from "d3"
+import type { LibraryPaper } from "@/lib/paper-library"
 export type GraphTier = "category" | "tag" | "post" | "heading"
 
 export type KGLinkKind = "category-tag" | "tag-post" | "post-heading" | "category-post" | "tag-tag"
@@ -9,7 +10,7 @@ export type KGNode = {
   id: string
   tier: GraphTier
   name: string
-  searchText?: string
+  paper?: LibraryPaper
   /** 0-7 → --tag-graph-node-{n+1}；-1 = 未分类，渲染时走 muted */
   colorIndex: number
   /** 归属分类节点 id，筛选与配色都以它为准 */

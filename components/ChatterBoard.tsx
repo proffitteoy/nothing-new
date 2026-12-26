@@ -10,6 +10,7 @@ import {
   type ImageLoadingPolicy,
 } from "@/lib/image-loading"
 import { searchChatter, type ChatterItem } from "@/lib/notes/chatter"
+import { isCompositionKey } from "@/lib/search"
 import styles from "./ChatterBoard.module.css"
 
 function isSiteImage(src: string) {
@@ -107,7 +108,8 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key !== "Escape" || !searchQuery || event.nativeEvent.isComposing) return
+              if (event.key !== "Escape" || !searchQuery || isCompositionKey(event.nativeEvent))
+                return
               event.preventDefault()
               clearSearch()
             }}

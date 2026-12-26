@@ -3,7 +3,7 @@ import { requestTimeout } from "../request-timeout"
 import type { NoteSearchRecord, NoteSection } from "./types"
 
 export function prepareNoteSearch(records: NoteSearchRecord[]) {
-  return records.map(({ title, route, tags, text }) => {
+  return records.map(({ title, route, tags, text, chapters }) => {
     const body = text
       .replace(/\s+/g, " ")
       .trim()
@@ -16,6 +16,11 @@ export function prepareNoteSearch(records: NoteSearchRecord[]) {
       title,
       route,
       tags,
+      chapters: Object.entries(
+        chapters && typeof chapters === "object" && !Array.isArray(chapters) ? chapters : {},
+      )
+        .filter(([slug, name]) => slug && encodable(slug) && encodable(name))
+        .map(([slug, name]) => ({ slug, name, folded: foldSearchText(name) })),
       body,
       heading: foldSearchText(title),
       labels: foldSearchText(tags.join("\n")),
@@ -54,10 +59,28 @@ export function matchNotes(
   if (!terms.length) return []
   const phrase = terms.join(" ")
   const results = []
-  nextNote: for (const { title, route, tags, body, heading, labels, content } of records) {
+  nextNote: for (const {
+    title,
+    route,
+    tags,
+    chapters,
+    body,
+    heading,
+    labels,
+    content,
+  } of records) {
     if (link) {
-      if (route === link.route)
-        results.push({ title, route, tags, rank: 0, excerpt: "", bodyTerm: "", hash: link.hash })
+      if (route !== link.route) continue
+      let excerpt = ""
+      if (link.hash && chapters.length) {
+        try {
+          const key = decodeURIComponent(link.hash.slice(1))
+          excerpt = chapters.find((chapter) => chapter.slug === key)?.name ?? ""
+        } catch {
+          // A stale or malformed fragment can still lead to the correct article.
+        }
+      }
+      results.push({ title, route, tags, rank: 0, excerpt, bodyTerm: "", hash: link.hash })
       continue
     }
     let rank = heading === phrase ? 0 : 1
@@ -71,7 +94,28 @@ export function matchNotes(
         continue
       }
       const index = content.indexOf(term)
-      if (index === -1) continue nextNote
+      if (index === -1) {
+        // The reader sees “σ-finite” but the body index keeps the original TeX.
+        // A label-only hit belongs to a heading, not a fabricated text range.
+        const chapter = chapters.find(
+          ({ folded }) =>
+            folded.includes(term) &&
+            terms.every(
+              (word) => folded.includes(word) || heading.includes(word) || labels.includes(word),
+            ),
+        )
+        if (chapter)
+          results.push({
+            title,
+            route,
+            tags,
+            rank: 2,
+            excerpt: chapter.name,
+            bodyTerm: "",
+            hash: "#" + encodeURIComponent(chapter.slug),
+          })
+        continue nextNote
+      }
       bodyTerms.push(term)
       if (term.length > bodyTerm.length) {
         rank = 3

@@ -9,8 +9,17 @@ export function listLink(href?: string) {
   ).find((link) => link.href === href)
 }
 
-export function focusListRow(row: HTMLElement, list?: Element | null) {
+export function focusListRow(row: HTMLElement, list?: Element | null, selection?: unknown) {
   row.focus({ preventScroll: true })
+  if (row instanceof HTMLInputElement && Array.isArray(selection)) {
+    const [start, end, direction] = selection
+    if (Number.isInteger(start) && Number.isInteger(end) && end <= row.value.length)
+      row.setSelectionRange(
+        start,
+        end,
+        direction === "backward" || direction === "forward" ? direction : "none",
+      )
+  }
   const rect = row.getBoundingClientRect()
   const pane = list?.contains(row) ? list.getBoundingClientRect() : undefined
   const top = pageScroller() === window ? 56 : 72
@@ -115,16 +124,7 @@ export function useListHistory<T extends object>(filters: T, restore: (saved: T)
           if (!row) return
           if (!row.closest(".note-collection") || !Number.isFinite(saved.top)) {
             if (document.activeElement !== document.body && !event) return
-            focusListRow(row, list)
-            if (row instanceof HTMLInputElement && Array.isArray(saved.selection)) {
-              const [start, end, direction] = saved.selection
-              if (Number.isInteger(start) && Number.isInteger(end) && end <= row.value.length)
-                row.setSelectionRange(
-                  start,
-                  end,
-                  direction === "backward" || direction === "forward" ? direction : "none",
-                )
-            }
+            focusListRow(row, list, saved.selection)
             return
           }
           // Visible excerpts can replace their estimated heights on the next paint.

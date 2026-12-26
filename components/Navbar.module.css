@@ -907,6 +907,7 @@
   flex-wrap: nowrap;
   gap: 12px;
   padding-inline: 12px;
+  scroll-padding-inline: 12px;
 }
 .finder[data-compact] li > a {
   min-height: 48px;

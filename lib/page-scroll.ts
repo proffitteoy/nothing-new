@@ -6,8 +6,10 @@ export const SCROLL_ROOT_ID = "app-scroll-root"
 // selections in this tab, and live DOM ranges for the mounted article alone.
 export type PagePosition = {
   top: number
+  horizontal?: Map<number, number>
   reading?: { position: ReadingPosition; width: number; font: string }
   match?: { term: string; index: number; top: number }
+  explorer?: { path: string; query: string; limit: number; href: string; top: number }
 }
 const scrollPositions = new Map<string, PagePosition>()
 
