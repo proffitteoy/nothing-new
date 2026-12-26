@@ -23,12 +23,25 @@ describe("anime collection helpers", () => {
       "#42",
       "https://bgm.tv/subject/42?x=3",
       "bangumi.tv/subject/42/",
+      "/anime#subject=42",
+      "https://nothing-new.cn/anime#subject=42",
       "https://chii.in/subject/42#info",
     ]) {
       assert.deepStrictEqual(searchAnime(works, query), [works[0]])
     }
     assert.deepStrictEqual(searchAnime(works, "other.bgm.tv/subject/42"), [])
+    assert.deepStrictEqual(searchAnime(works, "https://other.example/anime#subject=42"), [])
     assert.deepStrictEqual(searchAnime(works, "2024"), [works[0]])
+  })
+  test("a phrase matches one name or tag without crossing a field boundary", () => {
+    const items = [
+      { id: 1, name: "Star Journey", nameCn: "星之旅", tags: ["校园", "日常"] },
+      { id: 2, name: "Journey to a Star" },
+    ]
+    assert.deepStrictEqual(searchAnime(items, "star journey"), items)
+    assert.deepStrictEqual(searchAnime(items, "“Star Journey” 校园"), [items[0]])
+    assert.deepStrictEqual(searchAnime(items, '"Journey 星之旅"'), [])
+    assert.deepStrictEqual(searchAnime(items, '"校园 日常"'), [])
   })
   test("repeated searches pick up changed tags and titles on the same object", () => {
     const item = { id: 7, name: "First", tags: ["Café"] }
