@@ -1,3 +1,5 @@
+import { rememberOffset, scrollOffset } from "@/lib/page-scroll"
+
 // Work on a copy. Changing the live Range would move the reader's selection.
 function copyMath(event: ClipboardEvent, article: HTMLElement) {
   const selection = window.getSelection()
@@ -54,6 +56,9 @@ function copyMath(event: ClipboardEvent, article: HTMLElement) {
 
 // Quartz scrolls a table wrapper and the inner code node. In a paper
 // preview the table and pre themselves can be the scroll containers.
+export const readingPanes =
+  ".table-container, table, pre, pre > code, .katex-display, .katex:not(.katex-display > .katex, a *)"
+
 export function observeReadingOverflow(article: HTMLElement) {
   const observer = new ResizeObserver((entries) => {
     for (const { target } of entries) {
@@ -89,12 +94,9 @@ export function observeReadingOverflow(article: HTMLElement) {
       }
     }
   })
-  article
-    .querySelectorAll(
-      ".table-container, table, pre, pre > code, .katex-display, .katex:not(.katex-display > .katex, a *)",
-    )
-    .forEach((frame) => observer.observe(frame))
-  return observer
+  const panes = Array.from(article.querySelectorAll<HTMLElement>(readingPanes))
+  panes.forEach((frame) => observer.observe(frame))
+  return { panes, disconnect: () => observer.disconnect() }
 }
 
 // Keep controls inside each pre so the block positions used by reading history
@@ -103,6 +105,19 @@ export function enhanceArticle(article: HTMLElement) {
   const copy = (event: ClipboardEvent) => copyMath(event, article)
   if (article.querySelector(".katex-mathml")) document.addEventListener("copy", copy)
   const observer = observeReadingOverflow(article)
+  // Keep only the ordinal and offset, never a DOM node from a previous page.
+  const rememberPane = (event: Event) => {
+    const pane = event.target
+    if (!(pane instanceof HTMLElement)) return
+    const index = observer.panes.indexOf(pane)
+    if (index < 0) return
+    const entry = rememberOffset(scrollOffset())
+    if (pane.scrollLeft) {
+      entry.horizontal ??= new Map()
+      entry.horizontal.set(index, pane.scrollLeft)
+    } else entry.horizontal?.delete(index)
+  }
+  article.addEventListener("scroll", rememberPane, true)
   const bars = Array.from(article.querySelectorAll<HTMLElement>("pre > code")).map((code) => {
     const bar = document.createElement("span")
     bar.dataset.codeTools = code.dataset.language || "text"
@@ -148,6 +163,7 @@ export function enhanceArticle(article: HTMLElement) {
   })
   return () => {
     document.removeEventListener("copy", copy)
+    article.removeEventListener("scroll", rememberPane, true)
     observer.disconnect()
     bars.forEach((remove) => remove())
   }

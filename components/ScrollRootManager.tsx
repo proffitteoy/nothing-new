@@ -15,6 +15,7 @@ import {
   type PagePosition,
 } from "@/lib/page-scroll"
 import { clearMatch, restoreArticleMatch, revealMatch } from "./notes/article-match"
+import { readingPanes } from "./notes/article"
 
 let pendingMatch: { path: string; target: string | ReadingPosition } | null = null
 
@@ -58,6 +59,12 @@ function focusChapter(target: HTMLElement) {
 function restorePosition(root: Window | HTMLElement, entry?: PagePosition) {
   const previous = entry?.top
   const article = document.getElementById("main-content")
+  if (article && entry?.horizontal?.size) {
+    const panes = article.querySelectorAll<HTMLElement>(readingPanes)
+    for (const [index, left] of entry.horizontal) {
+      if (panes[index]) panes[index].scrollLeft = left
+    }
+  }
   if (article && entry?.reading) {
     const { position, width, font } = entry.reading
     if (
