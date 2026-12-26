@@ -1,4 +1,4 @@
-import { foldSearchText, matchingDetails, searchTerms, siteSearchLink } from "./search"
+import { foldSearchText, matchingDetails, pastedLink, searchTerms, siteSearchLink } from "./search"
 import type { NoteArtifact } from "./notes/types"
 import type { PaperReport } from "./papers"
 
@@ -85,21 +85,30 @@ export function paperLinks(paper: ZoteroPaper) {
   }
 }
 
-export function paperCitation(paper: ZoteroPaper) {
-  const { doi, arxiv } = paperLinks(paper)
-  const link = doi ?? arxiv ?? (paper.url && /^https?:\/\//i.test(paper.url) ? paper.url : "")
+export function citationHeading(paper: ZoteroPaper) {
   const byline = [paper.authors.join(", "), paper.year && "(" + paper.year + ")"]
     .filter(Boolean)
     .join(" ")
   const sentence = (s: string) => (!s || /[.!?。！？]$/.test(s) ? s : s + ".")
-  return [sentence(byline), sentence(paper.title), link].filter(Boolean).join(" ").trim()
+  return [sentence(byline), sentence(paper.title)].filter(Boolean).join(" ").trim()
+}
+
+export function paperCitation(paper: ZoteroPaper) {
+  const { doi, arxiv } = paperLinks(paper)
+  const link = doi ?? arxiv ?? (paper.url && /^https?:\/\//i.test(paper.url) ? paper.url : "")
+  return [citationHeading(paper), link].filter(Boolean).join(" ")
+}
+
+export function citationQuery(query: string) {
+  const heading = query.trim().replace(/\s+https?:\/\/\S+$/i, "")
+  return /[.!?。！？]$/u.test(heading) ? foldSearchText(heading.replace(/\s+/g, " ")) : ""
 }
 
 export function publicPaperRefs(paper: LibraryPaper) {
   return paper.refs.filter((ref) => ref.startsWith("doi:") || ref.startsWith("arxiv:"))
 }
 
-export function paperSearchText(paper: LibraryPaper) {
+function paperSearchText(paper: LibraryPaper) {
   return [
     paper.title,
     ...paper.authors,
@@ -118,9 +127,17 @@ export function paperSearchRef(query: string, link = siteSearchLink(query)) {
     const ref = key && normalizePaperRef(key)
     return ref?.startsWith("arxiv:") || ref?.startsWith("doi:") ? ref : null
   }
-  const input = query
-    .normalize("NFKC")
-    .trim()
+  const value = pastedLink(query).normalize("NFKC")
+  // Only a standalone, final DOI/arXiv URL can identify a pasted citation.
+  // Never follow URLs in the pasted text or extract IDs from foreign query strings.
+  const cited = value.match(/[.!?。！？]\s+(https?:\/\/\S+)$/i)
+  if (cited) {
+    // A pasted bibliography must not silently select just its final entry.
+    if (/https?:\/\//i.test(value.slice(0, cited.index))) return null
+    const ref = normalizePaperRef(cited[1])
+    return ref?.startsWith("doi:") || ref?.startsWith("arxiv:") ? ref : null
+  }
+  const input = value
     .replace(/^(?=(?:(?:www\.)?arxiv\.org|(?:dx\.)?doi\.org)\/)/i, "https://")
     .replace(/^arxiv:\s*/i, "arxiv:")
     .replace(/[?#].*$/, "")
@@ -134,14 +151,22 @@ export function createPaperSearch(query: string) {
   if (link?.route === "/papers" && !ref) {
     if (!link.hash.startsWith("#paper=")) return () => false
     const target = new URLSearchParams(link.hash.slice(1)).get("paper")
-    return (_text: string, id?: string) => !!target && target === id
+    return (item: LibraryPaper | string) =>
+      typeof item !== "string" && !!target && target === item.id
   }
   // Match the entire canonical identifier, even if another paper shares its prefix.
-  if (ref) return (text: string) => text.split(/\s+/).includes(ref)
+  if (ref)
+    return (item: LibraryPaper | string) =>
+      typeof item !== "string" && publicPaperRefs(item).includes(ref)
   const terms = searchTerms(query)
   if (!terms.length) return () => true
-  return (text: string) => {
-    const folded = foldSearchText(text)
+  const citation = citationQuery(query)
+  return (item: LibraryPaper | string) => {
+    // A citation is an exact lookup. Its punctuation must not join otherwise
+    // separate author, year and title fields for ordinary phrase searches.
+    if (citation && typeof item !== "string" && citationQuery(citationHeading(item)) === citation)
+      return true
+    const folded = foldSearchText(typeof item === "string" ? item : paperSearchText(item))
     return terms.every((term) => folded.includes(term))
   }
 }
@@ -153,7 +178,7 @@ export function searchReadPapers(papers: LibraryPaper[], query: string) {
   const exact: LibraryPaper[] = []
   const others: LibraryPaper[] = []
   for (const paper of papers) {
-    if (!matches(paperSearchText(paper), paper.id)) continue
+    if (!matches(paper)) continue
     if (
       foldSearchText(paper.title) === phrase ||
       paper.authors.some((author) => foldSearchText(author) === phrase)
@@ -185,7 +210,7 @@ export function weeklyPapers(library: LibraryPaper[], query: string, date?: stri
   const entries = []
   let total = 0
   for (const paper of library) {
-    if (!paper.reports.length || (matches && !matches(paperSearchText(paper), paper.id))) continue
+    if (!paper.reports.length || (matches && !matches(paper))) continue
     total++
     for (const day of new Set(paper.reports.map((report) => report.date))) {
       counts.set(day, (counts.get(day) ?? 0) + 1)
@@ -339,9 +364,12 @@ export function yearlyPapers(library: LibraryPaper[], query: string, year: strin
   const entries = []
   let total = 0
   for (const paper of library) {
-    if (paper.readingStatus !== "read" || (matches && !matches(paperSearchText(paper), paper.id)))
-      continue
+    if (paper.readingStatus !== "read") continue
     const key = paper.year || "年份不详"
+    // A selected year must remain available in both the mobile select and
+    // the year list, even when typing filters out its final paper.
+    if (key === year && !counts.has(key)) counts.set(key, 0)
+    if (matches && !matches(paper)) continue
     counts.set(key, (counts.get(key) ?? 0) + 1)
     total++
     if (!year || year === key) entries.push({ paper, date: paper.reports[0]?.date })

@@ -1,7 +1,7 @@
 import { getAnimeTitle, type AnimeItem } from "./anime/schema"
 import { matchNotes, type NoteSearch } from "./notes/search"
 import type { ReadingPosition } from "./notes/reading"
-import { paperSearchRef } from "./paper-library"
+import { citationQuery, paperSearchRef } from "./paper-library"
 import { requestTimeout } from "./request-timeout"
 import { animeSubjectId, foldSearchText, searchTerms, siteSearchLink } from "./search"
 
@@ -17,7 +17,7 @@ const prefixes = {
 export const searchGroups = ["全部", "笔记", "杂谈", "论文", "番剧", "友链", "项目", "关于"]
 
 export type DirectoryItem = { title: string; info: string; href: string } & (
-  | { label: "论文"; refs: string[] }
+  | { label: "论文"; refs: string[]; citation?: string }
   | { label: Exclude<keyof typeof prefixes, "论文"> }
 )
 
@@ -40,7 +40,8 @@ function validRow(value: unknown): value is DirectoryItem {
     row.href.startsWith(prefix) &&
     row.href.length > prefix.length &&
     (row.label !== "论文" ||
-      (Array.isArray(row.refs) &&
+      ((row.citation === undefined || typeof row.citation === "string") &&
+        Array.isArray(row.refs) &&
         row.refs.every((ref) => typeof ref === "string" && /^(doi|arxiv):.+/.test(ref))))
   )
 }
@@ -104,12 +105,20 @@ export function searchSite(
   const phrase = words.join(" ")
   const link = siteSearchLink(query)
   const ref = paperSearchRef(query, link)
+  const citation = citationQuery(query)
   const subject = animeSubjectId(words)
   const matches: (SearchHit & { rank: number })[] = []
   if (words.length) {
     for (const { row, name, info, names } of directory) {
       if (row.label === "论文" && ref) {
         if (row.refs.includes(ref)) matches.push({ ...row, rank: 0 })
+      } else if (
+        citation &&
+        row.label === "论文" &&
+        row.citation &&
+        citationQuery(row.citation) === citation
+      ) {
+        matches.push({ ...row, rank: 0 })
       } else if (row.label === "番剧" && subject !== null) {
         if (row.href === "/anime#subject=" + subject) matches.push({ ...row, rank: 0 })
       } else if (link) {
