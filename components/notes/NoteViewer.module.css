@@ -1,0 +1,133 @@
+.trigger {
+  flex: none;
+}
+:global(.note-native-shell):not(:has(:global(#main-content .katex-mathml))) .trigger {
+  display: none;
+}
+.viewer {
+  position: fixed;
+  inset: 0;
+  width: min(900px, 100vw - 24px);
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--site-line);
+  border-radius: 8px;
+  background: var(--site-surface);
+  color: var(--site-ink);
+  font: 15px/1.5 var(--journal-ui);
+  box-shadow: 0 18px 72px #0a25353d;
+  overscroll-behavior: contain;
+}
+.viewer::backdrop {
+  background: #0a1f2a99;
+}
+.sheet {
+  padding: 4px 16px 8px;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.bar strong {
+  margin-right: auto;
+  color: var(--page-heading);
+}
+.bar :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-inline: 8px;
+  min-height: 44px;
+  color: var(--site-accent);
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.bar .locate,
+.bar span + * {
+  margin-left: auto;
+}
+.bar span {
+  font-size: 13px;
+  color: var(--journal-rust);
+}
+.actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.actions > span {
+  margin-right: auto;
+}
+.viewer .stage {
+  display: flex;
+  width: 100%;
+  scroll-behavior: auto;
+  height: clamp(130px, 32dvh, 350px);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 22px;
+  border-block: 1px solid var(--site-line);
+  background: var(--journal-canvas);
+}
+.stage > * {
+  flex: none;
+  margin: auto;
+  max-width: none;
+  width: max-content;
+}
+.stage > :global(.katex) {
+  min-width: min-content;
+  max-width: var(--formula-width);
+  white-space: normal;
+  text-wrap: balance;
+  text-align: center;
+}
+.stage > :global(.katex) > :global(.katex-html) {
+  display: block;
+  position: relative;
+}
+.viewer .photo {
+  height: max(160px, 100dvh - 188px);
+}
+.photo img {
+  height: auto;
+  width: auto;
+  user-select: none;
+}
+.photo[data-zoomed] img {
+  cursor: grab;
+}
+.photo[data-zoomed]:active {
+  cursor: grabbing;
+}
+.viewer textarea {
+  display: block;
+  width: 100%;
+  height: clamp(78px, 18dvh, 190px);
+  padding: 12px;
+  resize: vertical;
+  border: 1px solid var(--site-line);
+  border-radius: 4px;
+  background: var(--journal-canvas);
+  font:
+    15px/1.65 Consolas,
+    monospace;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 450px) {
+  .viewer .stage:not(.photo) {
+    height: max(76px, 100dvh - 258px);
+  }
+}
+@media (max-width: 570px) {
+  .sheet {
+    padding-inline: 8px;
+  }
+  .viewer textarea {
+    font-size: 16px;
+  }
+}

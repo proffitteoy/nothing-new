@@ -31,6 +31,15 @@ function ExplorerFolder({ node, currentPath }: { node: NoteTreeNode; currentPath
           <span className="truncate">{node.title}</span>
         </summary>
         <ul className="ml-2.5 border-l border-[var(--site-line)] pl-1 lg:ml-[0.9rem] lg:pl-2">
+          {!open && (
+            <noscript>
+              <li>
+                <a href={node.path} className="inline-block py-2 text-[var(--site-accent)]">
+                  浏览{node.title}目录
+                </a>
+              </li>
+            </noscript>
+          )}
           {open &&
             node.children?.map((child) => (
               <ExplorerNode

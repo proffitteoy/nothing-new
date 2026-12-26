@@ -129,10 +129,10 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
   }, [isMobileMenuOpen, rawRotation])
 
   const navLinks = navigationLinks.filter((link) => !mobileDevice || link.href !== "/projects")
+  // The static 404 shell sees /_not-found on the server and the requested
+  // path on the client. Wait for hydration before adding the active marker.
   const isCurrent = (link: (typeof navigationLinks)[number]) =>
-    link.name === "笔记"
-      ? pathname === "/blog" || pathname.startsWith("/blog/")
-      : pathname === link.href || pathname.startsWith(`${link.href}/`)
+    device !== null && (pathname === link.href || pathname.startsWith(`${link.href}/`))
 
   const [finding, setFinding] = useState(false)
   useEffect(() => {
@@ -165,6 +165,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
       data-site-ui
       className={pathname === "/" ? styles.windowSearch : styles.openSearch}
       aria-label="站内搜索"
+      disabled={device === null}
       aria-haspopup="dialog"
       title="站内搜索 (Ctrl K)"
       aria-keyshortcuts="Control+k Meta+k"

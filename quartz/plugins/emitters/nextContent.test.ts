@@ -6,9 +6,8 @@ import { describe, it } from "node:test"
 import type { Root } from "hast"
 import { unified } from "unified"
 import remarkParse from "remark-parse"
-import remarkMath from "remark-math"
 import remarkRehype from "remark-rehype"
-import rehypeKatex from "rehype-katex"
+import { toHtml } from "hast-util-to-html"
 import { VFile } from "vfile"
 
 import nextConfig from "../../../next.config"
@@ -16,6 +15,9 @@ import type { BuildCtx } from "../../util/ctx"
 import type { FilePath, FullSlug, SimpleSlug } from "../../util/path"
 import type { NoteArtifact } from "../../../lib/notes/types"
 import type { ProcessedContent } from "../vfile"
+import { Latex } from "../transformers/latex"
+import { Description } from "../transformers/description"
+import { GitHubFlavoredMarkdown } from "../transformers/gfm"
 import {
   NextContentArtifacts,
   buildNextImageUrl,
@@ -50,6 +52,12 @@ it("emits one public search index and resolves aliases, backlinks and paper link
       }),
     ]
     const target = note("math/原文")
+    target[0].children.push({
+      type: "element",
+      tagName: "h2",
+      properties: { id: "标题" },
+      children: [],
+    })
     target[1].data.aliases = ["旧名" as FullSlug]
     const source = note("misc/随想")
     source[1].data.links = ["旧名", "math/原文"] as SimpleSlug[]
@@ -59,6 +67,26 @@ it("emits one public search index and resolves aliases, backlinks and paper link
       properties: { "data-slug": "旧名", href: "../旧名#标题" },
       children: [{ type: "text", value: "doi:10.1234/ABC" }],
     })
+    for (const [slug, label] of [
+      ["旧名", "章节已改名"],
+      ["math", "目录链接"],
+      ["未发布", "引用文字"],
+      ["F:/example/file.py", "file.py"],
+    ]) {
+      source[0].children.push({
+        type: "element",
+        tagName: "a",
+        properties: { "data-slug": slug, href: "../" + slug + "#失效" },
+        children: [{ type: "text", value: label }],
+      })
+    }
+    source[0].children.push(
+      { type: "element", tagName: "table", properties: {}, children: [] },
+      { type: "element", tagName: "img", properties: { src: "../图片/图.png" }, children: [] },
+    )
+    const pipeline = mathPipeline()
+    const equations = await pipeline.run(pipeline.parse("$$\nx^2\n$$\n\n$$\nx^2\n$$"))
+    source[0].children.push(...equations.children)
     const emit = async () => {
       const paths: string[] = []
       for await (const file of await NextContentArtifacts().emit(ctx, [source, target]))
@@ -76,6 +104,21 @@ it("emits one public search index and resolves aliases, backlinks and paper link
     const body = await read(path.join(".quartz-cache/next", article.file))
     assert.deepEqual(body.paperRefs, ["doi:10.1234/abc"])
     assert.match(body.html, /href="\/blog\/math\/原文#标题"/)
+    assert.match(body.html, /href="\/blog\/math\/原文">章节已改名/)
+    assert.match(body.html, /href="\/blog\/math">目录链接/)
+    assert.match(body.html, /<span>引用文字<\/span><span>file\.py<\/span>/)
+    assert.doesNotMatch(body.html, /失效|未发布|F:\/example/)
+    assert.match(body.html, /<div class="table-container"><table><\/table><\/div>/)
+    assert.match(body.html, /data-original="\/quartz-assets\/content\/图片\/图.png"/)
+    assert.match(body.html, /id="fig-[a-f0-9]{12}"/)
+    const ids = (html: string) => Array.from(html.matchAll(/id="(eq-[^"]+)"/g), (m) => m[1])
+    const [first, second] = ids(body.html)
+    assert.match(first, /^eq-[a-f0-9]{12}$/)
+    assert.equal(second, first + "-2")
+    source[0].children.unshift(...(await pipeline.run(pipeline.parse("$$\ny^2\n$$"))).children)
+    await emit()
+    const edited = await read(path.join(".quartz-cache/next", article.file))
+    assert.deepEqual(ids(edited.html).slice(1), [first, second])
     assert.equal(body.textLength, 4)
     const { backlinks }: NoteArtifact = await read(path.join(".quartz-cache/next", original.file))
     assert.deepEqual(
@@ -93,8 +136,63 @@ it("emits one public search index and resolves aliases, backlinks and paper link
   }
 })
 
+function mathPipeline() {
+  return unified()
+    .use(remarkParse)
+    .use(Latex().markdownPlugins!({} as BuildCtx))
+    .use(remarkRehype)
+    .use(Latex().htmlPlugins!({} as BuildCtx))
+}
+
+it("keeps semantic math and a single TeX source for inline and display expressions", async () => {
+  const pipeline = mathPipeline()
+  const source = "令 $x<y$，则\n\n$$\n\\frac{x}{y} < 1\n$$"
+  const html = toHtml(await pipeline.run(pipeline.parse(source)))
+  assert.equal(html.match(/<math\b/g)?.length, 2)
+  assert.equal(html.match(/<annotation encoding="application\/x-tex">/g)?.length, 2)
+  assert.match(html, /<mfrac>/)
+  assert.match(html, /\\frac\{x\}\{y\} (?:&#x3C;|&lt;) 1<\/annotation>/)
+  assert.equal(html.match(/class="katex-html" aria-hidden="true"/g)?.length, 2)
+})
+
+it("keeps TeX on opening fences, including in quotes, and skips empty displays", async () => {
+  const pipeline = mathPipeline()
+  const source = "$$a=b\n$$\n\n> $$\\alpha +\n> \\beta\n> $$\n\n$$\n\n$$\n\n末行"
+  const html = toHtml(await pipeline.run(pipeline.parse(source)))
+  assert.equal(html.match(/class="katex-display"/g)?.length, 2)
+  assert.match(html, />a=b<\/annotation>/)
+  assert.match(html, />\\alpha \+\n\\beta<\/annotation>/)
+  assert.match(html, /<p>末行<\/p>/)
+})
+
+it("keeps numbered Chinese headings, sentence boundaries and unescaped symbols in metadata", async () => {
+  const desc = Description({ descriptionLength: 23 })
+  const processor = unified()
+    .use(remarkParse)
+    .use(remarkRehype)
+    .use(desc.htmlPlugins!({} as BuildCtx))
+  const file = new VFile("## 1. 定理\n\n令 $x<y$，则成立。这一段比摘要的字数限制更长。")
+  await processor.run(processor.parse(file), file)
+  assert.equal(file.data.description, "1. 定理 令 $x<y$，则成立。")
+  assert.match(file.data.text ?? "", /x&lt;y/)
+  file.data.frontmatter = { title: "标题", tags: [], description: "指定的摘要" }
+  await processor.run(processor.parse(file), file)
+  assert.equal(file.data.description, "指定的摘要")
+})
+
+it("gives the heading link an accessible name and native keyboard focus", async () => {
+  const parser = unified()
+    .use(remarkParse)
+    .use(remarkRehype)
+    .use(GitHubFlavoredMarkdown().htmlPlugins!({} as BuildCtx))
+  const html = toHtml(await parser.run(parser.parse("### 定理及证明")))
+  assert.match(html, /aria-label="定位到「定理及证明」"/)
+  assert.match(html, /href="#定理及证明"/)
+  assert.doesNotMatch(html, /role="anchor"|tabindex="-1"|<a[^>]*aria-hidden/)
+})
+
 it("keeps the original TOC anchors and renders heading math without nested links", async () => {
-  const pipeline = unified().use(remarkParse).use(remarkMath).use(remarkRehype).use(rehypeKatex)
+  const pipeline = mathPipeline()
   const tree = await pipeline.run(pipeline.parse("### [条件](/ref) $\\sigma\\text{-finite}$"))
   const heading = tree.children[0]
   assert.ok(heading.type === "element")
@@ -156,6 +254,12 @@ describe("Next content artifact routes", () => {
   })
 
   it("encodes Chinese and spaces once in responsive image URLs", () => {
+    const src = resolveNoteCover("math/example", "../图片/x^p+a@b.png")!
+    assert.equal(src, "/quartz-assets/content/图片/x^p%2Ba%40b.png")
+    assert.equal(resolveNoteCover("math/example", "../图片/x%5Ep%2Ba%40b.png"), src)
+    const url = new URL(buildNextImageUrl(src, 640), "https://notes.invalid")
+    assert.equal(url.searchParams.get("url"), src)
+    assert.equal(decodeURIComponent(src), "/quartz-assets/content/图片/x^p+a@b.png")
     assert.equal(
       buildNextImageUrl("/quartz-assets/content/图片/表 一.png", 640),
       "/_next/image?url=%2Fquartz-assets%2Fcontent%2F%E5%9B%BE%E7%89%87%2F%E8%A1%A8%20%E4%B8%80.png&w=640&q=75",
@@ -213,7 +317,7 @@ describe("Next content artifact routes", () => {
 
 describe("Rendered collection excerpts", () => {
   async function rendered(markdown: string) {
-    const processor = unified().use(remarkParse).use(remarkMath).use(remarkRehype).use(rehypeKatex)
+    const processor = mathPipeline()
     return (await processor.run(processor.parse(markdown))) as Root
   }
 

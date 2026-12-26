@@ -16,6 +16,7 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
   const cover =
     note.section === "chatter" && note.cover?.startsWith("/chatter-covers/") ? note.cover : null
   const manifest = await getNoteManifest()
+  const inFolder = manifest.folders[note.section].includes(parent)
   const { previous, next } = noteNeighbors(manifest.trees[note.section], note.route)
 
   const toc = note.toc.length > 0 && (
@@ -95,7 +96,7 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
                   >
                     {sectionTitle}
                   </Link>
-                  {manifest.folders[note.section].includes(parent) && (
+                  {inFolder && (
                     <Link
                       href={parent}
                       prefetch={false}
@@ -111,7 +112,17 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
                       {note.tags.map((tag) => (
                         <li key={tag} className="flex items-center gap-1 [overflow-wrap:anywhere]">
                           <Hash size={13} aria-hidden="true" />
-                          {tag}
+                          {inFolder ? (
+                            <Link
+                              className="hover:underline"
+                              prefetch={false}
+                              href={parent + "?tag=" + encodeURIComponent(tag)}
+                            >
+                              {tag}
+                            </Link>
+                          ) : (
+                            tag
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -144,7 +155,9 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
                 id="main-content"
                 tabIndex={-1}
                 className="popover-hint min-w-0 max-w-full overflow-x-hidden [overflow-wrap:anywhere] [&_.table-container]:max-w-full [&_.table-container]:overflow-x-auto [&_pre]:max-w-full [&_pre]:overflow-x-auto"
-                dangerouslySetInnerHTML={{ __html: note.html }}
+                dangerouslySetInnerHTML={{
+                  __html: note.html.trim() ? note.html : "<p>这篇笔记暂时没有正文。</p>",
+                }}
               />
             </div>
 

@@ -205,7 +205,7 @@ thead {
   font-weight: revert;
   margin-bottom: 0;
 
-  article > & > a[role="anchor"] {
+  article > & > a[data-heading-link] {
     color: var(--dark);
     background-color: transparent;
   }
@@ -217,7 +217,7 @@ h3,
 h4,
 h5,
 h6 {
-  &[id] > a[href^="#"] {
+  &[id] > a[data-heading-link] {
     margin: 0 0.5rem;
     opacity: 0;
     transition: opacity 0.2s ease;
@@ -226,11 +226,12 @@ h6 {
     user-select: none;
   }
 
-  &[id]:hover > a {
+  &[id]:hover > a[data-heading-link],
+  &[id] > a[data-heading-link]:focus-visible {
     opacity: 1;
   }
 
-  &:not([id]) > a[role="anchor"] {
+  &:not([id]) > a[data-heading-link] {
     display: none;
   }
 }
@@ -328,7 +329,7 @@ pre {
         margin-right: 1rem;
         display: inline-block;
         text-align: right;
-        color: rgba(115, 138, 148, 0.6);
+        color: var(--gray);
       }
     }
 

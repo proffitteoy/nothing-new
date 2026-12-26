@@ -590,6 +590,31 @@
     content: none;
   }
 }
+/* Keep ordinary navigation links available when the wheel cannot run. */
+@media (scripting: none) {
+  .openSearch,
+  .windowSearch,
+  .mobile {
+    display: none;
+  }
+}
+@media (scripting: none) and (max-width: 767px) {
+  .header:not([data-room]) .brand,
+  .desktopLink[href="/projects"] {
+    display: none;
+  }
+  .desktopInner {
+    padding-inline: 4px;
+  }
+  .desktopLinks {
+    width: 100%;
+    display: flex;
+    justify-content: space-evenly;
+  }
+  .desktopLink {
+    padding-inline: 4px;
+  }
+}
 .finder {
   position: fixed;
   inset: clamp(24px, 13vh, 146px) 0 auto;

@@ -129,6 +129,96 @@ def check_search(browser):
     print("PASS search: partial failure, retry, exact paper/anime identifiers and encoded friend links", flush=True)
 
 
+def check_note_content(browser):
+    context = browser.new_context(viewport={"width": 320, "height": 640}, has_touch=True,
+                                  is_mobile=True, reduced_motion="reduce")
+    page = test_page(context)
+    visit(page, "/blog/math/Fubini-Tonelli定理")
+    page.wait_for_function("history.scrollRestoration === 'manual'")
+    expression = page.locator("#main-content .katex-display").first
+    tex = expression.locator("annotation").text_content()
+    assert tex and "\\int" in tex
+    copied = page.locator("#main-content p:has(br):has(.katex)").first.evaluate("""p => {
+        const range = new Range()
+        range.selectNodeContents(p)
+        const selection = getSelection()
+        selection.removeAllRanges()
+        selection.addRange(range)
+        const event = new ClipboardEvent('copy', {clipboardData: new DataTransfer(), cancelable: true})
+        document.dispatchEvent(event)
+        const kept = selection.getRangeAt(0).startContainer === p
+        selection.removeAllRanges()
+        return [event.clipboardData.getData('text/plain'), event.clipboardData.getData('text/html'), kept]
+    }""")
+    assert "$" in copied[0] and "\n\n" not in copied[0]
+    assert "<math" in copied[1] and "katex-html" not in copied[1] and copied[2]
+    page.get_by_role("button", name="专注阅读").tap()
+    expression.locator(".base").first.tap()
+    viewer = page.get_by_role("dialog", name="查看公式")
+    expect(viewer.get_by_label("LaTeX 源码")).to_have_value(tex)
+    assert viewer.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.evaluate("""Object.defineProperty(navigator, 'clipboard', {value: {
+        writeText: async () => { throw Error("clipboard blocked") }
+    }})""")
+    viewer.get_by_role("button", name="复制 LaTeX").tap()
+    expect(viewer.get_by_role("status")).to_contain_text("手动复制")
+    assert viewer.locator("textarea").evaluate("el => el.selectionEnd - el.selectionStart === el.value.length")
+    viewer.get_by_role("button", name="复制链接").tap()
+    link = viewer.get_by_label("定位链接")
+    expect(link).to_be_visible()
+    assert link.input_value() == page.evaluate("location.origin + location.pathname") + "#" + expression.get_attribute("id")
+    assert link.evaluate("el => el.selectionEnd - el.selectionStart === el.value.length")
+    page.keyboard.press("Escape")
+    expect(viewer).to_be_hidden()
+    expect(page.get_by_role("button", name="专注阅读")).to_have_attribute("aria-pressed", "true")
+
+    step = page.locator("#main-content .callout li").filter(has_text="如果发现其中一个积分").first
+    step.evaluate("el => scrollBy(0, el.getBoundingClientRect().top - 106)")
+    page.get_by_role("button", name="字号", exact=True).tap()
+    for _ in range(3):
+        page.get_by_role("button", name="放大字号").tap()
+    assert abs(step.bounding_box()["y"] - 106) < 15
+    page.get_by_role("button", name="默认", exact=True).tap()
+    page.keyboard.press("Escape")
+
+    page.locator(".journal-entry-head").get_by_role("link", name="分析", exact=True).tap()
+    expect(page.get_by_label("按标签筛选")).to_have_value("分析")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    search = page.get_by_role("textbox", name="搜索本目录")
+    search.fill("Fubini")
+    page.get_by_role("button", name="只看标题").tap()
+    expect(page.locator(".note-collection .note-card-excerpt:visible")).to_have_count(0)
+    page.locator(".note-collection").get_by_role("link").filter(has_text="Fubini-Tonelli定理").first.tap()
+    expect(page.locator("#main-content")).to_be_visible()
+    page.go_back()
+    expect(search).to_have_value("Fubini")
+    expect(page.get_by_role("button", name="显示摘要")).to_be_visible()
+
+    visit(page, "/chatter/script/讨论班板书截屏")
+    original = page.get_by_role("button", name="放大插图 1", exact=True)
+    original.press("Enter")
+    gallery = page.get_by_role("dialog", name="查看插图")
+    expect(gallery.locator("img")).to_be_visible()
+    gallery.locator("img").evaluate("img => img.decode()")
+    gallery.get_by_text("1:1", exact=True).tap()
+    stage = gallery.get_by_role("region", name="插图预览")
+    assert stage.evaluate("""el => el.scrollWidth > el.clientWidth &&
+        Math.abs(el.scrollLeft * 2 + el.clientWidth - el.scrollWidth) <= 2""")
+    gallery.get_by_text("适应", exact=True).tap()
+    gallery.get_by_role("button", name="下一项").tap()
+    expect(gallery.locator("strong")).to_contain_text("2 /")
+    expect(gallery.get_by_role("button", name="复制链接")).to_be_visible()
+    gallery.get_by_role("button", name="关闭预览").tap()
+    expect(original).to_be_focused()
+    visit(page, "/chatter/数学建模/聚类")
+    frame = page.get_by_role("region", name="可横向滚动的表格").first
+    expect(frame).to_be_visible()
+    assert frame.evaluate("el => el.scrollWidth > el.clientWidth")
+    assert page.locator("#main-content").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    context.close()
+    print("PASS note content: TeX, copy fallback, folder history, gallery and tables", flush=True)
+
+
 def check_mobile_reading(browser):
     context = browser.new_context(viewport={"width": 320, "height": 568}, has_touch=True,
                                   is_mobile=True, reduced_motion="reduce")
@@ -248,6 +338,7 @@ def check_anime(browser):
 def check_navigation(browser):
     check_search(browser)
     check_mobile_reading(browser)
+    check_note_content(browser)
     check_anime(browser)
     context = browser.new_context(viewport={"width": 1440, "height": 900})
     page = test_page(context)
