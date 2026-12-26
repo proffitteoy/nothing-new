@@ -36,7 +36,8 @@ import { lifeObjects, projects, roomTargets, type RoomTarget } from "./projects"
 import { coffeeSteam, deskHit, findBooks, takeFromDesk, whiteboardInk, windowLights } from "./desk"
 import { bookshelf, printSpines, subject } from "./books"
 import styles from "./room.module.css"
-import CabinSounds, { type CabinSound } from "../../components/CabinSounds"
+import CabinSounds from "../../components/CabinSounds"
+import type { CabinSound } from "../../lib/cabin-audio"
 import { useHomeProjectState } from "../../components/HomeProjectNavigation"
 import { buildCabinWorld, clearRearWindow, floorOcclusion } from "../../lib/cabin-world"
 import { directWorldCamera, DESK_TARGET, OUTDOOR_FAR } from "../../lib/world-camera"
@@ -905,6 +906,12 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function playSound(detail: CabinSound) {
       scrollRoot?.dispatchEvent(new CustomEvent("home-sound", { detail }))
     }
+    let penTime = -Infinity
+    function liftPen() {
+      ink?.lift()
+      if (penTime !== -Infinity) playSound("lift")
+      penTime = -Infinity
+    }
     function syncInk() {
       setMarked(!!ink?.marked)
       setCanUndo(!!ink?.canUndo)
@@ -916,11 +923,15 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const color = penColor.current
       ink ??= whiteboardInk(scene, paper.current!)
       ink.draw(u, v, color, (color ? [4, 8, 14][tip.current] : 44) * pressure)
+      if (event.timeStamp - penTime >= 45) {
+        playSound(color ? "pen" : "eraser")
+        penTime = event.timeStamp
+      }
       syncInk()
     }
     function openBoard() {
       ink ??= whiteboardInk(scene, paper.current!)
-      ink.lift()
+      liftPen()
       highlight(null)
       if (hint.current) hint.current.hidden = true
       pad.current?.showModal()
@@ -940,8 +951,10 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         playSound("coffee")
       } else if (ink) {
         showInkTools()
-        if (action === "erase") ink.clear()
-        else ink[action]()
+        if (action === "erase") {
+          if (ink.marked) playSound("eraser")
+          ink.clear()
+        } else ink[action]()
         syncInk()
       }
       schedule()
@@ -952,7 +965,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       if (carried && !switchingBooks) return
       carried?.putBack()
       carried = takeFromDesk(mesh, book)
-      if (book) playSound("book")
+      if (book) playSound(switchingBooks ? "page" : "book")
       scene.add(carried.object, carried.shade)
       liftProgress = switchingBooks ? 1 : 0
       returning = false
@@ -1075,7 +1088,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           const item = roomHit()
           if (item && typeof item !== "string" && item.action === "draw")
             stroke(item.u, item.v, event)
-          else ink?.lift()
+          else liftPen()
           return
         }
         const distance = Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y)
@@ -1146,7 +1159,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
     function finishGesture() {
       if (pointerDown?.gesture === "draw") {
-        ink?.lift()
+        liftPen()
         showInkTools()
         delete canvas!.dataset.projectNavigationBlocked
       }
@@ -1244,7 +1257,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       putBack,
       openBoard,
       stroke,
-      lift: () => ink?.lift(),
+      lift: liftPen,
     }
     // Reduced-motion frames normally sleep. Refresh for clock and weather changes.
     const clockTimer = window.setInterval(() => {

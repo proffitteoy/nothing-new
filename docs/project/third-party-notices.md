@@ -8,10 +8,11 @@ title: 第三方代码与授权说明
 
 ## 观景窗和书房的自然声与互动音效
 
-- [风过林梢](../../public/home-window/leaves.mp3)、[檐雨远雷](../../public/home-window/rain.mp3)、[夏夜蛙鸣](../../public/home-window/night.mp3)和[山涧流水](../../public/home-window/brook.mp3)由 OpenAI Sound 根据文字描述生成，经 FFmpeg 剪辑、混音和首尾交叉淡化，制成各 32 秒的立体声 MP3。浏览器允许播放后，首次交互会自动带出本站自然声。窗前听风，雨天听檐雨，五月至九月的晴夜听蛙鸣，深入河谷听流水，进入书房时声音减弱。左下角可静音，也可单独关闭自然声、调整音量或固定曲目。偏好保存在当前浏览器中。
-- 观景窗的[拨水](../../public/home-window/water.mp3)与[水滴](../../public/home-window/ripple.mp3)、[鸟鸣](../../public/home-window/bird.mp3)与[啁啾](../../public/home-window/warble.mp3)分别轮换播放。书房里的[台灯开关](../../public/projects-room/lamp.mp3)、[倒咖啡](../../public/projects-room/coffee.mp3)和[翻书](../../public/projects-room/book.mp3)对应各自的物件。
-- 玻璃风铃由站点用 Web Audio 实时合成一次敲击的衰减声。自动模式下，停留在窗前时偶尔有风吹动风铃。播放音乐、关闭互动音效或静音时不自动敲响。
-- 七段互动音效由 OpenAI Sound 根据文字描述生成，经 FFmpeg 剪辑、混音、降噪和音量调整后转为单声道 MP3。所有音效随站点提供，播放时不请求第三方服务。
+- 六段自然声与十一段互动音效均由 OpenAI Sound 根据文字描述生成，使用 FFmpeg 与 NumPy 剪辑、混音、均衡并调整峰值。自然声为首尾交叉淡化的 32 秒立体声循环，互动音效以单声道存储，由 Web Audio 调整左右声像。所有 MP3 随站点提供，播放时无需访问声音生成服务。
+- 随景模式下，晴日听[风过林梢](../../public/home-window/leaves.mp3)，五月至九月的晴夜听[夏夜蛙鸣](../../public/home-window/night.mp3)。小雨、较强降雨和雪天分别使用[细雨敲窗](../../public/home-window/drizzle.mp3)、[檐雨远雷](../../public/home-window/rain.mp3)与[雪落松林](../../public/home-window/snow.mp3)。越接近河谷，[山涧流水](../../public/home-window/brook.mp3)越清晰。走回书桌时，窗外的高频和音量一起减弱。
+- 观景窗的[拨水](../../public/home-window/water.mp3)与[水滴](../../public/home-window/ripple.mp3)、[鸟鸣](../../public/home-window/bird.mp3)与[啁啾](../../public/home-window/warble.mp3)分别轮换播放。轻触[玻璃风铃](../../public/home-window/chime.mp3)可敲响它。随景模式下，停在窗前时风也会偶尔轻轻吹响它，播放音乐、关闭互动音效或静音时不会自动敲响。
+- 书房有[台灯开关](../../public/projects-room/lamp.mp3)、[倒咖啡](../../public/projects-room/coffee.mp3)、[取书](../../public/projects-room/book.mp3)、[翻阅](../../public/projects-room/page.mp3)、[白板笔](../../public/projects-room/pen.mp3)和[板擦](../../public/projects-room/eraser.mp3)。书写声随笔迹起停，不同物件的声音可以同时听到。
+- 浏览器允许播放后，首次交互会带出场景声。左下角可以静音场景、固定自然声、分别调节自然声与互动音效音量，或试听水声、鸟鸣和风铃。音乐可用时，面板会显示单独的音乐音量。偏好保存在当前浏览器。播放音乐时，场景声自动降低，音乐暂停、缓冲或调至零音量时恢复。
 
 ## 夏日观景窗与书房周边（2026-12-19）
 

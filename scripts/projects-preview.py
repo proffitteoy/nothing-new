@@ -66,10 +66,25 @@ if args.cabin_only:
         page.add_init_script("""
             Object.defineProperty(navigator,'userActivation',{value:{hasBeenActive:false}});
             window.clips=[];
+            const connect=AudioNode.prototype.connect;
+            AudioNode.prototype.connect=function(destination,...args){
+                if(destination === this.context.destination){
+                    window.meter=this.context.createAnalyser();
+                    connect.call(this,window.meter);
+                }
+                return connect.call(this,destination,...args);
+            };
+            window.peak=()=>{
+                const samples=new Float32Array(meter.fftSize);
+                meter.getFloatTimeDomainData(samples);
+                return Math.max(...samples.map(Math.abs));
+            };
             const start=AudioBufferSourceNode.prototype.start;
             AudioBufferSourceNode.prototype.start=function(...args){
                 const result=start.apply(this,args);
-                window.clips.push({loop:this.loop,seconds:this.buffer.duration});
+                const clip={loop:this.loop,seconds:this.buffer.duration,ended:false};
+                this.addEventListener('ended',()=>clip.ended=true);
+                window.clips.push(clip);
                 window.cabinContext=this.context;
                 return result;
             };
@@ -90,16 +105,21 @@ if args.cabin_only:
         page.wait_for_function("clips.length===2 && cabinContext.state==='running'")
         assert sorted(requests) == ['lamp.mp3', 'leaves.mp3'], requests
         assert page.evaluate("clips.filter(c=>c.loop && c.seconds===32).length") == 1
+        page.wait_for_function("clips.some(c=>!c.loop && c.seconds<0.3 && c.ended) && peak()>0.0001")
         page.mouse.click(345, 560)
         page.wait_for_function("clips.length===3")
         assert requests[-1] == 'coffee.mp3'
         page.mouse.click(1028, 418)
         page.wait_for_function("clips.length===4")
         assert requests[-1] == 'book.mp3'
+        page.wait_for_timeout(180)
+        assert page.evaluate("!clips[2].ended && clips[3].seconds<1"), 'Taking a book cut off the coffee'
         book = page.locator('dialog[data-book]')
         expect(book).to_have_attribute("data-book", "14")
         button('下一本').click()
         expect(book).to_have_attribute("data-book", "15")
+        page.wait_for_function("clips.length>=5")
+        assert requests[-1] == 'page.mp3'
         page.keyboard.press('PageUp')
         expect(book).to_have_attribute("data-book", "14")
         expect(page.locator("select:visible")).to_have_count(0)
@@ -108,7 +128,9 @@ if args.cabin_only:
         page.mouse.move(880, 236)
         page.mouse.down()
         page.mouse.move(932, 208, steps=6)
+        page.wait_for_function("clips.some(c=>c.loop && c.seconds<4)")
         page.mouse.up()
+        page.wait_for_function("clips.filter(c=>c.loop && c.seconds<4).every(c=>c.ended)")
         button("撤销").click()
         expect(button("重做")).to_be_enabled()
         page.keyboard.press("Control+y")
@@ -131,6 +153,28 @@ if args.cabin_only:
         assert download.value.path().read_bytes()[:4] == b"\x89PNG"
         page.keyboard.press("Escape")
         expect(pad).not_to_be_visible()
+        assert 'eraser.mp3' in requests
+        button("声音设置").click()
+        button("细雨敲窗").click()
+        page.wait_for_function("clips.filter(c=>c.loop && c.seconds===32).length===2")
+        button("夏夜蛙鸣").click()
+        page.wait_for_function("clips.filter(c=>c.loop && c.seconds===32).length===3")
+        button("关闭自然声").click()
+        page.wait_for_function("clips.every(c=>!c.loop || c.ended)", timeout=900)
+        page.wait_for_function("clips.every(c=>c.ended) && peak()===0")
+        fx = page.get_by_role('slider', name='互动音效音量')
+        fx.press('Home')
+        expect(button("听风铃")).to_be_disabled()
+        fx.press('End')
+        button("听风铃").click()
+        page.wait_for_function("peak()>0.001")
+        assert requests[-1] == 'chime.mp3'
+        button("互动音效").click()
+        page.wait_for_function("cabinContext.state==='closed'")
+        button("雪落松林").click()
+        page.wait_for_function("cabinContext.state==='running' && peak()>0.0001")
+        assert requests[-1] == 'snow.mp3'
+        button("关闭声音设置").click()
         button("静音").press("Enter")
         page.wait_for_function("cabinContext.state==='closed'")
         page.reload(wait_until='domcontentloaded')
@@ -141,6 +185,8 @@ if args.cabin_only:
         assert page.evaluate("clips.length===0")
         page.route("**/home-window/leaves.mp3", lambda r: r.fulfill(status=503))
         button("声音设置").click()
+        expect(fx).to_have_value('100')
+        expect(button("互动音效")).to_have_attribute("aria-pressed", "false")
         button("风过林梢").click()
         retry = button("未能播放 · 重试")
         expect(retry).to_be_visible()
