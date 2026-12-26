@@ -192,6 +192,13 @@ html[data-page-palette]:not([data-page-palette="projects"], [data-page-palette="
   flex-shrink: 0;
   width: clamp(112px, 12vw, 162px);
 }
+.journal-entry-head a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 32px;
+  min-height: 36px;
+  margin-block: -4px;
+}
 .journal-photo {
   position: relative;
   aspect-ratio: 1.65;
@@ -545,13 +552,67 @@ input[type="range"]::-webkit-slider-thumb {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.reading-tools [data-percent] {
+  padding-inline: 6px;
+  font: 13px/1.5 var(--journal-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--journal-rust);
+}
 .reading-tools button {
   display: inline-grid;
   place-items: center;
-  min-width: 40px;
-  min-height: 38px;
+  min-width: 44px;
+  min-height: 44px;
   cursor: pointer;
   color: var(--site-accent);
+}
+.reading-tools .reader-chapter {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.reader-chapter svg {
+  flex: none;
+}
+#reader-outline {
+  position: fixed;
+  inset: 50% 0 auto;
+  transform: translateY(-50%);
+  margin-inline: auto;
+  width: min(460px, 100% - 24px);
+  max-height: min(100dvh - 36px, 680px);
+  padding: 0 12px 12px;
+  scroll-padding-top: 52px;
+  overscroll-behavior: contain;
+  background: var(--site-surface);
+  border: 1px solid var(--site-line);
+  border-radius: 6px;
+  box-shadow: 0 8px 40px #16364730;
+}
+#reader-outline::backdrop {
+  background: #0b202743;
+}
+.reader-outline-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--site-surface);
+  border-bottom: 1px solid var(--site-line);
+  margin-bottom: 6px;
+}
+#reader-outline [data-outline] li:not(:last-child) {
+  margin-bottom: 2px;
+}
+#reader-outline [data-outline] a {
+  padding: 10px 8px;
+  min-height: 44px;
+  font-size: 16px;
+  line-height: 1.5;
 }
 .reading-tools button:is(:hover, [aria-pressed="true"]) {
   background: var(--core-selected);
@@ -570,16 +631,19 @@ input[type="range"]::-webkit-slider-thumb {
   padding: 12px;
   border: 1px solid var(--site-line);
 }
-.reading-tools [popovertarget] {
+.reading-tools [popovertarget="reader-type"] {
   anchor-name: --type-trigger;
 }
 #reader-type {
   position: fixed;
   inset: auto;
   position-anchor: --type-trigger;
-  position-area: bottom;
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-block;
   margin: 6px auto;
-  padding: 4px 10px;
+  gap: 8px;
+  padding: 4px 6px;
+  font-size: 16px;
   border: 1px solid var(--site-line);
   background: white;
   box-shadow: 0 5px 25px #16364724;
@@ -588,6 +652,9 @@ input[type="range"]::-webkit-slider-thumb {
 }
 #reader-type:popover-open {
   display: flex;
+}
+#reader-type button:nth-child(2) {
+  padding-inline: 12px;
 }
 @supports not (position-area: bottom) {
   #reader-type {
@@ -609,6 +676,14 @@ input[type="range"]::-webkit-slider-thumb {
 .note-native-shell #main-content {
   font-size: calc(17px + var(--reader-size, 0px));
 }
+/* Long inline equations also need their own scroll area at larger text sizes. */
+.note-native-shell #main-content .katex:not(.katex-display > .katex) {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.note-native-shell #main-content,
 .note-native-shell #main-content :is(h1, h2, h3, h4, h5, h6)[id] {
   scroll-margin-top: 64px;
 }
@@ -631,8 +706,27 @@ input[type="range"]::-webkit-slider-thumb {
   .reading-tools {
     top: 56px;
   }
+  .note-native-shell #main-content,
   .note-native-shell #main-content :is(h1, h2, h3, h4, h5, h6)[id] {
     scroll-margin-top: 110px;
+  }
+  .note-native-shell #main-content .callout {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 767px) and (max-height: 500px) {
+  .journal-entry-head {
+    padding-block: 0 10px;
+  }
+  .journal-entry-head h1 {
+    margin-top: 6px;
+    font-size: 24px;
+  }
+  .journal-entry-head .journal-sketch {
+    width: 76px;
+  }
+  .note-native-shell .quartz-note {
+    padding-top: 10px;
   }
 }
 @media print {
@@ -645,15 +739,15 @@ input[type="range"]::-webkit-slider-thumb {
   display: flex;
   align-items: stretch;
   min-width: 0;
+  min-height: 109px;
   overflow-x: auto;
   scrollbar-width: thin;
   padding: 4px 2px;
-  gap: 4px;
   background: linear-gradient(var(--site-line), var(--site-line)) 0 calc(100% - 32px) / 100% 1px
     no-repeat;
 }
 .anime-scores button {
-  min-width: 36px;
+  min-width: 40px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -665,9 +759,16 @@ input[type="range"]::-webkit-slider-thumb {
 .anime-scores button:focus-visible {
   outline-offset: -1px;
 }
+.anime-scores button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.anime-scores button:disabled i {
+  border-width: 0;
+}
 .anime-scores i {
   display: block;
-  width: 18px;
+  width: clamp(14px, 55%, 26px);
   margin-top: 3px;
   border-radius: 3px 3px 0 0;
   background: repeating-linear-gradient(-40deg, currentColor 0 2px, transparent 2px 4px);
@@ -682,22 +783,126 @@ input[type="range"]::-webkit-slider-thumb {
   height: 28px;
   padding-top: 4px;
 }
-.anime-scores button:is(:hover, [aria-pressed="true"]) {
+.anime-scores button:is(:enabled:hover, [aria-pressed="true"]) {
   color: var(--journal-rust);
 }
-.anime-scores button:is(:hover, [aria-pressed="true"]) i {
+.anime-scores button:is(:enabled:hover, [aria-pressed="true"]) i {
   background: currentColor;
 }
 @media (max-width: 950px) {
+  .anime-scores button {
+    flex: 1;
+    min-width: 24px;
+  }
+}
+@media (min-width: 600px) and (max-width: 950px) {
   .anime-masthead {
-    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .anime-masthead .journal-sketch {
+    width: 88px;
+  }
+  .anime-masthead > div:first-child {
+    min-width: 160px;
+  }
+  .anime-scores {
+    flex: 1;
+  }
+}
+@media (max-width: 599px) {
+  .anime-masthead {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    margin-bottom: 16px;
+  }
+  .anime-masthead .journal-sketch {
+    width: clamp(92px, 100vw - 224px, min(38vw, 200px));
   }
   .anime-scores {
     order: 1;
-    width: 100%;
+    grid-column: 1 / -1;
   }
-  .anime-scores button {
+  .anime-scores strong {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 767px) {
+  .anime-filters select {
+    min-width: 0;
+    font-size: 16px;
+  }
+}
+@media (min-width: 550px) and (max-width: 767px) {
+  .anime-filters {
+    gap: 12px;
+  }
+  .anime-filters label {
+    width: auto;
     flex: 1;
+    min-width: 220px;
+  }
+}
+@media (max-width: 549px) {
+  .anime-filters {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    column-gap: 10px;
+  }
+  .anime-filters label {
+    grid-column: 1 / -1;
+  }
+  .anime-filters:not(:has(button)) {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 539px) and (max-height: 680px) {
+  .anime-masthead {
+    padding-bottom: 4px;
+    margin-bottom: 8px;
+    row-gap: 6px;
+  }
+  .anime-masthead .journal-heading {
+    gap: 4px;
+  }
+  .anime-filters {
+    row-gap: 4px;
+    margin-bottom: 12px;
+  }
+  #watching-title {
+    margin-bottom: 12px;
+  }
+}
+@media (max-height: 600px) {
+  .journal-page[data-page-palette="anime"] {
+    padding-top: calc(var(--journal-start) - 12px);
+  }
+  .anime-masthead {
+    margin-bottom: 6px;
+    padding-bottom: 2px;
+    row-gap: 2px;
+  }
+  .anime-masthead .journal-sketch {
+    max-width: 132px;
+  }
+  .anime-masthead .journal-heading {
+    margin-top: 0;
+    gap: 6px;
+  }
+  .anime-masthead h1 {
+    font-size: 34px;
+  }
+  .anime-scores {
+    min-height: 100px;
+    padding-block: 0;
+    background-position: 0 calc(100% - 28px);
+  }
+  .anime-filters {
+    margin-bottom: 8px;
+  }
+  #watching-title {
+    margin-bottom: 6px;
+    font-size: 20px;
   }
 }
 
@@ -722,8 +927,8 @@ input[type="range"]::-webkit-slider-thumb {
   color: #885330;
 }
 .anime-print strong {
-  margin: 5% 10% 0;
-  font: 600 12cqw/1.36 var(--journal-display);
+  margin: 4% 6% 0;
+  font: 600 clamp(12px, 12cqw, 17px) / 1.36 var(--journal-display);
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -732,9 +937,9 @@ input[type="range"]::-webkit-slider-thumb {
 }
 .anime-print small {
   display: block;
-  padding-top: 10%;
+  padding-top: 7%;
   font:
-    italic 9cqw Georgia,
+    italic 12px Georgia,
     serif;
 }
 .anime-print svg {

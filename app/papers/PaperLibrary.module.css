@@ -89,6 +89,10 @@ main.page {
   padding: 0 12px 16px;
   font: 600 21px var(--journal-hand);
 }
+.yearSelect,
+.graphToggle {
+  display: none;
+}
 .issues button {
   display: flex;
   flex-wrap: wrap;
@@ -170,9 +174,9 @@ main.page {
 .entry {
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr) 18px;
-  gap: 14px;
+  gap: 10px;
   width: 100%;
-  padding: 18px 4px;
+  padding: 14px 4px;
   color: inherit;
   text-align: left;
   cursor: pointer;
@@ -210,17 +214,17 @@ main.page {
   margin-top: 7px;
   color: var(--site-muted);
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 14px;
-  margin-top: 7px;
+  gap: 4px 12px;
+  margin-top: 4px;
   color: var(--site-muted);
-  font-size: 11px;
-  line-height: 1.7;
+  font-size: 13px;
+  line-height: 1.5;
 }
 .badges:not(:has(span)) {
   display: none;
@@ -318,7 +322,7 @@ main.page {
   bottom: 13px;
   max-width: calc(100% - 32px);
   color: var(--site-muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   pointer-events: none;
 }
@@ -349,8 +353,8 @@ main.page {
 }
 .graphControls {
   position: absolute;
-  top: 14px;
-  left: 16px;
+  top: 6px;
+  left: 8px;
   display: flex;
   gap: 8px;
 }
@@ -358,12 +362,12 @@ main.page {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 36px;
+  min-height: 44px;
   padding: 6px 10px;
   border: 0;
   background: transparent;
   color: var(--site-muted);
-  font-size: 12px;
+  font-size: 14px;
   cursor: pointer;
 }
 .graphLegend {
@@ -409,7 +413,7 @@ main.page {
 }
 .folderTree {
   max-height: min(236px, 26dvh);
-  padding: 0 10px 10px;
+  padding: 0 6px 10px;
   overflow-y: auto;
 }
 .folderTree ul {
@@ -426,8 +430,7 @@ main.page {
 .folderSpacer {
   display: grid;
   place-items: center;
-  flex: 0 0 24px;
-  width: 24px;
+  flex: 0 0 34px;
   height: 34px;
   color: var(--site-muted);
 }
@@ -438,11 +441,11 @@ main.page {
 .allFolders {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 4px;
   min-width: 0;
   min-height: 34px;
   width: 100%;
-  padding: 6px 7px;
+  padding: 6px 2px;
   color: var(--site-ink);
   font-size: 13px;
   text-align: left;
@@ -462,7 +465,7 @@ main.page {
   flex-shrink: 0;
   margin-left: auto;
   color: var(--site-muted);
-  font-size: 11px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .folderName[aria-pressed="true"],
@@ -498,21 +501,21 @@ main.page {
 .folderPapers header > span {
   flex-shrink: 0;
   color: var(--site-muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 .folderPaperList {
   min-height: 0;
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 16px 16px;
+  padding: 0 12px 16px;
 }
 .folderPaperList > button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 14px;
   width: 100%;
-  gap: 6px 10px;
-  padding: 13px 0;
+  gap: 4px 6px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--site-line);
   color: var(--site-ink);
   text-align: left;
@@ -526,9 +529,9 @@ main.page {
   overflow-wrap: anywhere;
 }
 .folderPaperList > button > small {
-  grid-column: 1;
+  grid-column: 1 / -1;
   color: var(--site-muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -544,21 +547,24 @@ main.page {
 .page .preview > div {
   max-height: min(88dvh, 900px);
 }
-.page .preview article {
-  padding: 24px 28px 32px;
+.page .preview header {
+  padding-block: 4px;
 }
-.previewTitle {
+.page .preview article {
+  padding: 14px 28px 24px;
+}
+.page .preview .previewTitle {
   font-size: clamp(23px, 2.3vw, 29px);
-  margin-bottom: 22px;
-  padding-bottom: 22px;
+  margin: 0 0 12px;
+  padding-bottom: 10px;
 }
 .identifiers {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px 16px;
+  gap: 4px 16px;
   margin-top: 22px;
-  font-size: 13px;
-  line-height: 1.8;
+  font-size: 14px;
+  line-height: 1.65;
 }
 .identifiers dt {
   color: var(--site-muted);
@@ -567,7 +573,9 @@ main.page {
   overflow-wrap: anywhere;
 }
 .identifiers dd a {
-  display: inline;
+  display: inline-block;
+  max-width: 100%;
+  min-height: 28px;
   margin: 0;
   padding: 0;
 }
@@ -578,10 +586,14 @@ main.page {
   align-items: center;
 }
 .pager {
-  font-size: 13px;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--paper-muted);
+}
+.pager span {
+  min-width: 9ch;
+  text-align: center;
 }
 .pager button[aria-disabled="true"] {
   cursor: default;
@@ -590,10 +602,11 @@ main.page {
 }
 .actions {
   flex-wrap: wrap;
-  gap: 4px 20px;
+  gap: 6px 10px;
   margin-top: 16px;
 }
 .actions a {
+  min-height: 44px;
   margin: 0;
 }
 .copy {
@@ -628,12 +641,12 @@ main.page {
   }
 }
 .previewSection {
-  margin-top: 26px;
-  padding-top: 22px;
+  margin-top: 16px;
+  padding-top: 12px;
   border-top: 1px solid var(--site-line);
 }
 .previewSection h3 {
-  margin-bottom: 18px;
+  margin-bottom: 8px;
   font-family: var(--paper-serif);
   font-size: 21px;
   font-weight: 500;
@@ -722,6 +735,7 @@ main.page {
   }
   .toolbar {
     gap: 4px 12px;
+    margin-bottom: 12px;
     border: 0;
     padding-bottom: 0;
   }
@@ -730,7 +744,7 @@ main.page {
     justify-content: space-between;
   }
   .masthead > span {
-    width: 114px;
+    width: clamp(80px, 25vw, 114px);
   }
   .toolbar > label {
     width: 100%;
@@ -755,6 +769,19 @@ main.page {
   .issues h2 {
     display: none;
   }
+  .issues:has(.yearSelect) button {
+    display: none;
+  }
+  .yearSelect {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 10px;
+    background: var(--site-recess);
+    border-left: 3px solid var(--journal-rust);
+    color: var(--page-heading);
+    font-size: 16px;
+  }
   .issues button {
     flex: 0 0 auto;
     width: auto;
@@ -778,37 +805,57 @@ main.page {
   }
   .entry {
     grid-template-columns: 20px minmax(0, 1fr) 16px;
-    gap: 9px;
-    padding: 16px 0;
+    gap: 6px;
+    padding-inline: 0;
   }
   .paperTitle {
     font-size: 17px;
   }
-  .byline {
-    font-size: 12px;
-  }
   .readWorkspace {
+    position: relative;
     display: flex;
     flex-direction: column;
   }
+  .graphToggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    min-height: 44px;
+    background: var(--site-surface);
+    color: var(--site-accent);
+    border-bottom: 1px solid var(--site-line);
+    font-size: 14px;
+  }
+  .graphToggle[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+  .graphToggle[aria-expanded="false"] {
+    position: absolute;
+    right: 0;
+    width: 50%;
+    height: 45px;
+    border-left: 1px solid var(--site-line);
+  }
+  .graph[hidden] + .folderPanel summary {
+    width: 50%;
+  }
+  .folderDirectory > summary {
+    align-items: center;
+    padding-block: 0;
+    font-size: 14px;
+    color: var(--site-accent);
+    min-height: 44px;
+  }
   .graph {
     flex-shrink: 0;
-    height: clamp(300px, 46dvh, 430px);
+    height: clamp(260px, 48dvh, 430px);
     border-bottom: 1px solid var(--site-line);
   }
   .graphSurface {
     height: 100%;
   }
-  .graphControls {
-    top: 10px;
-    left: 12px;
-  }
-  .graphControls button {
-    min-height: 34px;
-    font-size: 11px;
-  }
   .graphStatus {
-    font-size: 10px;
     left: 12px;
     bottom: 10px;
   }
@@ -816,29 +863,46 @@ main.page {
     border-left: 0;
   }
   .folderTree {
-    max-height: 208px;
+    max-height: min(220px, 30dvh);
   }
   .folderName,
   .allFolders {
-    min-height: 40px;
+    min-height: 44px;
     font-size: 13px;
   }
-  .expandFolder {
-    height: 40px;
+  .expandFolder,
+  .folderSpacer {
+    height: 44px;
+    flex-basis: 44px;
   }
   .folderPaperList {
-    max-height: 60dvh;
     flex: none;
-    overflow-y: auto;
+    overflow: visible;
   }
   .folderPaperList > button > span {
     font-size: 16px;
+  }
+  .folderPaperList > button > small {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
   .preview {
     width: calc(100vw - 16px);
   }
   .page .preview article {
-    padding: 18px;
+    padding-inline: 16px;
+  }
+  .page .preview .previewTitle {
+    font-size: clamp(20px, 5vw, 24px);
+  }
+  .page .preview .identifiers {
+    margin-top: 14px;
+    gap: 4px 12px;
+  }
+  .page .preview .actions {
+    margin-top: 10px;
   }
   .page .preview > div {
     max-height: calc(100dvh - 24px);
@@ -847,6 +911,34 @@ main.page {
 @media (prefers-reduced-motion: reduce) {
   .entry {
     transition: none;
+  }
+}
+@media (min-width: 520px) and (max-height: 500px) {
+  .page .preview .previewTitle {
+    font-size: 20px;
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+  }
+  .page .preview article {
+    padding-block: 10px 20px;
+  }
+  .page .preview .identifiers:has(dd:nth-of-type(3)) {
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+    column-gap: 8px;
+    margin-top: 6px;
+  }
+  .identifiers dd:nth-of-type(3) {
+    grid-column: 2 / -1;
+  }
+  .page .preview .actions {
+    margin-top: 6px;
+  }
+  .previewSection {
+    margin-top: 12px;
+    padding-top: 6px;
+  }
+  .previewSection h3 {
+    font-size: 18px;
   }
 }
 
@@ -895,7 +987,7 @@ main.page {
     display: none;
   }
   .toolbar > label {
-    width: min(25vw, 200px);
+    width: 204px;
   }
 }
 @media (max-width: 767px) {
@@ -910,5 +1002,43 @@ main.page {
   }
   .tabs button {
     font-size: clamp(14px, 4vw, 16px);
+  }
+}
+@media (min-width: 540px) and (max-width: 767px) {
+  .masthead {
+    width: auto;
+  }
+  .masthead > span {
+    display: none;
+  }
+  .toolbar > label {
+    width: auto;
+    flex: 1;
+    min-width: 204px;
+  }
+  .tabs {
+    gap: 12px;
+  }
+  .tabs button {
+    font-size: 14px;
+  }
+  .weeklyWorkspace:has(.yearSelect) {
+    position: relative;
+    gap: 0;
+  }
+  .issues:has(.yearSelect) {
+    position: absolute;
+    right: 0;
+    width: 44%;
+    z-index: 1;
+  }
+  .issues:has(.yearSelect) + .paperListScroll .issueHeading {
+    margin-right: 48%;
+    margin-bottom: 6px;
+    min-height: 36px;
+  }
+  .yearBreak {
+    padding-top: 0;
+    font-size: 20px;
   }
 }

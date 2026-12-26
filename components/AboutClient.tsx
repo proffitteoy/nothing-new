@@ -50,6 +50,17 @@ export default function AboutClient({
       })
     }
 
+    // With manual scroll restoration, history changes the hash without moving the reader.
+    const restoreSection = (event: HashChangeEvent) => {
+      if (new URL(event.oldURL).pathname !== location.pathname) return
+      const section = targets.find((target) => "#" + target.id === location.hash)
+      if (section) section.scrollIntoView({ block: "start", behavior: "instant" })
+      else if (!location.hash) {
+        const scroller = window.matchMedia("(min-width: 768px)").matches ? root : window
+        scroller?.scrollTo({ top: 0, behavior: "instant" })
+      }
+    }
+    window.addEventListener("hashchange", restoreSection)
     root?.addEventListener("scroll", updateActive, { passive: true })
     window.addEventListener("scroll", updateActive, { passive: true })
     window.addEventListener("resize", updateActive)
@@ -57,6 +68,7 @@ export default function AboutClient({
 
     return () => {
       window.cancelAnimationFrame(frame)
+      window.removeEventListener("hashchange", restoreSection)
       root?.removeEventListener("scroll", updateActive)
       window.removeEventListener("scroll", updateActive)
       window.removeEventListener("resize", updateActive)

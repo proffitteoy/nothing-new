@@ -153,7 +153,7 @@
 }
 
 .mobile {
-  --wheel-size: min(320px, calc(100vw - 32px), calc(100dvh - 96px));
+  --wheel-size: min(320px, 100vw - 32px, 100dvh - 64px);
 }
 
 .desktopNotice {
@@ -254,7 +254,7 @@
 
 .wheelCaption {
   position: absolute;
-  inset: -32px 0 auto;
+  inset: -25px 0 auto;
   color: #ffffff;
   font-size: 11px;
   letter-spacing: 0.2em;
@@ -302,13 +302,13 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  width: 76px;
-  height: 76px;
-  margin: -38px;
+  width: min(76px, 30%);
+  height: min(76px, 30%);
+  margin: max(-38px, -15%);
   border: 1px solid var(--journal-line);
   border-radius: 50%;
   background: var(--journal-paper);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.12em;
   cursor: pointer;
 }
@@ -336,7 +336,7 @@
   border: 1px solid var(--journal-line);
   border-radius: 50%;
   background: var(--journal-paper);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: 0.08em;
   transition:
@@ -389,6 +389,7 @@
   }
 
   .brand {
+    min-height: 44px;
     gap: 6px;
     font-size: 16px;
   }
@@ -410,6 +411,7 @@
 
   .desktopNotice {
     position: static;
+    z-index: auto;
     width: 100%;
     max-width: none;
     padding: 0 8px 0 16px;
@@ -513,6 +515,28 @@
   }
 }
 
+.windowSearch {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--journal-heading);
+  background: color-mix(in srgb, var(--journal-canvas) 82%, transparent);
+  border: 1px solid var(--site-line);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.windowSearch:is(:hover, :focus-visible) {
+  color: var(--journal-rust);
+  background: var(--journal-canvas);
+}
+:global(body:has([data-home-ui][inert])) .windowSearch {
+  visibility: hidden;
+}
 .openSearch {
   display: grid;
   place-items: center;
@@ -539,18 +563,31 @@
     width: 44px;
     top: 6px;
   }
+  /* In a narrow desktop window the room uses the wheel instead of a full header. */
+  .header[data-room],
+  .header[data-room] .desktopInner {
+    display: contents;
+  }
+  .header[data-room] .brand {
+    display: none;
+  }
+  .header[data-room] .openSearch {
+    position: fixed;
+    z-index: 50;
+    left: auto;
+    right: 10px;
+    top: 10px;
+    border-radius: 50%;
+    background: #302319b8;
+    border: 1px solid #ffe8c961;
+  }
   .desktopInner {
-    padding-left: 24px;
+    padding-inline: 100px 76px;
   }
 }
 @media (max-width: 370px) {
   .brand::before {
     content: none;
-  }
-}
-@media (max-width: 330px) {
-  .brand {
-    font-size: 14px;
   }
 }
 .finder {
@@ -573,6 +610,23 @@
   background: #0b202771;
   backdrop-filter: blur(6px);
 }
+:global(html):has(.finder[open]),
+:global(body):has(.finder[open]) {
+  overflow-y: hidden;
+}
+@media (min-width: 768px) {
+  :global(body):has(.finder[open]) :global(#app-scroll-root) {
+    overflow-y: hidden;
+  }
+}
+.keys {
+  margin-left: auto;
+}
+@media (hover: none), (max-width: 640px) {
+  .keys {
+    display: none;
+  }
+}
 .finder > div {
   display: flex;
   flex-direction: column;
@@ -589,11 +643,12 @@
   flex-shrink: 0;
 }
 .finder header {
-  min-height: 74px;
+  min-height: 56px;
   border-bottom: 1px solid var(--site-line);
 }
 .finder input {
   min-width: 0;
+  min-height: 44px;
   flex: 1;
   font: 500 20px var(--journal-display);
   background: transparent;
@@ -604,8 +659,31 @@
   border-color: var(--site-accent);
 }
 .finder button {
-  min-height: 42px;
+  min-height: 44px;
   cursor: pointer;
+}
+.finder header button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  margin-right: -10px;
+  color: var(--site-accent);
+  font-size: 14px;
+}
+.finder :is(a, button):focus-visible {
+  outline: 2px solid var(--site-accent);
+  outline-offset: -2px;
+}
+.finderEmpty {
+  padding: 16px;
+  text-align: center;
+}
+.finderEmpty button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 10px;
+  color: var(--site-accent);
 }
 .finder :is(a, button):hover,
 .finder button[aria-pressed="true"] {
@@ -614,11 +692,10 @@
 .scopes {
   overflow-x: auto;
   white-space: nowrap;
-  gap: clamp(15px, 3vw, 30px);
 }
 .scopes a,
 .scopes button {
-  min-height: 54px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -656,10 +733,10 @@
 }
 .finder li > a {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 20px;
+  grid-template-columns: max-content minmax(0, 1fr) 16px;
   align-items: center;
-  gap: 12px;
-  padding: 14px 12px;
+  gap: clamp(6px, 1.5vw, 12px);
+  padding: 10px 12px;
   border-bottom: 1px solid var(--site-line);
 }
 .finder li > a:is(:hover, :focus-visible, [data-current="true"]) {
@@ -681,7 +758,7 @@
   overflow: hidden;
   font-size: 14px;
   color: var(--site-muted);
-  margin-top: 4px;
+  margin-top: 2px;
   overflow-wrap: anywhere;
 }
 .finder li button {
@@ -701,16 +778,15 @@
     padding-inline: 14px;
     gap: 12px;
   }
-  .finder header {
-    min-height: 58px;
-  }
   .finder input,
   .finder li strong {
     font-size: 16px;
   }
+  .finder li {
+    padding-inline: 8px;
+  }
   .finder li > a {
-    padding: 12px 4px;
-    gap: 6px;
+    padding-inline: 4px;
   }
 }
 
@@ -727,15 +803,154 @@
 }
 .finderStatus {
   min-height: 36px;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+@media (min-width: 601px) {
+  .finder .scopes {
+    flex-wrap: wrap;
+    justify-content: space-around;
+    gap: 0 10px;
+    padding-inline: 12px;
+  }
 }
 @media (max-width: 600px) {
   .finder .scopes {
-    gap: 18px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    padding-inline: 6px;
+    font-size: 14px;
+    border-bottom: 1px solid var(--site-line);
   }
-  .finder .scopes button {
-    min-height: 46px;
+  .finder nav.scopes:has(> :nth-child(6):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .finder .scopes :is(a, button) {
+    justify-content: center;
+    min-height: 44px;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .finder .scopes small {
+    font-size: 12px;
   }
   .finder > div {
     max-height: 85dvh;
   }
+}
+@media (max-height: 500px) {
+  .finder {
+    top: 6px;
+  }
+  .finder,
+  .finder > div {
+    max-height: calc(100dvh - 12px);
+  }
+  .finder header,
+  .finder .scopes :is(button, a) {
+    min-height: 44px;
+  }
+  .finderEmpty {
+    padding-block: 0;
+  }
+}
+@media (pointer: coarse), (max-width: 767px) {
+  .finder {
+    top: calc(var(--viewport-top, 0px) + 6px);
+  }
+  .finder,
+  .finder > div {
+    max-height: calc(var(--available-height, 100dvh) - 14px);
+  }
+}
+/* A soft keyboard can leave much less room than the layout viewport reports. */
+.finder[data-compact] header,
+.finder[data-compact] .scopes :is(button, a) {
+  min-height: 44px;
+  flex-shrink: 0;
+}
+.finder[data-compact] .scopes {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 12px;
+  padding-inline: 12px;
+}
+.finder[data-compact] li > a {
+  min-height: 48px;
+  padding-block: 5px;
+}
+.finder[data-compact] li span {
+  display: none;
+}
+.finder[data-compact]:not([data-short]) .recent ~ ol li span,
+.finder[data-compact]:not([data-short]) li strong:not(:has(mark)) + span:has(mark) {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+}
+.finder[data-compact] .finderStatus {
+  min-height: 24px;
+  padding-block: 0;
+}
+.finder[data-compact] .finderEmpty {
+  padding-block: 0;
+}
+/* The scope already displays the count. Keep the live announcement for readers. */
+.finder[data-short] .finderStatus:not(:has(button)) {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.shortRetry {
+  display: none;
+}
+/* Share the horizontally scrollable scope row with retry and history actions.
+   The keyboard can otherwise leave less than one line for results. */
+.finder[data-short] > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.finder[data-short] :is(header, ol, .finderEmpty) {
+  grid-column: 1 / -1;
+}
+.finder[data-short] :is(ol, .finderEmpty) {
+  grid-row: 3;
+  scroll-padding: 0;
+}
+.finder[data-short] .recent,
+.finder[data-short] .finderStatus:has(button) {
+  grid-row: 2;
+  padding: 0;
+  font-size: 0;
+  gap: 0;
+}
+.finder[data-short] .recent {
+  grid-column: 2;
+}
+.finder[data-short] .finderStatus {
+  grid-column: 3;
+}
+.finder[data-short] .recent :is(span, svg),
+.finder[data-short] .finderStatus button span:first-child {
+  display: none;
+}
+.finder[data-short] :is(.recent, .finderStatus) button {
+  min-width: 44px;
+  font-size: 13px;
+}
+.finder[data-short] .shortRetry {
+  display: inline;
+}
+.finder[data-compact] li strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  line-height: 1.3;
+}
+.finder[data-short] li strong {
+  -webkit-line-clamp: 2;
 }

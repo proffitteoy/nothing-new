@@ -117,6 +117,7 @@ export default function PaperLibrary({
   const [retry, setRetry] = useState(0)
   const [tab, setTab] = useState("weekly")
   const [query, setQuery] = useState("")
+  const searchInput = useRef<HTMLInputElement>(null)
   const [year, setYear] = useState("")
   const byYear = tab === "years"
   const [searchThisIssue, setSearchThisIssue] = useState(false)
@@ -157,6 +158,10 @@ export default function PaperLibrary({
   )
 
   const peak = Math.max(1, ...counts.values())
+  const otherMatches = useMemo(() => {
+    if (!search || total || tab === "read") return 0
+    return byYear ? weeklyPapers(library, search).total : yearlyPapers(readPapers, search, "").total
+  }, [search, total, tab, byYear, library, readPapers])
   useEffect(() => {
     if (list.current) list.current.scrollTop = 0
   }, [search, issueDate, year, tab])
@@ -329,6 +334,7 @@ export default function PaperLibrary({
           <label className="journal-search">
             <Search size={16} aria-hidden />
             <input
+              ref={searchInput}
               type="search"
               aria-label="搜索论文"
               placeholder="题目、作者、DOI 或 arXiv"
@@ -370,6 +376,22 @@ export default function PaperLibrary({
             {byYear ? (
               <nav className={styles.issues} aria-label="发表年份">
                 <h2>发表年份</h2>
+                <select
+                  className={styles.yearSelect}
+                  aria-label="选择发表年份"
+                  value={year}
+                  onChange={(event) => {
+                    setYear(event.target.value)
+                    setLimit(30)
+                  }}
+                >
+                  <option value="">全部年份 · {total} 篇</option>
+                  {Array.from(counts, ([key, count]) => (
+                    <option key={key} value={key}>
+                      {key} · {count} 篇
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   aria-pressed={!year}
@@ -522,16 +544,50 @@ export default function PaperLibrary({
                   <h2>
                     {byYear || status === "ready" ? "没有找到论文" : "已加载的周报中没有匹配结果"}
                   </h2>
-                  <p>{total ? "其他期有匹配的论文，请选择「全部期数」。" : "试试其他搜索词。"}</p>
+                  {otherMatches > 0 && (
+                    <button
+                      className={styles.more}
+                      type="button"
+                      onClick={() => {
+                        setSearchThisIssue(false)
+                        changeTab(byYear ? "weekly" : "read")
+                        searchInput.current?.focus({ preventScroll: true })
+                      }}
+                    >
+                      在{byYear ? "周报" : "读过的论文"}中查看 {otherMatches} 篇
+                    </button>
+                  )}
+                  {search && (
+                    <button
+                      type="button"
+                      className={styles.more}
+                      onClick={() => {
+                        if (!total) setQuery("")
+                        setSearchThisIssue(false)
+                        setYear("")
+                        setLimit(30)
+                        searchInput.current?.focus()
+                      }}
+                    >
+                      {total ? `查看全部${byYear ? "年份" : "期数"}的 ${total} 篇匹配` : "清空搜索"}
+                    </button>
+                  )}
                 </div>
               )}
               {entries.length > limit && (
                 <button
                   type="button"
                   className={styles.more}
-                  onClick={() => setLimit((current) => current + 30)}
+                  onClick={() => {
+                    setLimit(limit + 30)
+                    requestAnimationFrame(() =>
+                      list.current
+                        ?.querySelectorAll<HTMLButtonElement>("ol button")
+                        [limit]?.focus(),
+                    )
+                  }}
                 >
-                  再看 30 篇
+                  再看 {Math.min(entries.length - limit, 30)} 篇
                 </button>
               )}
             </div>

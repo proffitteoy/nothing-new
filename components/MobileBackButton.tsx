@@ -4,7 +4,7 @@
 import { usePathname, useRouter } from "next/navigation"
 import { ChevronLeft } from "lucide-react"
 
-export default function MobileBackButton() {
+export default function MobileBackButton({ blogHref }: { blogHref: string }) {
   const router = useRouter()
   const pathname = usePathname()
 
@@ -13,7 +13,17 @@ export default function MobileBackButton() {
 
   return (
     <button
-      onClick={() => router.back()}
+      onClick={() => {
+        // History length also counts forward entries and a new tab's blank page.
+        const { navigation } = window as Window & { navigation?: { canGoBack: boolean } }
+        if (navigation?.canGoBack ?? window.history.length > 1) router.back()
+        else if (pathname.startsWith("/chatter/")) router.replace("/chatter")
+        else if (location.pathname !== blogHref) router.replace(blogHref)
+        else
+          document
+            .querySelector<HTMLButtonElement>('button[aria-controls="mobile-nav-wheel"]')
+            ?.click()
+      }}
       type="button"
       aria-label="返回上一页"
       className={

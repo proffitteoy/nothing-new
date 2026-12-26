@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import Image from "next/image"
-import { useMemo, useRef, useState } from "react"
+import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { ArrowUpRight, FolderOpen, Search, X, List, Images, ChevronDown } from "lucide-react"
 import {
   useImageLoadingPolicy,
@@ -33,10 +33,24 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
   const loadingPolicy = useImageLoadingPolicy("chatter")
 
   const input = useRef<HTMLInputElement>(null)
+  const [expanded, setExpanded] = useState<string[]>([])
   const hits = useMemo(() => searchChatter(items, searchQuery), [items, searchQuery])
   const filteredItems = hits.filter(({ item }) => category === "all" || category === item.kind)
   const folders = hits.filter(({ item }) => item.kind === "folder").length
   let imageIndex = 0
+
+  // Keep a return trip local to this history entry, without putting queries in shared URLs.
+  useLayoutEffect(() => {
+    const saved = history.state?.chatter
+    if (!saved) return
+    const frame = requestAnimationFrame(() => {
+      if (Array.isArray(saved.expanded)) setExpanded(saved.expanded)
+      setCompact(saved.compact === true)
+      setCategory(saved.category === "note" || saved.category === "folder" ? saved.category : "all")
+      if (typeof saved.query === "string") setSearchQuery(saved.query)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [])
 
   function clearSearch() {
     setSearchQuery("")
@@ -73,8 +87,7 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
         <button
           type="button"
           className={styles.layout}
-          aria-label="时间轴"
-          aria-pressed={compact}
+          aria-label={compact ? "图文" : "时间轴"}
           title={compact ? "切换到图文" : "切换到时间轴"}
           onClick={() => setCompact(!compact)}
         >
@@ -93,6 +106,11 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
             placeholder="搜索随笔、项目与篇名"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !searchQuery || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              clearSearch()
+            }}
           />
           {searchQuery && (
             <button type="button" aria-label="清空搜索" onClick={clearSearch}>
@@ -105,7 +123,17 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
         找到 {filteredItems.length} 条
       </span>
       {filteredItems.length > 0 ? (
-        <div className={styles.entries} data-compact={compact}>
+        <div
+          className={styles.entries}
+          data-compact={compact}
+          onClickCapture={(event) => {
+            if (!(event.target as Element).closest("a")) return
+            history.replaceState(
+              { ...history.state, chatter: { compact, category, query: searchQuery, expanded } },
+              "",
+            )
+          }}
+        >
           {filteredItems.map(({ item, matches }) => (
             <ChatterCard
               key={item.route}
@@ -113,6 +141,16 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
               matches={matches}
               compact={compact}
               browsing={!searchQuery.trim()}
+              expanded={expanded.includes(item.route)}
+              onExpand={(open) =>
+                setExpanded((routes) =>
+                  routes.includes(item.route) === open
+                    ? routes
+                    : open
+                      ? [...routes, item.route]
+                      : routes.filter((route) => route !== item.route),
+                )
+              }
               imageIndex={item.kind === "note" ? imageIndex++ : -1}
               loadingPolicy={loadingPolicy}
             />
@@ -156,6 +194,8 @@ function ChatterCard({
   imageIndex,
   compact,
   browsing,
+  expanded,
+  onExpand,
   loadingPolicy,
 }: {
   item: ChatterItem
@@ -163,6 +203,8 @@ function ChatterCard({
   imageIndex: number
   compact: boolean
   browsing: boolean
+  expanded: boolean
+  onExpand: (open: boolean) => void
   loadingPolicy: ImageLoadingPolicy
 }) {
   const [imageFailed, setImageFailed] = useState(false)
@@ -252,7 +294,12 @@ function ChatterCard({
         </div>
       </Link>
       {item.kind === "folder" && browsing && item.notes.length > 0 && (
-        <details className={styles.contents}>
+        <details
+          className={styles.contents}
+          data-folder={item.route}
+          open={expanded}
+          onToggle={(event) => onExpand(event.currentTarget.open)}
+        >
           <summary>
             <ChevronDown size={15} aria-hidden />
             <span>展开篇目</span>

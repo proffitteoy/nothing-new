@@ -1,6 +1,6 @@
 import Image from "next/image"
 import Link from "next/link"
-import { ChevronDown, CornerUpLeft, Hash, List } from "lucide-react"
+import { CornerUpLeft, Hash, List } from "lucide-react"
 
 import { getNoteManifest, noteNeighbors } from "@/lib/notes/server"
 import type { NoteArtifact } from "@/lib/notes/types"
@@ -80,10 +80,10 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
             currentPath={note.route}
           />
 
-          <section className="min-w-0 px-2 pb-10 sm:px-7 lg:border-x lg:border-[var(--site-line)] xl:px-9">
+          <section className="min-w-0 px-1 pb-10 sm:px-7 lg:border-x lg:border-[var(--site-line)] xl:px-9">
             <header className="journal-entry-head">
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-[var(--site-muted)]">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-[var(--site-muted)]">
                   <Link
                     href={sectionRoute}
                     className="font-semibold tracking-widest text-[var(--journal-rust)] hover:underline"
@@ -129,28 +129,15 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
                 <span className="journal-sketch" aria-hidden="true" />
               )}
             </header>
-            <ReadingTools key={note.route} route={note.route} />
-
-            {toc && (
-              <details className="group border-b border-[var(--site-line)] open:pb-4 lg:hidden">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-[var(--site-accent)] [&::-webkit-details-marker]:hidden">
-                  <List size={16} aria-hidden="true" />
-                  本页目录
-                  <ChevronDown
-                    size={16}
-                    aria-hidden="true"
-                    className="ml-auto group-open:rotate-180"
-                  />
-                </summary>
-                {toc}
-              </details>
-            )}
+            <ReadingTools key={note.route} route={note.route}>
+              {toc}
+            </ReadingTools>
 
             <div className="quartz-note page !w-full !min-h-0 min-w-0 !max-w-full !bg-transparent pt-5 sm:pt-7">
               <article
                 id="main-content"
                 tabIndex={-1}
-                className="popover-hint min-w-0 max-w-full scroll-mt-18 overflow-x-hidden [overflow-wrap:anywhere] md:scroll-mt-4 [&_.table-container]:max-w-full [&_.table-container]:overflow-x-auto [&_pre]:max-w-full [&_pre]:overflow-x-auto"
+                className="popover-hint min-w-0 max-w-full overflow-x-hidden [overflow-wrap:anywhere] [&_.table-container]:max-w-full [&_.table-container]:overflow-x-auto [&_pre]:max-w-full [&_pre]:overflow-x-auto"
                 dangerouslySetInnerHTML={{ __html: note.html }}
               />
             </div>
