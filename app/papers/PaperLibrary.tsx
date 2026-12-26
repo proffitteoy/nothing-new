@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowUpRight,
   BookOpen,
@@ -28,6 +28,7 @@ import { getCachedPaperReports, loadPaperReports } from "@/lib/paper-reports-cli
 import reading from "./PaperReports.module.css"
 import styles from "./PaperLibrary.module.css"
 import PaperFolderGraph from "./PaperFolderGraph"
+import { observeReadingOverflow } from "@/components/notes/article"
 import { isCompositionKey } from "@/lib/search"
 
 function Badges({ paper, weekly = false }: { paper: LibraryPaper; weekly?: boolean }) {
@@ -164,6 +165,18 @@ export default function PaperLibrary({
   const closeButton = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
+  const previewOffsets = useRef(
+    new Map<
+      string,
+      {
+        top: number
+        width: number
+        block: number
+        fraction: number
+        expanded: boolean[]
+      }
+    >(),
+  )
   const chosenDate = useRef(false)
   const library = useMemo(
     () => buildPaperLibrary(papers, reports, notes, noteLinks),
@@ -251,13 +264,74 @@ export default function PaperLibrary({
   }, [showing])
 
   useEffect(() => {
-    if (!selected) return
-    dialog.current
-      ?.querySelectorAll<HTMLAnchorElement>('a[href]:not([href^="#"])')
-      .forEach((link) => {
-        link.target = "_blank"
-        link.rel = "noopener noreferrer"
+    const article = dialog.current?.querySelector("article")
+    if (!selected || !article) return
+    const observer = observeReadingOverflow(article)
+    article.querySelectorAll<HTMLAnchorElement>('a[href]:not([href^="#"])').forEach((link) => {
+      link.target = "_blank"
+      link.rel = "noopener noreferrer"
+    })
+    return () => observer.disconnect()
+  }, [selected])
+
+  // Preserve each article's scroll position only during this preview session.
+  useLayoutEffect(() => {
+    const article = dialog.current?.querySelector("article")
+    const positions = previewOffsets.current
+    if (!selected || !article) {
+      positions.clear()
+      return
+    }
+    const id = selected.paper.id
+    const sections = Array.from(article.querySelectorAll("details"))
+    const blocks = Array.from(
+      article.querySelectorAll("h2,h3,h4,h5,h6,p,dt,summary,li,tr,pre,blockquote"),
+    )
+    const saved = positions.get(id)
+    if (saved)
+      sections.forEach((section, i) => {
+        section.open = saved.expanded[i] ?? section.open
       })
+    article.scrollTop = saved?.top ?? 0
+
+    // A different column width invalidates pixel offsets. Follow the same
+    // paragraph in both the active article and previously visited issues.
+    let width = saved?.width ?? article.clientWidth
+    const remember = () => {
+      if (!width || width !== article.clientWidth) return
+      const line = article.getBoundingClientRect().top + 40
+      const block = blocks.findIndex((el) => el.getBoundingClientRect().bottom > line)
+      const rect = blocks[block]?.getBoundingClientRect()
+      positions.set(id, {
+        top: article.scrollTop,
+        width,
+        block,
+        fraction: rect?.height ? Math.max(0, (line - rect.top) / rect.height) : 0,
+        expanded: sections.map((entry) => entry.open),
+      })
+    }
+    const reflow = () => {
+      if (!article.clientWidth || article.clientWidth === width) return
+      width = article.clientWidth
+      const position = positions.get(id)
+      if (position?.top) {
+        const rect = blocks[position.block]?.getBoundingClientRect()
+        if (rect?.height)
+          article.scrollTop +=
+            rect.top + position.fraction * rect.height - article.getBoundingClientRect().top - 40
+      }
+      remember()
+    }
+    reflow()
+    const observer = new ResizeObserver(reflow)
+    observer.observe(article)
+    article.addEventListener("scroll", remember, { passive: true })
+    article.addEventListener("toggle", remember, true)
+    return () => {
+      observer.disconnect()
+      article.removeEventListener("scroll", remember)
+      article.removeEventListener("toggle", remember, true)
+    }
   }, [selected])
 
   function changeTab(value: string) {
