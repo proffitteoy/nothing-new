@@ -23,9 +23,14 @@ import styles from "./Navbar.module.css"
 
 const pageSize = 24
 
-function fitTitles(dialog: HTMLDialogElement) {
+function fitCompactSearch(dialog: HTMLDialogElement) {
   for (const title of dialog.querySelectorAll("[data-cut]")) title.removeAttribute("data-cut")
   if (!dialog.hasAttribute("data-compact")) return
+  // The keyboard can turn two rows of scopes into one scrolling strip.
+  // Keep the chosen scope in view as the result counts change width.
+  const scopes = dialog.querySelector('[role="group"]')
+  const scope = scopes?.querySelector(":focus") ?? scopes?.querySelector('[aria-pressed="true"]')
+  scope?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" })
   const clipped = Array.from(
     dialog.querySelectorAll("[data-title-prefix]"),
     (prefix) => prefix.parentElement!,
@@ -67,7 +72,7 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
       el.toggleAttribute("data-short", viewport.height < 260)
       el.style.setProperty("--available-height", viewport.height + "px")
       el.style.setProperty("--viewport-top", viewport.offsetTop + "px")
-      if (!event || event.type === "resize") fitTitles(el)
+      if (!event || event.type === "resize") fitCompactSearch(el)
       if (event?.type === "resize") {
         el.querySelector('[data-current="true"]')?.scrollIntoView({ block: "nearest" })
       }
@@ -171,7 +176,7 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
   const start = Math.max(0, end - 2 * pageSize)
   const displayed = results.slice(start, end)
   useLayoutEffect(() => {
-    if (box.current) fitTitles(box.current)
+    if (box.current) fitCompactSearch(box.current)
   }, [matches, scope, start, end])
   function selectResult(index: number, focusLink = false) {
     const pageEnd = Math.ceil((index + 1) / pageSize) * pageSize
@@ -196,12 +201,82 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
     if (label === "全部") box.current?.querySelector('[role="group"]')?.scrollTo(0, 0)
     input.current?.focus()
   }
+  function navigate(e: React.KeyboardEvent<HTMLDialogElement>) {
+    if (isCompositionKey(e.nativeEvent) || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
+    const target = e.target as HTMLElement
+    const group = target.closest("nav, [role=group]")
+    if (group) {
+      const items = Array.from(group.querySelectorAll<HTMLElement>("button, a"))
+      const index = items.indexOf(target)
+      if (index < 0) return
+      let next: number
+      if (e.key === "Home") next = 0
+      else if (e.key === "End") next = items.length - 1
+      else if (e.key === "ArrowRight" || e.key === "ArrowLeft")
+        next = (index + (e.key === "ArrowRight" ? 1 : -1) + items.length) % items.length
+      else return
+      e.preventDefault()
+      items[next].focus()
+      return
+    }
+    const field = target === input.current
+    // With no results, the same keys can reach the recovery action without
+    // tabbing past every scope. Enter stays inert until a button is focused.
+    if (typed && selected < 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      const actions = Array.from(
+        e.currentTarget.querySelectorAll<HTMLElement>(
+          `.${styles.finderEmpty} button, .${styles.finderStatus} button`,
+        ),
+      )
+      const index = actions.indexOf(target)
+      if (!actions.length || (!field && index < 0)) return
+      e.preventDefault()
+      const step = e.key === "ArrowDown" ? 1 : -1
+      const next = field ? (step > 0 ? actions[0] : actions.at(-1)) : actions[index + step]
+      if (next) next.focus()
+      else input.current?.focus()
+      return
+    }
+    if (!field && !target.matches("ol a")) return
+    // Search inputs can consume the first Escape. Links use native activation.
+    if (field && e.key === "Escape") {
+      e.preventDefault()
+      e.stopPropagation()
+      close()
+      return
+    }
+    if (selected < 0) return
+    if (field && e.key === "Enter") {
+      e.preventDefault()
+      box.current?.querySelector<HTMLAnchorElement>('a[data-current="true"]')?.click()
+      return
+    }
+    let next: number
+    // Keep text editing keys in the field. After loading another batch the
+    // reader is on a real link and can jump to either end of the whole list.
+    if (!field && e.key === "Home") next = 0
+    else if (!field && e.key === "End") next = results.length - 1
+    else if (e.key === "PageUp" || e.key === "PageDown") {
+      const list = box.current?.querySelector("ol")
+      const row = list?.querySelector('[data-current="true"]')
+      if (!list || !row?.clientHeight) return
+      const step = Math.max(1, Math.floor(list.clientHeight / row.clientHeight))
+      const offset = e.key === "PageUp" ? -step : step
+      next = Math.min(results.length - 1, Math.max(0, selected + offset))
+    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const offset = e.key === "ArrowUp" ? -1 : 1
+      next = (selected + offset + results.length) % results.length
+    } else return
+    e.preventDefault()
+    selectResult(next, !field)
+  }
 
   return (
     <dialog
       ref={box}
       className={styles.finder}
       aria-label="站内搜索"
+      onKeyDown={navigate}
       onCancel={(e) => {
         e.preventDefault()
         close()
@@ -227,44 +302,6 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
               setQuery(e.target.value)
               if (!e.target.value.trim()) setScope("全部")
               reset()
-            }}
-            onKeyDown={(e) => {
-              if (
-                isCompositionKey(e.nativeEvent) ||
-                e.altKey ||
-                e.metaKey ||
-                e.ctrlKey ||
-                e.shiftKey
-              )
-                return
-              // A search input otherwise consumes the first Escape, even when
-              // the dialog advertises Escape as its close shortcut.
-              if (e.key === "Escape") {
-                e.preventDefault()
-                e.stopPropagation()
-                close()
-                return
-              }
-              if (selected < 0) return
-              if (e.key === "Enter") {
-                e.preventDefault()
-                box.current?.querySelector<HTMLAnchorElement>('a[data-current="true"]')?.click()
-                return
-              }
-              let next: number
-              if (e.key === "PageUp" || e.key === "PageDown") {
-                const list = box.current?.querySelector("ol")
-                const row = list?.querySelector('[data-current="true"]')
-                if (!list || !row?.clientHeight) return
-                const step = Math.max(1, Math.floor(list.clientHeight / row.clientHeight))
-                const offset = e.key === "PageUp" ? -step : step
-                next = Math.min(results.length - 1, Math.max(0, selected + offset))
-              } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                const offset = e.key === "ArrowUp" ? -1 : 1
-                next = (selected + offset + results.length) % results.length
-              } else return
-              e.preventDefault()
-              selectResult(next)
             }}
           />
           <button type="button" title="关闭 (Esc)" aria-label="关闭站内搜索" onClick={close}>
@@ -350,8 +387,25 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
                   const target = event.currentTarget
                   if (!position && target.pathname === location.pathname && target.hash) {
                     event.preventDefault()
+                    // Closing a live dialog can collapse the original input's selection
+                    // before the fragment handler takes its history snapshot.
+                    const field = previousFocus.current
+                    const range =
+                      field instanceof HTMLInputElement && field.selectionStart !== null
+                        ? ([
+                            field.selectionStart,
+                            field.selectionEnd,
+                            field.selectionDirection,
+                          ] as const)
+                        : null
                     previousFocus.current = null
                     box.current?.close()
+                    if (
+                      field instanceof HTMLInputElement &&
+                      field === document.activeElement &&
+                      range
+                    )
+                      field.setSelectionRange(range[0], range[1], range[2] ?? "none")
                     followFragment(target.hash)
                   }
                   close()
