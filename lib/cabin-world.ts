@@ -127,6 +127,8 @@ function createWindowInk(reference: THREE.PerspectiveCamera, invalidate: () => v
   const plane = new THREE.Plane()
   const screen = new THREE.Vector2()
   const anchors = new Map<HTMLElement, { box: DOMRect; corners: THREE.Vector3[] }>()
+  const projectedFrom = new THREE.Matrix4()
+  const viewProjection = new THREE.Matrix4()
   let stage: HTMLElement | null = null
   let dirty = true
   let disposed = false
@@ -330,6 +332,10 @@ function createWindowInk(reference: THREE.PerspectiveCamera, invalidate: () => v
       layout !== stage.style.cssText
     )
       dirty = true
+    // Waves and wildlife do not move the links or the walls occluding them.
+    viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    if (!dirty && projectedFrom.equals(viewProjection)) return
+    projectedFrom.copy(viewProjection)
     if (dirty) {
       layout = stage.style.cssText
       width = stage.clientWidth
@@ -798,6 +804,32 @@ export async function buildCabinWorld(
     },
   })
   lake.rotation.x = -Math.PI / 2
+  // The water shader still animates every frame. Reuse the mirrored scene
+  // briefly while the eye is still or only drifting a few mm at the window.
+  const reflect = lake.onBeforeRender
+  const reflectedEye = new THREE.Vector3()
+  const reflectedLook = new THREE.Quaternion()
+  const reflectedProjection = new THREE.Matrix4()
+  let reflectedAt = -Infinity
+  lake.onBeforeRender = (...args) => {
+    const camera = args[2]
+    const age = clock.value - reflectedAt
+    if (
+      !lake.forceUpdate &&
+      clock.value > 0 &&
+      age >= 0 &&
+      age < 0.125 &&
+      reflectedEye.distanceToSquared(camera.position) < 0.02 ** 2 &&
+      reflectedLook.equals(camera.quaternion) &&
+      reflectedProjection.equals(camera.projectionMatrix)
+    )
+      return
+    reflect.apply(lake, args)
+    reflectedAt = clock.value
+    reflectedEye.copy(camera.position)
+    reflectedLook.copy(camera.quaternion)
+    reflectedProjection.copy(camera.projectionMatrix)
+  }
   // Keep the same depth ordering along island edges before and after the
   // river extends the lake mesh and changes its bounding sphere.
   if (options.river) lake.renderOrder = 2
@@ -814,7 +846,8 @@ export async function buildCabinWorld(
   const splashes = Array.from({ length: MAX_SPLASHES }, () => new THREE.Vector4(0, 0, 0, 0))
   waterMaterial.uniforms.splashes = { value: splashes }
   const mountains = new THREE.Mesh(new THREE.BufferGeometry(), exteriorMaterial)
-  if (options.river) mountains.renderOrder = -1
+  // Draw the distant sky after opaque foregrounds so depth rejects covered pixels.
+  if (options.river) mountains.renderOrder = 1
   if (options.river) mountains.frustumCulled = false
   if (options.river)
     mountains.onBeforeRender = (renderer) => {
@@ -908,7 +941,11 @@ export async function buildCabinWorld(
     homeProjection = homeWindowProjection(1, 1)
   let route = lakeRoute(mountainEntry(1440, 900))
   const openingCorner = new THREE.Vector3()
+  const lakeBounds = new THREE.Box3()
+  const viewBounds = new THREE.Box3()
+  const inverseView = new THREE.Matrix4()
   const resize = (w: number, h: number) => {
+    reflectedAt = -Infinity
     width = w
     height = h
     // Keep the cords below the fixed header and the side print in frame.
@@ -1081,7 +1118,15 @@ export async function buildCabinWorld(
       mesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
       mesh.geometry.setIndex(indices)
       mesh.geometry.computeBoundingSphere()
-      if (water && riverReady) river?.resizeWater(mesh.geometry)
+      if (water && options.river) {
+        // The appended river makes the bounding sphere span kilometres.
+        // Read the quad directly, leaving no lake-only boundingBox on the
+        // shared geometry that would reject upstream picking rays.
+        lake.position.y = 0
+        lake.updateWorldMatrix(true, false)
+        lakeBounds.setFromObject(lake, true)
+        if (riverReady) river?.resizeWater(mesh.geometry)
+      }
     }
     ink?.refresh()
   }
@@ -1155,6 +1200,7 @@ export async function buildCabinWorld(
   }
   const flock = options.river ? flights(world, homeUniforms.uWorldTime) : null
   const pickRay = new THREE.Raycaster()
+  pickRay.firstHitOnly = true
   const hop = sillBird.getObjectByName("xuanling-hop")!
   const localRay = new THREE.Ray()
   const inverse = new THREE.Matrix4()
@@ -1240,6 +1286,13 @@ export async function buildCabinWorld(
         : 0
     homeUniforms.uLandscapeBlend.value = landscapeBlend
     if (riverReady && camera) river?.update(camera, seconds, landscapeBlend)
+    lake.visible = true
+    if (options.river && camera && progress < 0) {
+      inverseView.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
+      viewBounds.min.set(-1, -1, -1)
+      viewBounds.max.set(1, 1, 1)
+      lake.visible = viewBounds.applyMatrix4(inverseView).intersectsBox(lakeBounds)
+    }
     // The photographed interior is a one-sided wall assembly, like the shipped
     // room's wall cutaways. Cull its whole rear, including bevels, when the eye
     // is outside. While crossing the aperture the frame is out of view already;
@@ -1301,6 +1354,7 @@ export async function buildCabinWorld(
       width,
       height,
       hopping,
+      rippling: splashes[0].w > 0 && seconds - splashes[0].z < 2.1,
       weather,
       shade: climate.weather.value.x,
       twilight: climate.twilight.value,

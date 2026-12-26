@@ -758,6 +758,7 @@ export default function PaperLibrary({
                       <div key={note.route} className={styles.note}>
                         <Link
                           href={encodeURI(note.route)}
+                          prefetch={false}
                           target="_blank"
                           rel="noopener noreferrer"
                         >

@@ -274,15 +274,34 @@ test("gravel fans meet the sloping water, expose dry ground and sit above a subm
   assert.equal(contact.image.data[320 * 1024 + 768], 0)
   assert.ok(headlands.some((p) => p.x < 0) && headlands.some((p) => p.x > 0))
   const eye = new THREE.Vector3(0, 3, 990)
+  const drawn = () => shore.geometry.groups.reduce((sum, group) => sum + group.count, 0)
   showStones(new THREE.Vector3(0, 3, 120))
-  const lowerBank = shore.geometry.drawRange.count
+  const lowerBank = drawn()
+  assert.equal(shore.geometry.groups.length, 2)
   showStones(new THREE.Vector3(0, 3, -40))
-  assert.ok(shore.geometry.drawRange.count > lowerBank)
-  assert.ok(shore.geometry.drawRange.count < shore.geometry.index!.count)
+  assert.equal(shore.geometry.groups.length, 3, "the delta returns when travelling back")
+  assert.ok(drawn() > lowerBank && drawn() < shore.geometry.index!.count)
   showStones(eye)
-  assert.equal(shore.geometry.drawRange.count, shore.geometry.index!.count)
+  assert.equal(shore.geometry.groups.length, 3, "both banks and the upper plain")
+  const index = shore.geometry.index!
+  assert.ok(drawn() < index.count / 2)
   assert.ok(pebbles.count > 0 && pebbles.count < pebbles.instanceMatrix.count)
+  for (const attr of [
+    pebbles.instanceMatrix,
+    pebbles.instanceColor!,
+    pebbles.geometry.getAttribute("wear") as THREE.InstancedBufferAttribute,
+  ])
+    assert.deepEqual(attr.updateRanges, [{ start: 0, count: pebbles.count * attr.itemSize }])
   const p = shore.geometry.getAttribute("position")
+  // At the upper pool all omitted triangles must lie strictly behind the
+  // camera, including the margin needed before the next visibility update.
+  let cursor = 0
+  for (const { start, count } of shore.geometry.groups) {
+    assert.ok(start >= cursor && count > 0 && count % 3 === 0)
+    while (cursor < start) assert.ok(p.getZ(index.getX(cursor++)) < eye.z - 1.5)
+    cursor = start + count
+  }
+  assert.equal(cursor, index.count)
   let edge = 0,
     wet = 0,
     dry = 0
@@ -307,6 +326,7 @@ test("gravel fans meet the sloping water, expose dry ground and sit above a subm
   assert.ok(exposed > pebbles.count * 0.4)
   showStones(new THREE.Vector3(0, 10, -600))
   assert.equal(pebbles.count, 0)
+  assert.ok(drawn() > lowerBank)
   const bottom = bed.geometry.getAttribute("position")
   const surface = geometry.getAttribute("position")
   let deepest = 0

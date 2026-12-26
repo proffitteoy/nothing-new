@@ -1,0 +1,16 @@
+# OpenNext copies this file to Workers Static Assets. Only build-versioned
+# Next chunks and fonts can keep the same bytes for a full year.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/quartz-assets/fonts/*
+  Cache-Control: public, max-age=604800
+
+/journal-*.webp
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/avatar.jpg
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/page-previews/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

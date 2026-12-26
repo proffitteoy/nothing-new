@@ -3,7 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
 import type { Reflector } from "three/addons/objects/Reflector.js"
 import { LAKE_SCALE } from "./world-camera"
-import { buildShore, RIVER_COLUMNS, riverLevel, spreadBank } from "./river-shore"
+import { buildShore, RIVER_COLUMNS, riverLevel, spreadBank, updateInstances } from "./river-shore"
 import { lakeWaves } from "./lake-islands"
 import { buildIrises } from "./river-irises"
 import { woodland, valleySite, canopyShader, stoneShader, rockBelt, depositAt } from "./valley"
@@ -546,7 +546,9 @@ export async function buildRiverWorld(
         }
         materials.set(key, material)
       }
-      object.material = materials.get(key)!
+      const surface = materials.get(key)!
+      // Three uses the shore's independent draw groups only with a material array.
+      object.material = object === shore ? [surface] : surface
     }
     const treeCells = lodNodes.filter(
       (object) =>
@@ -1084,8 +1086,7 @@ export async function buildRiverWorld(
               if (treeFrustum.intersectsSphere(treeBounds))
                 mesh.setMatrixAt(count++, instance.fromArray(roots, i))
             }
-            mesh.count = count
-            mesh.instanceMatrix.needsUpdate = true
+            updateInstances(mesh, count)
           }
           for (const { mesh, matrices, tints } of rocks) {
             let visible = 0
@@ -1093,8 +1094,9 @@ export async function buildRiverWorld(
               const matrix = matrices[i]
               treeBounds.center.setFromMatrixPosition(matrix)
               const distance = treeBounds.center.distanceToSquared(localCamera)
+              if (distance > 124 * 124) continue
               const size = matrix.getMaxScaleOnAxis()
-              if (distance > 124 * 124 || size * size < distance * 0.000035) continue
+              if (size * size < distance * 0.000035) continue
               treeBounds.center.add(entry.value)
               treeBounds.radius = size * 1.15 + 2
               if (treeFrustum.intersectsSphere(treeBounds)) {
@@ -1102,9 +1104,7 @@ export async function buildRiverWorld(
                 mesh.setMatrixAt(visible++, matrix)
               }
             }
-            mesh.instanceColor!.needsUpdate = true
-            mesh.count = visible
-            mesh.instanceMatrix.needsUpdate = true
+            updateInstances(mesh, visible)
           }
           for (const batch of trees) {
             const candidates: {
@@ -1117,8 +1117,10 @@ export async function buildRiverWorld(
             for (let b = bin - 2; b <= bin + 23; b++)
               for (const index of batch.bins.get(b) ?? []) {
                 const point = batch.positions[index]
-                const distance = Math.hypot(point.x - localCamera.x, point.z - localCamera.z)
-                if (distance > 680) continue
+                const dx = point.x - localCamera.x
+                const dz = point.z - localCamera.z
+                const distanceSq = dx * dx + dz * dz
+                if (distanceSq > 680 * 680) continue
                 const height = batch.matrices[index].getMaxScaleOnAxis()
                 treeBounds.center.copy(point).add(entry.value)
                 treeBounds.center.y += height * 0.5
@@ -1128,19 +1130,17 @@ export async function buildRiverWorld(
                 const slot = visible++
                 batch.far.setMatrixAt(slot, batch.matrices[index])
                 batch.detailed.setX(slot, 0)
-                if (distance < 32) candidates.push({ index, coverage: height / distance, slot })
+                if (distanceSq < 32 * 32)
+                  candidates.push({ index, coverage: (height * height) / distanceSq, slot })
               }
-            batch.far.count = visible
-            batch.far.instanceMatrix.needsUpdate = true
             candidates.sort((a, b) => b.coverage - a.coverage)
             const crowns = candidates.slice(0, crownBudget)
             for (const { slot } of crowns) batch.detailed.setX(slot, 1)
-            batch.detailed.needsUpdate = true
+            updateInstances(batch.far, visible, batch.detailed)
             for (const mesh of batch.near) {
               for (const [i, { index }] of crowns.entries())
                 mesh.setMatrixAt(i, batch.matrices[index])
-              mesh.count = crowns.length
-              mesh.instanceMatrix.needsUpdate = true
+              updateInstances(mesh, crowns.length)
             }
           }
         }
