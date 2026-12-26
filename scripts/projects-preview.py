@@ -485,7 +485,8 @@ def connection_checks(browser):
     page.mouse.wheel(0,240)
     page.wait_for_selector('[data-world-canvas][data-river-state=ready]', state='attached', timeout=60000)
     return_window(page)
-    expect(page.locator('canvas')).to_have_count(1)
+    # The whiteboard also owns a 2D canvas. Only the world uses WebGL.
+    expect(page.locator('canvas[data-world-canvas]')).to_have_count(1)
     results.append('single-shared-webgl-scene')
     river = json.loads(page.locator('[data-world-canvas]').get_attribute('data-river'))
     assert river['farTreeBatches'] == 3 and river['trees'] == 12480, river
@@ -686,7 +687,7 @@ def connection_checks(browser):
     page.mouse.wheel(0, 12000)
     expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'landscape')
     page.wait_for_function("(()=>{const d=document.querySelector('[data-world-canvas]').dataset;const e=d.riverEntry.split(',').map(Number);return d.cameraPosition.split(',').map(Number).every((v,i)=>Math.abs(v-[e[0]-76,e[1]+8.5344,e[2]+1000][i])<.00002);})()")
-    expect(page.locator('canvas')).to_have_count(1)
+    expect(page.locator('canvas[data-world-canvas]')).to_have_count(1)
     assert page.locator('[data-home-ui]').evaluate('el => el.inert')
     shot(page, 'unified-lake')
     results.append('real-lake-camera/controls-inert')
@@ -834,7 +835,7 @@ def loading_checks(browser):
             page.wait_for_timeout(300)
             assert held, 'Outdoor preload did not start'
             identity = canvas.element_handle()
-            expect(page.locator('canvas')).to_have_count(1)
+            expect(page.locator('canvas[data-world-canvas]')).to_have_count(1)
             name = ('home' if path == '/' else 'projects') + ('-model' if asset == '*.glb' else '-texture')
             before = args.output / (name + '-before.png')
             if path == '/projects':

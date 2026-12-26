@@ -205,7 +205,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         canvas,
         antialias: true,
         alpha: true,
-        powerPreference: "high-performance",
       })
     } catch {
       latest.current.onError()
@@ -330,6 +329,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     let world: Awaited<ReturnType<typeof buildCabinWorld>> | null = null
     const homePointer = new THREE.Vector2(),
       homeLook = new THREE.Vector2()
+    const parallax = new THREE.Vector3()
     let visibleTime = 0
     let idleTimer: ReturnType<typeof setTimeout> | undefined
     let previousFree = false
@@ -349,6 +349,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       sampleFrames = 0,
       lastProgress = 0
     let animateUntil = 0
+    let lastInteraction = 0
     let highlighted: RoomTarget | null = null
     let mobile = false
     const wideView = window.matchMedia("(min-width: 800px) and (min-aspect-ratio: 5/4)")
@@ -445,7 +446,13 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       return closest
     }
 
-    function updateLabels() {
+    const labelView = new THREE.Matrix4()
+    const viewProjection = new THREE.Matrix4()
+    function updateLabels(changed: boolean) {
+      // The pins and their occluders are static during ambient animation.
+      viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      if (!changed && labelView.equals(viewProjection)) return
+      labelView.copy(viewProjection)
       const width = host!.clientWidth
       const height = host!.clientHeight
       const occupied: { left: number; right: number; top: number; bottom: number }[] = []
@@ -550,9 +557,10 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio)
       const narrative = navigationRef.current.mode !== "free"
       const moved = narrative || carried ? false : controls.update()
-      const before = camera.position.clone()
+      const progress = navigationRef.current.progress.current
+      const moving = Math.abs(lastProgress - progress) > 0.00001
       if (narrative) {
-        directWorldCamera(camera, navigationRef.current.progress.current, world?.route)
+        directWorldCamera(camera, progress, world?.route)
         if (returnStarted) {
           const t = isReduced() ? 1 : Math.min(1, (now - returnStarted) / 350)
           const blend = t * t * (3 - 2 * t)
@@ -567,22 +575,25 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       }
       // Always use the same still pose, including when the OS preference
       // changes while the lake and the birds are already moving.
-      if (isReduced()) visibleTime = 0
-      else if (document.documentElement.dataset.startupPhase === "ready") visibleTime += elapsed
-      if (isReduced()) warmedAt = -Infinity
+      if (isReduced()) {
+        visibleTime = lastInteraction = 0
+        warmedAt = -Infinity
+      } else if (document.documentElement.dataset.startupPhase === "ready") visibleTime += elapsed
       steam?.(visibleTime - warmedAt, camera)
-      homeLook.lerp(homePointer, -Math.expm1(-10 * dt))
-      if (narrative && !isReduced()) {
+      const looking = narrative && !isReduced() && Math.abs(progress) < 0.25
+      if (looking) {
+        homeLook.lerp(homePointer, -Math.expm1(-10 * dt))
+        if (homeLook.distanceToSquared(homePointer) < 0.000001) homeLook.copy(homePointer)
         // Pointer observation moves the actual eye. Architecture, shoreline
         // and reflections therefore share the same perspective/parallax.
-        const weight =
-          1 - THREE.MathUtils.smoothstep(Math.abs(navigationRef.current.progress.current), 0, 0.25)
+        const weight = 1 - THREE.MathUtils.smoothstep(Math.abs(progress), 0, 0.25)
         camera.position.add(
-          new THREE.Vector3(homeLook.x * 0.012, -homeLook.y * 0.008, 0)
+          parallax
+            .set(homeLook.x * 0.012, -homeLook.y * 0.008, 0)
             .applyQuaternion(camera.quaternion)
             .multiplyScalar(weight),
         )
-      }
+      } else homeLook.copy(homePointer)
       // Native hit areas and picking use the pose before renderer.render does.
       // Reduced motion may draw only this frame, so no stale view matrix can remain.
       camera.updateMatrixWorld()
@@ -729,7 +740,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         changing ||= signalNodes.count < 7
       }
       if (model && ready) {
-        model.updateMatrixWorld(true)
+        const labelsChanged = daylight.shadow.needsUpdate || !reportedReady
         // The room is behind the eye here. Its studio environment and second sun
         // must not light every leaf in the valley, or differ from the baked atlas.
         const outdoors = camera.position.z > 12
@@ -747,7 +758,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           latest.current.onReady()
           startRiver()
         }
-        updateLabels()
+        updateLabels(labelsChanged)
         // Standard DOM diagnostics; no global debug API or persistent counters.
         canvas!.dataset.triangles = String(renderer.info.render.triangles)
         canvas!.dataset.drawCalls = String(renderer.info.render.calls)
@@ -768,8 +779,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             .toArray()
             .map((value) => value.toFixed(5))
             .join(",") ?? ""
-        const moving = Math.abs(lastProgress - navigationRef.current.progress.current) > 0.00001
-        if (moving && navigationRef.current.progress.current > 0 && !isReduced()) {
+        if (moving && progress > 0 && !isReduced()) {
           if (!sampleStart) sampleStart = now
           sampleFrames++
           if (now - sampleStart > 3000) {
@@ -783,22 +793,24 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             sampleFrames = 0
           }
         } else sampleStart = sampleFrames = 0
-        lastProgress = navigationRef.current.progress.current
+        lastProgress = progress
       }
       clearTimeout(idleTimer)
-      if (
+      const interacting =
         moved ||
-        changing ||
         now < animateUntil ||
-        returnStarted ||
-        (narrative && !before.equals(camera.position)) ||
-        homeLook.distanceToSquared(homePointer) > 0.000001
-      )
-        schedule()
-      else if (ready && !isReduced())
-        // Budget from the start of this frame. Waiting another 50ms after a
-        // slow draw compounded the delay, instead of maintaining the 20Hz idle cadence.
-        idleTimer = setTimeout(schedule, Math.max(0, 1000 / 20 - (performance.now() - now)))
+        returnStarted > 0 ||
+        (looking && !homeLook.equals(homePointer))
+      if (moving || interacting) lastInteraction = visibleTime
+      if (changing || interacting) schedule()
+      else if (ready && !isReduced()) {
+        // A short wildlife hop gets full speed without restarting the idle timer.
+        const hz =
+          visibleTime - lastInteraction < 2 || pose?.rippling || visibleTime - warmedAt < 4.6
+            ? 20
+            : 10
+        idleTimer = setTimeout(schedule, Math.max(0, 1000 / hz - (performance.now() - now)))
+      }
     }
 
     function update() {
@@ -1049,6 +1061,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function move(event: PointerEvent) {
       setPointer(event)
       homePointer.set(pointer.x, -pointer.y)
+      if (!isReduced() && Math.abs(navigationRef.current.progress.current) < 0.25) schedule()
       const view = playableWorld()
       if (pointerDown && pointerDown.id === event.pointerId) {
         if (pointerDown.gesture === "draw") {
@@ -1147,11 +1160,19 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
     function leave() {
       homePointer.set(0, 0)
+      if (
+        !isReduced() &&
+        !homeLook.equals(homePointer) &&
+        Math.abs(navigationRef.current.progress.current) < 0.25
+      )
+        schedule()
       cancel()
     }
     function visibility() {
       lastFrame = performance.now()
       if (document.visibilityState === "hidden") {
+        // Time spent in another tab is not a slow stretch of the river.
+        sampleStart = sampleFrames = 0
         clearTimeout(idleTimer)
         cancelAnimationFrame(frame)
         frame = 0

@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { acceleratedRaycast, MeshBVH } from "three-mesh-bvh"
 import { LAKE_LEVEL } from "./world-camera"
 import { weatheredRock } from "./river-shore"
 import { lakeMaterial, depositAt, valleySite, woodland, stoneShader } from "./valley"
@@ -306,6 +307,19 @@ export async function lakeIslands(
           for (let c = 0; c < 3; c++) colors[p + c] *= shade
         }
     }
+    // The lake is opaque and the reflection clips below its plane. Keep
+    // every crossing triangle, but never submit fully submerged faces.
+    let kept = 0
+    for (let i = 0; i < faces.length; i += 3) {
+      const a = faces[i],
+        b = faces[i + 1],
+        c = faces[i + 2]
+      if (points[3 * a + 1] < 0 && points[3 * b + 1] < 0 && points[3 * c + 1] < 0) continue
+      faces[kept++] = a
+      faces[kept++] = b
+      faces[kept++] = c
+    }
+    faces.length = kept
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute("stoneNormal", new THREE.Int8BufferAttribute(rockNormals, 3, true))
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
@@ -313,6 +327,9 @@ export async function lakeIslands(
     geometry.setIndex(faces)
     geometry.computeBoundingBox()
     const mesh = new THREE.Mesh(geometry, material)
+    // A pointer crossing an island needs only its first hit before the water.
+    geometry.boundsTree = new MeshBVH(geometry, { indirect: true, maxLeafSize: 24 })
+    mesh.raycast = acceleratedRaycast
     mesh.position.set(cx, 0, cz)
     mesh.rotation.y = rotation
     mesh.add(grove.build(rx))

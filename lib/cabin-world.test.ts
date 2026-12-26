@@ -543,8 +543,9 @@ test("window picking follows the moving bird and excludes the frame, sky and isl
       directWorldCamera(camera, 0, world.route)
       camera.updateMatrixWorld()
       const sample = (seconds: number) => {
-        world.update(0, seconds, new THREE.Vector2(), false, camera)
+        const pose = world.update(0, seconds, new THREE.Vector2(), false, camera)
         scene.updateMatrixWorld()
+        return pose
       }
       const pick = (object: THREE.Object3D) => {
         const point = object.getWorldPosition(new THREE.Vector3()).project(camera)
@@ -566,11 +567,11 @@ test("window picking follows the moving bird and excludes the frame, sky and isl
       world.interact(hit)
       world.interact(hit, true)
       world.interact("bird")
-      sample(1.22)
+      assert.ok(sample(1.22).rippling)
       assert.equal(pick(head), "bird")
       world.interact("bird")
       assert.deepEqual(sounds, ["water", "bird"])
-      sample(4)
+      assert.ok(!sample(4).rippling)
       assert.equal(pick(head), "bird")
       world.interact("bird")
       assert.deepEqual(sounds, ["water", "bird", "bird"])
@@ -605,6 +606,14 @@ test("the horizon stays behind the banks across viewport changes and has no bent
       assert.equal(seabed[row * width + col], 255, "the island crown meets the shoal")
       mesh.updateMatrix()
       const vertices = mesh.geometry.getAttribute("position")
+      const faces = mesh.geometry.index!
+      for (let i = 0; i < faces.count; i += 3)
+        assert.ok(
+          vertices.getY(faces.getX(i)) >= 0 ||
+            vertices.getY(faces.getX(i + 1)) >= 0 ||
+            vertices.getY(faces.getX(i + 2)) >= 0,
+          "fully submerged island faces need no draw or pointer test",
+        )
       let nearest = Infinity
       for (let i = 0; i < vertices.count; i++) {
         point.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrix)
@@ -632,6 +641,12 @@ test("the horizon stays behind the banks across viewport changes and has no bent
       assert.ok(horizon.max.z - horizon.min.z < 0.001)
       assert.ok(Math.abs(water.max.y - LAKE_LEVEL) < 0.0001)
       assert.ok(Math.abs(water.max.z - world.riverEntry.z - 2.6) < 0.001)
+      for (const progress of [0, -1, 0]) {
+        directWorldCamera(camera, progress, world.route)
+        camera.updateMatrixWorld()
+        world.update(progress, 0, new THREE.Vector2(), false, camera)
+        assert.equal(lake.visible, progress === 0, "skip the reflection only facing the desk")
+      }
       directWorldCamera(camera, LAKE_LOADING_LIMIT, world.route)
       assert.ok(
         camera.position.z <
@@ -645,6 +660,7 @@ test("the horizon stays behind the banks across viewport changes and has no bent
         for (const x of [-1, 1])
           for (const y of [-1, 1]) {
             const ray = new THREE.Vector3(x, y, 0.5).unproject(camera).sub(camera.position)
+            assert.ok(ray.z > 0, "the river and its planar reflection only see upstream rows")
             const hit = ray
               .multiplyScalar((horizon.min.z - camera.position.z) / ray.z)
               .add(camera.position)

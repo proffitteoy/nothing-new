@@ -100,9 +100,15 @@ def main():
                         page, cdp = session["page"], session["cdp"]
                         pause(page, False)
                         page.wait_for_timeout(250)
+                        # Some frames reuse a reflection. Count all submissions rather than
+                        # extrapolating from whichever frame happens to end the sample.
                         page.evaluate("""()=>{const canvas=document.querySelector('[data-world-canvas]');
-                            const state=window.__frameSample={start:performance.now(),first:Number(canvas.dataset.renderFrames),last:performance.now(),gaps:[]};
-                            state.observer=new MutationObserver(()=>{const now=performance.now();state.gaps.push(now-state.last);state.last=now});
+                            const state=window.__frameSample={start:performance.now(),first:Number(canvas.dataset.renderFrames),last:performance.now(),gaps:[],triangles:0,calls:0};
+                            state.observer=new MutationObserver(()=>{
+                                const now=performance.now();state.gaps.push(now-state.last);state.last=now;
+                                state.triangles+=Number(canvas.dataset.triangles);
+                                state.calls+=Number(canvas.dataset.drawCalls);
+                            });
                             state.observer.observe(canvas,{attributes:true,attributeFilter:['data-render-frames']});}
                         """)
                         before = metrics(cdp)
@@ -115,7 +121,8 @@ def main():
                         after = metrics(cdp)
                         sample = page.evaluate("""()=>{const s=window.__frameSample,canvas=document.querySelector('[data-world-canvas]');s.observer.disconnect();
                             const seconds=(performance.now()-s.start)/1000,frames=Number(canvas.dataset.renderFrames)-s.first;s.gaps.sort((a,b)=>a-b);
-                            return {seconds,frames,fps:frames/seconds,frameP95Ms:s.gaps[Math.floor(s.gaps.length*.95)]??null,state:{...canvas.dataset}};}
+                            return {seconds,frames,fps:frames/seconds,frameP95Ms:s.gaps[Math.floor(s.gaps.length*.95)]??null,
+                                trianglesPerSecond:s.triangles/seconds,drawCallsPerSecond:s.calls/seconds,state:{...canvas.dataset}};}
                         """)
                         assert sample["frames"] > 0, "the real renderer did not draw"
                         assert sample["state"]["riverState"] == "ready"
@@ -124,7 +131,7 @@ def main():
                                        "scriptMs": (after["ScriptDuration"] - before["ScriptDuration"]) * 1000})
                         report["samples"].append(sample)
                         pause(page, True)
-                        print(json.dumps({k: sample[k] for k in ["revision", "phase", "run", "fps", "frameP95Ms"]}), flush=True)
+                        print(json.dumps({k: sample[k] for k in ["revision", "phase", "run", "fps", "frameP95Ms", "trianglesPerSecond", "drawCallsPerSecond"]}), flush=True)
                         save()
                 for session in sessions:
                     page = session["page"]
@@ -134,8 +141,11 @@ def main():
             report["summary"] = []
             for name, _ in sources:
                 for phase in ["window", "pointer", "room", "valley", "headwaters"]:
-                    values = [s["fps"] for s in report["samples"] if s["revision"] == name and s["phase"] == phase]
+                    samples = [s for s in report["samples"] if s["revision"] == name and s["phase"] == phase]
+                    values = [s["fps"] for s in samples]
                     report["summary"].append({"revision": name, "phase": phase, "runs": len(values),
+                                              "medianTrianglesPerSecond": statistics.median(s["trianglesPerSecond"] for s in samples),
+                                              "medianDrawCallsPerSecond": statistics.median(s["drawCallsPerSecond"] for s in samples),
                                               "medianFps": statistics.median(values), "minFps": min(values), "maxFps": max(values)})
             assert not report["errors"], report["errors"]
             save()
