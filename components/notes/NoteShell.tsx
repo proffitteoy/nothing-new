@@ -52,7 +52,11 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
       <ul className="space-y-2 text-sm leading-6 text-[var(--site-muted)] [overflow-wrap:anywhere]">
         {note.backlinks.map((backlink) => (
           <li key={backlink.route}>
-            <Link className="hover:text-[var(--site-accent)] hover:underline" href={backlink.route}>
+            <Link
+              className="hover:text-[var(--site-accent)] hover:underline"
+              href={backlink.route}
+              prefetch={false}
+            >
               {backlink.title}
             </Link>
           </li>
@@ -86,6 +90,7 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-[var(--site-muted)]">
                   <Link
                     href={sectionRoute}
+                    prefetch={false}
                     className="font-semibold tracking-widest text-[var(--journal-rust)] hover:underline"
                   >
                     {sectionTitle}
@@ -93,6 +98,7 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
                   {manifest.folders[note.section].includes(parent) && (
                     <Link
                       href={parent}
+                      prefetch={false}
                       className="inline-flex min-w-0 items-center gap-1 text-[var(--site-accent)] hover:underline [overflow-wrap:anywhere]"
                     >
                       <CornerUpLeft size={14} aria-hidden />

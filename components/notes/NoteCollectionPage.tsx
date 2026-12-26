@@ -37,13 +37,13 @@ export default function NoteCollectionPage({
               <div className="journal-heading">
                 <span>{notes.length} 篇</span>
                 {parent && parent !== `/${section}` && (
-                  <Link href={parent}>
+                  <Link href={parent} prefetch={false}>
                     <FolderOpen size={16} aria-hidden />
                     返回上级
                   </Link>
                 )}
                 {folderRoute && (
-                  <Link href={`/${section}`}>
+                  <Link href={`/${section}`} prefetch={false}>
                     <FolderOpen size={16} aria-hidden="true" />
                     返回{sectionTitle}根目录
                   </Link>
