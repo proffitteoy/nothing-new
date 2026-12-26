@@ -934,10 +934,8 @@ html:has(.reading-tools dialog[open]),
   }
 }
 @media (scripting: none) {
-  /* The mobile explorer mounts on first open. Keep the folder link in the article header. */
   [data-collection-filters],
-  .note-native-shell main > details,
-  .note-native-shell label:has(input[type="search"]),
+  label[for="note-search"],
   .reading-tools:not(:has(.reader-chapter)),
   .reading-tools > :not(.reader-chapter, #reader-outline),
   #app-scroll-root + [data-site-ui] {
