@@ -1,6 +1,6 @@
 // Adapted from MmzMing/my-blog@524fd989bd332c7480033aef6983f8423ced63cc.
 // MIT; copyright and source details: docs/licenses/MmzMing-Graph-MIT.txt.
-/** 几何与缓动工具（源自旧标签图谱控制器，逻辑未改）。 */
+/** 几何与缓动工具（源自旧标签图谱控制器）。 */
 
 export const TWO_PI = Math.PI * 2
 export const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
@@ -39,18 +39,32 @@ export function getCurveControl(
   }
 }
 
-/** 按像素宽度截断并加省略号，中文安全 */
+const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null
+
+/** 按可见字素截断，不拆开组合字符。 */
 export function fitLabel(
   context: CanvasRenderingContext2D,
   label: string,
   maxWidth: number,
 ): string {
   if (context.measureText(label).width <= maxWidth) return label
-  let shortened = label
-  while (shortened.length > 1 && context.measureText(`${shortened}…`).width > maxWidth) {
-    shortened = shortened.slice(0, -1)
+
+  if (context.measureText("…").width > maxWidth) return ""
+  const parts = /^[\x20-\x7e\u2010-\u2027\u4e00-\u9fff]+$/.test(label)
+    ? null
+    : segmenter
+      ? Array.from(segmenter.segment(label), (p) => p.segment)
+      : Array.from(label)
+  const prefix = (length: number) =>
+    parts ? parts.slice(0, length).join("") : label.slice(0, length)
+  let lo = 0,
+    hi = parts?.length ?? label.length
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (context.measureText(prefix(mid) + "…").width <= maxWidth) lo = mid
+    else hi = mid - 1
   }
-  return `${shortened}…`
+  return prefix(lo).trimEnd() + "…"
 }
 
 export function clamp(value: number, min: number, max: number): number {

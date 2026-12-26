@@ -5,6 +5,25 @@ import { buildPaperFolderData, papersByFolder } from "./data"
 import { buildScene, defaultFilters, applyFilters } from "./scene"
 import { computeMindmapLayout } from "./mindmap"
 import { createPlayback } from "./playback"
+import { fitLabel } from "./geometry"
+
+test("truncation preserves graphemes, reserves ellipsis width and avoids scanning long titles", () => {
+  let calls = 0
+  const context = {
+    measureText(text: string) {
+      calls++
+      return { width: text.length }
+    },
+  } as CanvasRenderingContext2D
+  for (const cluster of ["𝒞", "e\u0301", "👩‍🔬", "🇨🇳"]) {
+    assert.equal(fitLabel(context, cluster + "论文", cluster.length), "…")
+    assert.equal(fitLabel(context, cluster + "论文", cluster.length + 1), cluster + "…")
+  }
+  assert.equal(fitLabel(context, "论文", 0), "")
+  calls = 0
+  assert.equal(fitLabel(context, "a".repeat(1024), 4), "aaa…")
+  assert.ok(calls < 20)
+})
 
 const collections: ZoteroPaper["collections"] = [
   { id: "a", name: "Root A", parentId: null },
