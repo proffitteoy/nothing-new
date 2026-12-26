@@ -199,6 +199,11 @@ test("session trail keeps the newest six distinct routes, updates a heading and 
       readingTrail().map((entry) => entry.anchor),
       ["📖"],
     )
+    const position = { block: 32, fraction: 0.37, percent: 62 }
+    saveTrail("/blog/valid", "test", "标题", position)
+    assert.deepEqual(readingTrail()[0].position, position)
+    saveTrail("/blog/valid", "test", "标题", { ...position, fraction: 1.5 })
+    assert.equal(readingTrail()[0].position, undefined)
     for (let i = 0; i < 9; i++) saveTrail("/blog/" + i, "a", "标题")
     saveTrail("/blog/5", "b", "第 2 节")
     assert.deepEqual(
