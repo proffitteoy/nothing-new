@@ -4,11 +4,19 @@ import { createHash, randomInt } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { isDeepStrictEqual } from "node:util"
 import { globby } from "globby"
+import yaml from "js-yaml"
+import remarkMath from "remark-math"
+import remarkParse from "remark-parse"
+import { unified } from "unified"
+import { visit } from "unist-util-visit"
 
+const parser = unified().use(remarkParse).use(remarkMath)
 const imageExtension = /\.(?:avif|gif|jpe?g|png|webp)$/iu
-const frontmatterPattern = /^(?:\uFEFF)?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u
-const coverFieldPattern = /^(?:cover|image|socialImage)\s*:[^\r\n]*(?:\r?\n|$)/gmu
+const frontmatterPattern = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?:\r?\n|$)/u
+const coverFieldPattern =
+  /^(["\x27]?)(?:cover|image|socialImage)\1[ \t]*:[^\r\n]*(?:\r?\n(?![ \t]*#)[ \t]+[^\r\n]*)*(?:\r?\n|$)/gmu
 
 export async function assignChatterCovers({
   rootDir = process.cwd(),
@@ -64,8 +72,13 @@ export async function assignChatterCovers({
   }
 
   let changedCount = 0
-  for (const assignment of assignments) {
-    const nextContent = upsertCover(assignment.content, assignment.cover)
+  // Validate the whole batch before the first write.
+  const prepared = assignments.map((note) => ({
+    ...note,
+    nextContent: upsertCover(note.content, note.cover),
+  }))
+  for (const assignment of prepared) {
+    const { nextContent } = assignment
     const changed = nextContent !== assignment.content
     if (changed) changedCount += 1
     const action = changed ? (dryRun ? "将更新" : "已更新") : "未变化"
@@ -152,26 +165,32 @@ async function collectCoverPool(coverRoot) {
 
 export function findFirstImageReference(content) {
   const frontmatter = content.match(frontmatterPattern)
-  const body = frontmatter ? content.slice(frontmatter[0].length) : content
+  const body = (frontmatter ? content.slice(frontmatter[0].length) : content).replace(
+    /\x60+[^\x60]*\x60+|%%[\s\S]*?%%/gu,
+    (s) => (s.startsWith("%") ? s.replace(/[^\n\r]/g, " ") : s),
+  )
   const candidates = []
   const wikiImagePattern = /!\[\[([^\]]+?)\]\]/gu
-  const markdownImagePattern =
-    /!\[[^\]]*\]\(\s*(?:<([^>\r\n]+)>|([^\s)]+))(?:\s+["'][^\r\n]*?["'])?\s*\)/gu
-
-  for (const match of body.matchAll(wikiImagePattern)) {
-    const target = cleanImageTarget(match[1].split("|", 1)[0])
-    if (isImageTarget(target)) {
-      candidates.push({ index: match.index, kind: "wiki", target })
+  const tree = parser.parse(body)
+  const definitions = new Map()
+  visit(tree, "definition", (node) => {
+    if (!definitions.has(node.identifier)) definitions.set(node.identifier, node.url)
+  })
+  visit(tree, (node) => {
+    if (node.type === "image" || node.type === "imageReference") {
+      const target = cleanImageTarget(node.url ?? definitions.get(node.identifier) ?? "")
+      if (isImageTarget(target))
+        candidates.push({ index: node.position.start.offset, kind: "markdown", target })
     }
-  }
-
-  for (const match of body.matchAll(markdownImagePattern)) {
-    const target = cleanImageTarget(match[1] ?? match[2])
-    if (isImageTarget(target)) {
-      candidates.push({ index: match.index, kind: "markdown", target })
+    if (node.type !== "text") return
+    const start = node.position.start.offset
+    for (const match of body.slice(start, node.position.end.offset).matchAll(wikiImagePattern)) {
+      if ((body.slice(start, start + match.index).match(/\\+$/u)?.[0].length ?? 0) % 2) continue
+      const target = cleanImageTarget(match[1].split("|", 1)[0])
+      if (isImageTarget(target))
+        candidates.push({ index: start + match.index, kind: "wiki", target })
     }
-  }
-
+  })
   candidates.sort((left, right) => left.index - right.index)
   return candidates[0] ?? null
 }
@@ -179,13 +198,15 @@ export function findFirstImageReference(content) {
 function cleanImageTarget(rawTarget) {
   const withoutAnchor = rawTarget.trim().split("#", 1)[0]
   try {
-    return decodeURIComponent(withoutAnchor)
+    if (/^(?:https?:\/\/|\/)/i.test(withoutAnchor)) return withoutAnchor
+    return decodeURIComponent(withoutAnchor.split("?", 1)[0])
   } catch {
     return withoutAnchor
   }
 }
 
 function isImageTarget(target) {
+  if (/^[a-z][a-z\d+.-]*:/i.test(target) && !/^https?:\/\//i.test(target)) return false
   const pathname = target.split(/[?#]/u, 1)[0]
   return imageExtension.test(pathname)
 }
@@ -211,7 +232,9 @@ function resolveArticleCover(reference, notePath, contentRoot, contentImages) {
         ]
   const baseNameMatches =
     contentImages.byBaseName.get(path.posix.basename(target).toLocaleLowerCase("zh-CN")) ?? []
-  const resolvedPath = candidates.find(Boolean) ?? baseNameMatches[0]
+  const resolvedPath =
+    candidates.find(Boolean) ??
+    (!target.includes("/") && baseNameMatches.length === 1 ? baseNameMatches[0] : null)
 
   if (!resolvedPath) return null
 
@@ -281,37 +304,36 @@ function shuffle(values, randomIndex) {
 }
 
 export function upsertCover(content, cover) {
-  const lineEnding = content.includes("\r\n") ? "\r\n" : "\n"
+  const lineEnding = content.match(/\r?\n/u)?.[0] ?? "\n"
+  const bom = content.startsWith("\uFEFF") ? "\uFEFF" : ""
   const normalized = content.replace(/^\uFEFF/u, "")
   const frontmatter = normalized.match(frontmatterPattern)
   const coverLine = "cover: " + JSON.stringify(cover)
 
   if (!frontmatter) {
-    return ["---", coverLine, "---", "", normalized].join(lineEnding)
+    if (/^---[ \t]*\r?\n[ \t]*[\w-]+:/.test(normalized)) throw new Error("Unclosed frontmatter")
+    return bom + ["---", coverLine, "---", "", normalized].join(lineEnding)
   }
 
+  const fields = yaml.load(frontmatter[1], { schema: yaml.JSON_SCHEMA }) ?? {}
   const body = normalized.slice(frontmatter[0].length)
-  const fieldsWithoutCover = frontmatter[1]
-    .replace(coverFieldPattern, "")
-    .replace(/(?:\r?\n){2,}/gu, lineEnding)
-    .replace(/(?:\r?\n)+$/u, "")
-  const nextFields = fieldsWithoutCover ? coverLine + lineEnding + fieldsWithoutCover : coverLine
-  return ["---", nextFields, "---", body].join(lineEnding)
+  const kept = frontmatter[1].replace(coverFieldPattern, "")
+  const header = bom + ["---", coverLine, kept + "---"].join(lineEnding)
+  // Reparse the result so an unusual YAML layout cannot silently change unrelated fields.
+  const updated = yaml.load(coverLine + lineEnding + kept, { schema: yaml.JSON_SCHEMA })
+  delete fields.image
+  delete fields.socialImage
+  if (!isDeepStrictEqual(updated, { ...fields, cover }))
+    throw new Error("Cannot safely replace cover")
+  return body || content.endsWith("\n") ? header + lineEnding + body : header
 }
 
 function extractCover(content) {
   const frontmatter = content.match(frontmatterPattern)
   if (!frontmatter) return null
-  const match = frontmatter[1].match(/^(?:cover|image|socialImage)\s*:\s*(.+?)\s*$/mu)
-  if (!match) return null
-  const value = match[1].trim()
-  if (
-    (value.startsWith('"') && value.endsWith('"')) ||
-    (value.startsWith("'") && value.endsWith("'"))
-  ) {
-    return value.slice(1, -1)
-  }
-  return value
+  const fields = yaml.load(frontmatter[1], { schema: yaml.JSON_SCHEMA })
+  const value = fields?.socialImage ?? fields?.image ?? fields?.cover
+  return typeof value === "string" ? value.trim() || null : null
 }
 
 function checkAssignments(assignments, rootDir, coverPool) {
@@ -320,7 +342,7 @@ function checkAssignments(assignments, rootDir, coverPool) {
   const allowedFallbackCovers = new Set(coverPool)
 
   for (const assignment of assignments) {
-    const currentCover = extractCover(assignment.content)
+    const currentCover = assignment.currentCover
     if (!currentCover) {
       errors.push(displayPath(rootDir, assignment.notePath) + " 缺少 cover")
       continue

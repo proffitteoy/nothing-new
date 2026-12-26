@@ -24,6 +24,25 @@ function note(route: string, section: NoteSection, modified?: string): NoteArtif
 }
 
 describe("chatter items", () => {
+  it("orders project notes by instant, falls back to published dates and keeps undated notes stable", () => {
+    const entries = ["A", "B", "Z", "C"].map((name) => note("/chatter/ai/" + name, "chatter"))
+    entries[0].dates.modified = "2026-06-02T00:00:00+08:00"
+    entries[0].cover = "/a.jpg"
+    entries[1].dates = { modified: "unknown", published: "2026-06-01T19:00:00Z" }
+    entries[1].assets = ["/x?q=test.jpg", "/b.webp?v=2"]
+    const [folder] = buildChatterItems(
+      entries,
+      [{ type: "folder", name: "ai", title: "AI", path: "/chatter/ai" }],
+      "",
+    )
+    assert.ok(folder.kind === "folder")
+    assert.equal(folder.cover, "/b.webp?v=2")
+    assert.deepEqual(
+      folder.notes.map((n) => n.title),
+      ["B", "A", "Z", "C"],
+    )
+  })
+
   it("ignores empty folders and stops reading assets after the first project cover", () => {
     const first = note("/chatter/a/first", "chatter", "2026-01-02")
     first.assets = ["/notes.txt", "/first.webp"]

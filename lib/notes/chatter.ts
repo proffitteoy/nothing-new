@@ -41,11 +41,20 @@ export function searchChatter(items: ChatterItem[], query: string) {
 }
 
 function firstImage(note: NoteArtifact) {
-  return note.assets.find((asset) => /\.(avif|gif|jpe?g|png|webp)$/i.test(asset))
+  return (
+    note.cover?.trim() ||
+    note.assets.find((asset) => /\.(avif|gif|jpe?g|png|webp)$/i.test(asset.split(/[?#]/, 1)[0]))
+  )
 }
 
 function noteDate(note: NoteArtifact) {
-  return note.dates.modified ?? note.dates.created ?? ""
+  return [note.dates.modified, note.dates.created, note.dates.published].find(
+    (value) => value && Number.isFinite(Date.parse(value)),
+  )
+}
+
+function time(value?: string) {
+  return value ? Date.parse(value) : -Infinity
 }
 
 export function buildChatterItems(
@@ -54,27 +63,42 @@ export function buildChatterItems(
   defaultCover: string,
 ): ChatterItem[] {
   const miscNotes = chatterNotes.filter((note) => note.sourcePath.startsWith("misc/"))
-  const projectNotes = chatterNotes.filter((note) => !note.sourcePath.startsWith("misc/"))
+  // Collect descendants once, including notes nested below a project subfolder.
+  const byFolder = new Map<string, { note: NoteArtifact; timestamp: number }[]>()
+  for (const node of chatterTree) if (node.type === "folder") byFolder.set(node.path, [])
+  for (const note of chatterNotes) {
+    if (note.sourcePath.startsWith("misc/")) continue
+    const entry = { note, timestamp: time(noteDate(note)) }
+    const route = note.route
+    for (let i = route.lastIndexOf("/"); i > 0; i = route.lastIndexOf("/", i - 1))
+      byFolder.get(route.slice(0, i))?.push(entry)
+  }
   const noteItems: ChatterItem[] = miscNotes.map((note) => ({
     kind: "note",
     route: note.route,
     title: note.title,
-    modified: noteDate(note) || undefined,
-    cover: note.cover ?? firstImage(note) ?? defaultCover,
-    coverDimensions: note.coverDimensions,
-    excerptHtml: note.descriptionHtml,
-    excerpt: note.descriptionHtml ? undefined : note.description?.trim(),
+    modified: noteDate(note),
+    cover: firstImage(note) || defaultCover,
+    coverDimensions: note.cover?.trim() ? note.coverDimensions : undefined,
+    excerptHtml: note.descriptionHtml?.trim() || undefined,
+    excerpt: note.descriptionHtml?.trim() ? undefined : note.description?.trim(),
   }))
   const folderItems: ChatterItem[] = chatterTree
     .filter((node) => node.type === "folder")
     .flatMap((node) => {
-      const folderNotes = projectNotes
-        .filter((note) => note.route.startsWith(`${node.path}/`))
-        .sort((left, right) => noteDate(right).localeCompare(noteDate(left)))
+      const folderNotes = (byFolder.get(node.path) ?? [])
+        .sort(
+          (a, b) =>
+            b.timestamp - a.timestamp ||
+            (Number.isFinite(a.timestamp) && Number.isFinite(b.timestamp)
+              ? a.note.title.localeCompare(b.note.title, "zh-CN")
+              : 0),
+        )
+        .map((item) => item.note)
       if (!folderNotes.length) return []
       let cover = defaultCover
       for (const note of folderNotes) {
-        const image = note.cover || firstImage(note)
+        const image = firstImage(note)
         if (image) {
           cover = image
           break
@@ -97,7 +121,6 @@ export function buildChatterItems(
 
   return [...noteItems, ...folderItems].sort(
     (left, right) =>
-      (right.modified ?? "").localeCompare(left.modified ?? "") ||
-      left.title.localeCompare(right.title, "zh-CN"),
+      time(right.modified) - time(left.modified) || left.title.localeCompare(right.title, "zh-CN"),
   )
 }
