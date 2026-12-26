@@ -14,6 +14,17 @@ function openFormula(article: HTMLElement, target?: HTMLElement): Preview | null
     item.querySelector("annotation"),
   )
   if (!items.length) return null
+  // A search can select an inline expression beside a larger display.
+  // Follow that hit only while it is still in the reading area.
+  if (!target) {
+    const hit = article.querySelector<HTMLElement>(".katex[data-note-match]")
+    if (hit) {
+      const rect = hit.getBoundingClientRect()
+      const toolbar = article.closest(".note-native-shell")?.querySelector(".reading-tools")
+      if (rect.bottom > (toolbar?.getBoundingClientRect().bottom ?? 118) && rect.top < innerHeight)
+        target = hit
+    }
+  }
   if (target) {
     const index = items.indexOf(target)
     return index < 0 ? null : { items, index }
@@ -101,7 +112,7 @@ export default function NoteViewer() {
     if (!panel.open) panel.showModal()
     const frame = stage.current!
     const content = item.cloneNode(true) as HTMLElement
-    for (const attr of ["id", "role", "tabindex", "aria-haspopup", "aria-label"])
+    for (const attr of ["id", "role", "tabindex", "aria-haspopup", "aria-label", "data-note-match"])
       content.removeAttribute(attr)
     if (content instanceof HTMLImageElement && original) {
       content.removeAttribute("srcset")
@@ -245,7 +256,7 @@ export default function NoteViewer() {
               <button
                 type="button"
                 aria-label="上一项"
-                disabled={!preview.index}
+                aria-disabled={!preview.index}
                 onClick={() => move(-1)}
               >
                 <ChevronLeft size={19} />
@@ -253,7 +264,7 @@ export default function NoteViewer() {
               <button
                 type="button"
                 aria-label="下一项"
-                disabled={preview.index === preview.items.length - 1}
+                aria-disabled={preview.index === preview.items.length - 1}
                 onClick={() => move(1)}
               >
                 <ChevronRight size={19} />
@@ -286,7 +297,7 @@ export default function NoteViewer() {
               <button
                 type="button"
                 aria-label="缩小"
-                disabled={zoom > 0 && zoom <= 0.1}
+                aria-disabled={zoom > 0 && zoom <= 0.1}
                 onClick={() => scale(0.8)}
               >
                 <Minus size={17} />
@@ -301,7 +312,7 @@ export default function NoteViewer() {
               <button
                 type="button"
                 aria-label="放大"
-                disabled={zoom >= 4}
+                aria-disabled={zoom >= 4}
                 onClick={() => scale(1.25)}
               >
                 <Plus size={17} />
@@ -321,24 +332,26 @@ export default function NoteViewer() {
                 定位原文
               </button>
             </div>
-            {tex && (
-              <textarea
-                ref={source}
-                key={preview.index}
-                aria-label="LaTeX 源码"
-                readOnly
-                value={tex}
-                spellCheck={false}
-              />
-            )}
-            {manual && (
-              <textarea
-                aria-label="定位链接"
-                readOnly
-                value={manual}
-                ref={(node) => node?.select()}
-              />
-            )}
+            <div className={styles.sources}>
+              {tex && (
+                <textarea
+                  ref={source}
+                  key={preview.index}
+                  aria-label="LaTeX 源码"
+                  readOnly
+                  value={tex}
+                  spellCheck={false}
+                />
+              )}
+              {manual && (
+                <textarea
+                  aria-label="定位链接"
+                  readOnly
+                  value={manual}
+                  ref={(node) => node?.select()}
+                />
+              )}
+            </div>
             <div className={styles.bar + " " + styles.actions}>
               <span role="status">{status}</span>
               {anchor && (

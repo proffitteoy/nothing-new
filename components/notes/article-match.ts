@@ -125,7 +125,7 @@ function matchRanges(article: HTMLElement, term: string) {
   return ranges
 }
 
-function showMatch(match: ArticleMatch, action: "open" | "step" | "restore") {
+function showMatch(match: ArticleMatch, action: "open" | "step" | "restore" | "resize") {
   const { ranges, index, term } = match
   const range = ranges[index]
   const parent = range?.startContainer.parentElement
@@ -140,7 +140,7 @@ function showMatch(match: ArticleMatch, action: "open" | "step" | "restore") {
     (action === "restore"
       ? bounds.bottom > 100 && bounds.top < innerHeight
       : !document.activeElement?.closest(".reader-matches"))
-  if (focus) block.focus({ preventScroll: true })
+  if (focus && action !== "resize") block.focus({ preventScroll: true })
   if (action !== "restore") {
     const root = pageScroller()
     root.scrollBy({ top: bounds.top - Math.max(130, innerHeight * 0.36), behavior: "instant" })
@@ -149,6 +149,7 @@ function showMatch(match: ArticleMatch, action: "open" | "step" | "restore") {
     const top = scrollOffset(root)
     rememberOffset(top).match = { term, index, top }
   }
+  if (action === "resize") return true
   if (math) {
     math.setAttribute("data-note-match", "")
   } else if (CSS.highlights && typeof Highlight !== "undefined") {
@@ -165,6 +166,15 @@ function showMatch(match: ArticleMatch, action: "open" | "step" | "restore") {
   return true
 }
 
+// On rotation or a type change, follow the selected occurrence only until
+// the reader scrolls away. Keep the active control and the existing range.
+export function realignArticleMatch() {
+  if (!activeMatch) return false
+  const entry = savedPosition()
+  if (!entry?.match || Math.abs(entry.top - entry.match.top) >= 3) return false
+  return showMatch(activeMatch, "resize")
+}
+
 export function stepArticleMatch(delta: number) {
   if (!activeMatch) return
   const { term, ranges, index } = activeMatch
@@ -175,10 +185,28 @@ export function stepArticleMatch(delta: number) {
 export function dismissArticleMatch() {
   if (!activeMatch) return
   const range = activeMatch.ranges[activeMatch.index]
-  if (document.activeElement?.closest(".reader-matches")) {
-    const parent = range.startContainer.parentElement
-    const block = parent?.closest<HTMLElement>(".katex") ?? parent
-    block?.focus({ preventScroll: true })
+  const parent = range.startContainer.parentElement
+  const math = parent?.closest<HTMLElement>(".katex")
+  const block = math ?? parent
+  const focused = document.activeElement
+  if (block && (focused === block || focused?.closest(".reader-matches"))) {
+    // Tab should continue from the paragraph the reader reached, even if
+    // the original match has scrolled several screens out of view.
+    const marker = readingMarker(pageScroller())
+    const hit = (math ?? range).getBoundingClientRect()
+    let target = block
+    if (hit.bottom <= marker || hit.top >= innerHeight) {
+      const article = block.closest("#main-content")
+      for (const el of article?.children ?? []) {
+        if (!(el instanceof HTMLElement)) continue
+        const rect = el.getBoundingClientRect()
+        if (rect.bottom <= marker || !rect.height) continue
+        if (rect.top < innerHeight) target = el
+        break
+      }
+    }
+    if (!target.hasAttribute("tabindex") && target.tabIndex < 0) target.tabIndex = -1
+    target.focus({ preventScroll: true })
   }
   const entry = savedPosition()
   if (entry) delete entry.match

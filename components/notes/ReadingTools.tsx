@@ -10,16 +10,131 @@ import {
   Minus,
   Plus,
   List,
+  Search,
   ChevronUp,
   ChevronDown,
   X,
 } from "lucide-react"
-import { dismissArticleMatch, stepArticleMatch, useArticleMatch } from "./article-match"
+import {
+  dismissArticleMatch,
+  realignArticleMatch,
+  stepArticleMatch,
+  useArticleMatch,
+} from "./article-match"
 import { pageScroller, rememberReadingBlock, SCROLL_ROOT_ID } from "@/lib/page-scroll"
 import NoteViewer from "./NoteViewer"
 import { enhanceArticle } from "./article"
 import { readingBounds, readingMarker, saveTrail } from "@/lib/notes/reading"
-import { isCompositionKey } from "@/lib/search"
+import { foldSearchText, isCompositionKey, searchTerms } from "@/lib/search"
+import type { NoteTocEntry } from "@/lib/notes/types"
+
+export function NoteOutline({ entries }: { entries: NoteTocEntry[] }) {
+  const field = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState("")
+  const terms = searchTerms(query)
+  const parents: string[] = []
+  // Repeated headings such as “工程应用” are distinct under different chapters.
+  // A parent term can narrow a match, but should not return the entire subtree.
+  const paths = terms.length
+    ? entries.map(({ text, depth }) => {
+        parents.length = depth
+        const path = parents.filter(Boolean).join(" / ")
+        parents.push(text)
+        const label = foldSearchText(text)
+        const group = foldSearchText(path)
+        return terms.some((t) => label.includes(t)) &&
+          terms.every((t) => label.includes(t) || group.includes(t))
+          ? path
+          : null
+      })
+    : []
+  const count = paths.filter((path) => path !== null).length
+  useEffect(() => {
+    const menu = field.current?.closest("[popover]")
+    if (!menu) return
+    const reset = () => {
+      if (!menu.matches(":popover-open")) setQuery("")
+    }
+    menu.addEventListener("toggle", reset)
+    return () => menu.removeEventListener("toggle", reset)
+  }, [])
+  return (
+    <>
+      {/* Fourteen 46px links fit in the largest outline. */}
+      {entries.length > 14 && (
+        <div className="outline-search">
+          <Search size={16} aria-hidden />
+          <input
+            ref={field}
+            type="search"
+            aria-label="筛选本页目录"
+            autoComplete="off"
+            placeholder="查找章节"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              event.target.closest("#reader-outline,aside > div")?.scrollTo(0, 0)
+            }}
+            onKeyDown={(event) => {
+              if (
+                isCompositionKey(event.nativeEvent) ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.altKey ||
+                event.shiftKey
+              )
+                return
+              if (event.key === "Escape" && query) {
+                event.preventDefault()
+                event.stopPropagation()
+                setQuery("")
+                return
+              }
+              if (event.key !== "Enter" && event.key !== "ArrowDown" && event.key !== "ArrowUp")
+                return
+              event.preventDefault()
+              const links = event.currentTarget
+                .closest("nav")
+                ?.querySelectorAll<HTMLAnchorElement>("[data-outline] li:not([hidden]) a")
+              if (!links?.length) return
+              if (event.key === "Enter") links[0].click()
+              else links[event.key === "ArrowUp" ? links.length - 1 : 0].focus()
+            }}
+          />
+          <span role="status">{terms.length ? (count ? count + " 节" : "没有匹配") : ""}</span>
+        </div>
+      )}
+      <ol
+        data-outline
+        className="space-y-2 text-sm leading-6 text-[var(--site-muted)] [overflow-wrap:anywhere]"
+      >
+        {entries.map((entry, i) => (
+          <li
+            key={entry.slug}
+            hidden={paths[i] === null}
+            style={{ paddingLeft: terms.length ? 0 : entry.depth * 7 }}
+          >
+            <a
+              className="hover:text-[var(--site-accent)] hover:underline"
+              href={`#${entry.slug}`}
+              aria-label={entry.mathHtml ? entry.text : undefined}
+            >
+              {paths[i] && <small className="outline-parent">{paths[i]}</small>}
+              {entry.mathHtml ? (
+                <span
+                  className="quartz-note contents!"
+                  dangerouslySetInnerHTML={{ __html: entry.mathHtml }}
+                />
+              ) : (
+                entry.text
+              )}
+            </a>
+          </li>
+        ))}
+      </ol>
+    </>
+  )
+}
 
 // Read each expression only once instead of combining MathML, TeX and visual glyphs.
 function chapterLabel(heading: HTMLElement) {
@@ -35,7 +150,7 @@ function chapterLabel(heading: HTMLElement) {
 // A single outer block can contain many screens of proof steps or board photos.
 // Reuse the last visible line even when the type popover obscures it.
 function alignLine(line?: { element: Element; fraction: number }) {
-  if (!line?.element.isConnected) return
+  if (realignArticleMatch() || !line?.element.isConnected) return
   const scroller = pageScroller()
   const block = line.element.getBoundingClientRect()
   const top = block.top + line.fraction * block.height - readingMarker(scroller)
@@ -90,13 +205,16 @@ export default function ReadingTools({ route, children }: { route: string; child
     let movement = ""
     const blocks = Array.from(article.children)
     let width = window.innerWidth
+    let height = window.innerHeight
     function measure() {
       frame = 0
       // Switching between the window and desktop scroller resets both offsets.
       // Carry the paragraph under the toolbar across reflow, including rotation.
       const marker = readingMarker(pageScroller())
       if (width !== window.innerWidth) alignLine(line.current)
+      else if (height !== window.innerHeight) realignArticleMatch()
       width = window.innerWidth
+      height = window.innerHeight
       const rect = article.getBoundingClientRect()
       const atLine = document.elementFromPoint(rect.left + rect.width / 2, marker)
       if (atLine && article.contains(atLine)) {
@@ -134,13 +252,18 @@ export default function ReadingTools({ route, children }: { route: string; child
       if (active !== anchor.current) {
         active = anchor.current
         const name = tools.current?.querySelector("[data-section]")
-        label = heading ? chapterLabel(heading) : ""
+        const outline = heading && links.find((link) => link.getAttribute("href") === "#" + active)
+        label = outline?.getAttribute("aria-label") ?? (heading ? chapterLabel(heading) : "")
         if (name) name.textContent = label || (children ? "本页目录" : "")
         for (const link of links) {
           if (link.getAttribute("href") === "#" + active) {
             link.setAttribute("aria-current", "location")
             const pane = link.closest<HTMLElement>("aside>div")
-            if (pane) {
+            if (
+              pane &&
+              !link.closest("[hidden]") &&
+              !pane.querySelector(".outline-search input:not(:placeholder-shown)")
+            ) {
               const delta = link.getBoundingClientRect().top - pane.getBoundingClientRect().top
               if (delta < 0 || delta > pane.clientHeight - link.offsetHeight)
                 pane.scrollTop += delta - 32
@@ -281,7 +404,8 @@ export default function ReadingTools({ route, children }: { route: string; child
               if (event.newState !== "open") return
               const pane = event.currentTarget
               const link = pane.querySelector<HTMLElement>('[aria-current="location"]')
-              pane.scrollTop = link ? link.offsetTop - Math.max(52, pane.clientHeight / 3) : 0
+              const top = pane.querySelector(".outline-search") ? 104 : 52
+              pane.scrollTop = link ? link.offsetTop - Math.max(top, pane.clientHeight / 3) : 0
             }}
             onClick={(event) => {
               if ((event.target as Element).closest("a")) event.currentTarget.hidePopover()
@@ -349,34 +473,43 @@ export default function ReadingTools({ route, children }: { route: string; child
       >
         {copied ? <Check size={17} /> : <Link2 size={17} />}
       </button>
-      {match && match.ranges.length > 1 && (
-        <nav aria-label="正文匹配" className="reader-matches">
-          <span title={match.term}>{match.term}</span>
-          <output aria-live="polite">
-            {match.index + 1} / {match.ranges.length}
-          </output>
-          <button
-            type="button"
-            aria-label="上一处匹配"
-            title="上一处匹配 (Shift + Enter)"
-            onClick={() => stepArticleMatch(-1)}
-          >
-            <ChevronUp size={18} aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label="下一处匹配"
-            title="下一处匹配 (Enter)"
-            onClick={() => stepArticleMatch(1)}
-          >
-            <ChevronDown size={18} aria-hidden />
-          </button>
+      {match && (
+        <nav
+          aria-label="正文匹配"
+          className="reader-matches"
+          data-single={match.ranges.length === 1 || undefined}
+        >
+          {match.ranges.length > 1 && (
+            <>
+              <span title={match.term}>{match.term}</span>
+              <output aria-live="polite">
+                {match.index + 1} / {match.ranges.length}
+              </output>
+              <button
+                type="button"
+                aria-label="上一处匹配"
+                title="上一处匹配 (Shift + Enter)"
+                onClick={() => stepArticleMatch(-1)}
+              >
+                <ChevronUp size={18} aria-hidden />
+              </button>
+              <button
+                type="button"
+                aria-label="下一处匹配"
+                title="下一处匹配 (Enter)"
+                onClick={() => stepArticleMatch(1)}
+              >
+                <ChevronDown size={18} aria-hidden />
+              </button>
+            </>
+          )}
           <button
             type="button"
             aria-label="关闭正文匹配"
             title="关闭正文匹配 (Esc)"
             onClick={dismissArticleMatch}
           >
+            {match.ranges.length === 1 && <span>清除高亮</span>}
             <X size={17} aria-hidden />
           </button>
         </nav>

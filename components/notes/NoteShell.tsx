@@ -6,7 +6,7 @@ import { getNoteManifest, noteNeighbors } from "@/lib/notes/server"
 import type { NoteArtifact } from "@/lib/notes/types"
 import PageTransition from "../PageTransition"
 import NoteExplorer from "./NoteExplorer"
-import ReadingTools from "./ReadingTools"
+import ReadingTools, { NoteOutline } from "./ReadingTools"
 import NoteDate from "./NoteDate"
 
 export default async function NoteShell({ note }: { note: NoteArtifact }) {
@@ -19,31 +19,7 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
   const inFolder = manifest.folders[note.section].includes(parent)
   const { previous, next } = noteNeighbors(manifest.trees[note.section], note.route)
 
-  const toc = note.toc.length > 0 && (
-    <ol
-      data-outline
-      className="space-y-2 text-sm leading-6 text-[var(--site-muted)] [overflow-wrap:anywhere]"
-    >
-      {note.toc.map((entry) => (
-        <li key={entry.slug} style={{ paddingLeft: entry.depth * 7 }}>
-          <a
-            className="hover:text-[var(--site-accent)] hover:underline"
-            href={`#${entry.slug}`}
-            aria-label={entry.mathHtml ? entry.text : undefined}
-          >
-            {entry.mathHtml ? (
-              <span
-                className="quartz-note contents!"
-                dangerouslySetInnerHTML={{ __html: entry.mathHtml }}
-              />
-            ) : (
-              entry.text
-            )}
-          </a>
-        </li>
-      ))}
-    </ol>
-  )
+  const toc = note.toc.length > 0 && <NoteOutline key={note.route} entries={note.toc} />
   const backlinks = note.backlinks.length > 0 && (
     <section className="border-t border-[var(--site-line)] pt-5">
       <h2 className="mb-3 flex items-center gap-2 font-semibold">
