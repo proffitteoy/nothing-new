@@ -1,9 +1,8 @@
 "use client"
 
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useSyncExternalStore } from "react"
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react"
 import { usePathname } from "next/navigation"
-import { highlightRanges } from "@/lib/search"
-import { readingBounds, type ReadingPosition } from "@/lib/notes/reading"
+import type { ReadingPosition } from "@/lib/notes/reading"
 import {
   DESKTOP_QUERY,
   SCROLL_ROOT_ID,
@@ -15,33 +14,7 @@ import {
   rememberOffset,
   type PagePosition,
 } from "@/lib/page-scroll"
-
-type ArticleMatch = { term: string; ranges: Range[]; index: number }
-let activeMatch: ArticleMatch | null = null
-
-function subscribeMatch(refresh: () => void) {
-  window.addEventListener("note-match", refresh)
-  return () => window.removeEventListener("note-match", refresh)
-}
-
-export function useArticleMatch() {
-  return useSyncExternalStore(
-    subscribeMatch,
-    () => activeMatch,
-    () => null,
-  )
-}
-
-function clearMatch() {
-  CSS.highlights?.delete("note-match")
-  if (!activeMatch) return
-  const range = activeMatch.ranges[activeMatch.index]
-  range.startContainer.parentElement?.closest(".katex")?.removeAttribute("data-note-match")
-  const selection = window.getSelection()
-  if (selection?.rangeCount && selection.getRangeAt(0) === range) selection.removeAllRanges()
-  activeMatch = null
-  window.dispatchEvent(new Event("note-match"))
-}
+import { clearMatch, restoreArticleMatch, revealMatch } from "./notes/article-match"
 
 let pendingMatch: { path: string; target: string | ReadingPosition } | null = null
 
@@ -64,168 +37,6 @@ export function followNoteMatch(href: string, target: string | ReadingPosition) 
     if (!revealMatch(target)) fragmentTarget(location.hash)?.scrollIntoView()
   })
   return true
-}
-
-// The index sees a continuous word across emphasis, links and syntax tokens.
-// Group only adjacent text within a block, keeping the original DOM untouched.
-function* textRuns(article: HTMLElement) {
-  const walker = document.createTreeWalker(
-    article,
-    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-    {
-      acceptNode(node) {
-        if (!(node instanceof Element)) return NodeFilter.FILTER_ACCEPT
-        return node.matches(".katex-html, [data-code-tools], script, style")
-          ? NodeFilter.FILTER_REJECT
-          : NodeFilter.FILTER_SKIP
-      },
-    },
-  )
-  let block: Element | null = null
-  let run: Text[] = []
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const parent = node.parentElement
-    if (!(node instanceof Text) || !parent) continue
-    // The searchable text of an equation is its original TeX annotation.
-    const owner = parent.closest(
-      ".katex, p, li, td, th, pre, blockquote, h1, h2, h3, h4, h5, h6, div",
-    )
-    if (owner?.classList.contains("katex") && parent.localName !== "annotation") continue
-    if (owner !== block && run.length) {
-      yield run
-      run = []
-    }
-    block = owner
-    run.push(node)
-  }
-  if (run.length) yield run
-}
-
-function matchRanges(article: HTMLElement, term: string) {
-  const pattern = new RegExp(
-    term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll(" ", "\\s+"),
-    "gu",
-  )
-  const ranges: Range[] = []
-  for (const nodes of textRuns(article)) {
-    const hits = highlightRanges(nodes.map((node) => node.data).join(""), pattern)
-    for (const hit of hits) {
-      const range = new Range()
-      let offset = 0
-      for (const node of nodes) {
-        const end = offset + node.length
-        if (offset <= hit[0] && hit[0] < end) range.setStart(node, hit[0] - offset)
-        if (hit[1] <= end) {
-          range.setEnd(node, hit[1] - offset)
-          break
-        }
-        offset = end
-      }
-      const math = range.startContainer.parentElement?.closest(".katex")
-      // Count each typeset expression once, even if its TeX contains repeated commands.
-      if ((math ?? range).getBoundingClientRect().height) ranges.push(range)
-      if (math) break
-    }
-  }
-  return ranges
-}
-
-function showMatch(match: ArticleMatch, action: "open" | "step" | "restore") {
-  const { ranges, index, term } = match
-  const range = ranges[index]
-  const parent = range?.startContainer.parentElement
-  if (!parent?.isConnected) return false
-  const math = parent.closest<HTMLElement>(".katex")
-  const block = math ?? parent
-  const bounds = (math ?? range).getBoundingClientRect()
-  if (!bounds.height) return false
-  if (!block.hasAttribute("tabindex") && block.tabIndex < 0) block.tabIndex = -1
-  const focus =
-    action === "open" ||
-    (action === "restore"
-      ? bounds.bottom > 100 && bounds.top < innerHeight
-      : !document.activeElement?.closest(".reader-matches"))
-  if (focus) block.focus({ preventScroll: true })
-  if (action !== "restore") {
-    const root = matchMedia(DESKTOP_QUERY).matches
-      ? document.getElementById(SCROLL_ROOT_ID)
-      : window
-    root?.scrollBy({ top: bounds.top - Math.max(130, innerHeight * 0.36), behavior: "instant" })
-    // Repeating a search at the same position creates a new history entry
-    // but emits no scroll event. Back must still find the selected passage.
-    if (root) {
-      const top = scrollOffset(root)
-      rememberOffset(top).match = { term, index, top }
-    }
-  }
-  if (math) {
-    math.setAttribute("data-note-match", "")
-  } else if (CSS.highlights && typeof Highlight !== "undefined") {
-    CSS.highlights.set("note-match", new Highlight(range))
-  } else {
-    const selection = window.getSelection()
-    if (selection?.isCollapsed) {
-      selection.removeAllRanges()
-      selection.addRange(range)
-    }
-  }
-  activeMatch = match
-  window.dispatchEvent(new Event("note-match"))
-  return true
-}
-
-export function stepArticleMatch(delta: number) {
-  if (!activeMatch) return
-  const { term, ranges, index } = activeMatch
-  clearMatch()
-  showMatch({ term, ranges, index: (index + delta + ranges.length) % ranges.length }, "step")
-}
-
-export function dismissArticleMatch() {
-  if (!activeMatch) return
-  const range = activeMatch.ranges[activeMatch.index]
-  if (document.activeElement?.closest(".reader-matches")) {
-    const parent = range.startContainer.parentElement
-    const block = parent?.closest<HTMLElement>(".katex") ?? parent
-    block?.focus({ preventScroll: true })
-  }
-  const entry = savedPosition()
-  if (entry) delete entry.match
-  clearMatch()
-}
-
-function revealMatch(term: string | ReadingPosition): boolean {
-  const article = document.getElementById("main-content")
-  if (!article) return false
-  clearMatch()
-  const desktop = matchMedia(DESKTOP_QUERY).matches
-  const root = desktop ? document.getElementById(SCROLL_ROOT_ID) : window
-  if (term === "") {
-    root?.scrollTo({ top: 0, behavior: "instant" })
-    const title = document.querySelector<HTMLElement>(".journal-entry-head h1")
-    if (title) {
-      title.tabIndex = -1
-      title.focus({ preventScroll: true })
-    }
-    return true
-  }
-  if (typeof term !== "string") {
-    const block = article.children[term.block]
-    const bounds = block && readingBounds(block)
-    if (!bounds?.height) return false
-    root?.scrollBy({
-      top: bounds.top + term.fraction * bounds.height - (desktop ? 128 : 110),
-      behavior: "instant",
-    })
-    article.focus({ preventScroll: true })
-    return true
-  }
-  const ranges = matchRanges(article, term)
-  if (ranges.length) return showMatch({ term, ranges, index: 0 }, "open")
-  // Index whitespace can also span separate paragraphs. Never highlight
-  // across unrelated blocks if the exact phrase isn't present in one.
-  if (term.includes(" ")) return revealMatch(term.split(" ").sort((a, b) => b.length - a.length)[0])
-  return false
 }
 
 function fragmentTarget(hash: string) {
@@ -255,17 +66,6 @@ export function focusNewResult(find: () => HTMLElement | null | undefined) {
     )
       find()?.focus()
   })
-}
-
-function restoreArticleMatch(entry?: PagePosition) {
-  const article = document.getElementById("main-content")
-  if (!article || !entry?.match) return
-  const { term, index, top } = entry.match
-  // A reader may have continued scrolling after finding the passage.
-  showMatch(
-    { term, index, ranges: matchRanges(article, term) },
-    Math.abs(entry.top - top) < 3 ? "open" : "restore",
-  )
 }
 
 function restorePosition(root: Window | HTMLElement, entry?: PagePosition) {

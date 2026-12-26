@@ -14,7 +14,7 @@ import {
   ChevronDown,
   X,
 } from "lucide-react"
-import { dismissArticleMatch, stepArticleMatch, useArticleMatch } from "../ScrollRootManager"
+import { dismissArticleMatch, stepArticleMatch, useArticleMatch } from "./article-match"
 import { pageScroller, rememberReadingBlock, SCROLL_ROOT_ID } from "@/lib/page-scroll"
 import NoteViewer from "./NoteViewer"
 import { enhanceArticle } from "./article"
@@ -52,31 +52,6 @@ export default function ReadingTools({ route, children }: { route: string; child
   const anchor = useRef("")
   const line = useRef<{ element: Element; fraction: number } | undefined>(undefined)
   const timer = useRef(0)
-  // A hit in a long line of code or a table can still be outside the
-  // horizontal viewport after the article has scrolled to the correct line.
-  useEffect(() => {
-    const range = match?.ranges[match.index]
-    const parent = range?.startContainer.parentElement
-    const pane = parent?.closest<HTMLElement>(".table-container, pre > code")
-    if (!range || !parent || !pane) return
-    const hit = parent?.closest(".katex") ?? range
-    const observer = new ResizeObserver(() => {
-      if (pane.scrollWidth <= pane.clientWidth) return
-      const rect = hit.getBoundingClientRect()
-      const bounds = pane.getBoundingClientRect()
-      const label = pane.hasAttribute("data-pin-label") && parent.closest("tr")?.firstElementChild
-      if (label && label.contains(parent)) {
-        pane.scrollLeft = 0
-        return
-      }
-      const left = label ? label.getBoundingClientRect().right : bounds.left
-      if (rect.left >= left && rect.right <= bounds.right) return
-      const inset = Math.max(0, (bounds.right - left - rect.width) / 2)
-      pane.scrollBy({ left: rect.left - left - inset, behavior: "instant" })
-    })
-    observer.observe(pane)
-    return () => observer.disconnect()
-  }, [match])
   useEffect(() => {
     const article = tools.current
       ?.closest(".note-native-shell")
