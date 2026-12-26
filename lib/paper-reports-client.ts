@@ -1,4 +1,5 @@
 import type { PaperReport } from "./papers"
+import { requestTimeout } from "./request-timeout"
 
 type Scope = "latest" | "all"
 const caches: Partial<
@@ -96,7 +97,7 @@ export function loadPaperReports(
   // Consumers stop their own updates on unmount; they never abort a shared request.
   state.pending = fetch(scope === "latest" ? "/api/papers?latest=1" : "/api/papers", {
     cache: "no-store",
-    signal: AbortSignal.timeout(12_000),
+    signal: requestTimeout(12_000),
   })
     .then(async (response) => {
       if (!response.ok) throw new Error("Paper reports unavailable")

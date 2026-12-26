@@ -1,5 +1,6 @@
 import { validateAnimeItems, type AnimeLatestPointer, type AnimeSnapshot } from "./schema"
 import { ANIME_CACHE } from "./cache"
+import { requestTimeout } from "../request-timeout"
 
 function isSnapshot(value: unknown): value is AnimeSnapshot {
   if (!value || typeof value !== "object") return false
@@ -18,7 +19,7 @@ function isSnapshot(value: unknown): value is AnimeSnapshot {
 async function fetchSnapshot() {
   const timeout = 6000
   // Leave half of the original 12 seconds for the API if the CDN stalls.
-  const signal = AbortSignal.timeout(timeout)
+  const signal = requestTimeout(timeout)
   try {
     const latestResponse = await fetch("/anime/latest.json", { signal })
     if (!latestResponse.ok) throw new Error(`latest.json returned ${latestResponse.status}`)
@@ -54,7 +55,7 @@ async function fetchSnapshot() {
 
   const fallbackResponse = await fetch("/api/anime", {
     cache: "no-cache",
-    signal: AbortSignal.timeout(timeout),
+    signal: requestTimeout(timeout),
   })
   if (!fallbackResponse.ok) throw new Error(`fallback API returned ${fallbackResponse.status}`)
   const fallback = await fallbackResponse.json()

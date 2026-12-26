@@ -1,4 +1,5 @@
 import { foldSearchText, searchTerms } from "../search"
+import { requestTimeout } from "../request-timeout"
 import type { NoteSearchRecord, NoteSection } from "./types"
 
 export function prepareNoteSearch(records: NoteSearchRecord[]) {
@@ -77,7 +78,7 @@ export function loadNoteSearch(section: NoteSection) {
   if (cached) return cached
   const prefix = "/" + section + "/"
   const request = fetch(`/quartz-assets/search/${section}.json`, {
-    signal: AbortSignal.timeout?.(12000),
+    signal: requestTimeout(12000),
   })
     .then(async (response) => {
       if (!response.ok) throw new Error(`Search data returned ${response.status}`)

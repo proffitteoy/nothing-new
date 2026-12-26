@@ -2,6 +2,20 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { loadNoteSearch, prepareNoteSearch, searchNotes, readingTrail, saveTrail } from "./search"
 import type { NoteSearchRecord } from "./types"
+import { requestTimeout } from "../request-timeout"
+
+test("mobile browsers without AbortSignal.timeout still cancel stalled requests", async () => {
+  const original = Object.getOwnPropertyDescriptor(AbortSignal, "timeout")!
+  try {
+    Object.defineProperty(AbortSignal, "timeout", { value: undefined, configurable: true })
+    const signal = requestTimeout(5)
+    assert.equal(signal.aborted, false)
+    await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }))
+    assert.equal(signal.aborted, true)
+  } finally {
+    Object.defineProperty(AbortSignal, "timeout", original)
+  }
+})
 
 function note(title: string, text = "", tags: string[] = []): NoteSearchRecord {
   return { slug: title, route: "/blog/" + title, section: "blog", title, text, tags }
