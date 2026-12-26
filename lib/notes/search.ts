@@ -24,7 +24,7 @@ export function prepareNoteSearch(records: NoteSearchRecord[]) {
   })
 }
 
-type NoteSearch = ReturnType<typeof prepareNoteSearch>
+export type NoteSearch = ReturnType<typeof prepareNoteSearch>
 
 function excerptAt(body: string, content: string, term: string, offset: number) {
   let start = Math.max(0, offset - 24)
@@ -40,10 +40,19 @@ function excerptAt(body: string, content: string, term: string, offset: number) 
 }
 
 export function searchNotes(records: NoteSearch, query: string) {
-  const terms = searchTerms(query)
+  return matchNotes(records, searchTerms(query), siteSearchLink(query)).sort(
+    (a, b) => a.rank - b.rank,
+  )
+}
+
+// Global search merges multiple sections before applying the same stable ordering.
+export function matchNotes(
+  records: NoteSearch,
+  terms: string[],
+  link: ReturnType<typeof siteSearchLink>,
+) {
   if (!terms.length) return []
   const phrase = terms.join(" ")
-  const link = siteSearchLink(query)
   const results = []
   nextNote: for (const { title, route, tags, body, heading, labels, content } of records) {
     if (link) {
@@ -87,7 +96,7 @@ export function searchNotes(records: NoteSearch, query: string) {
     const excerpt = offset < 0 ? "" : excerptAt(body, content, bodyTerm, offset)
     results.push({ title, route, tags, rank, excerpt, bodyTerm, hash: "" })
   }
-  return results.sort((a, b) => a.rank - b.rank)
+  return results
 }
 
 const searches = new Map<NoteSection, Promise<NoteSearch>>()

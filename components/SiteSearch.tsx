@@ -4,65 +4,24 @@ import { useEffect, useLayoutEffect, useRef, useState, useMemo } from "react"
 import Link from "next/link"
 import { ArrowUpRight, Search, History, ChevronRight } from "lucide-react"
 import { navigationLinks } from "../siteConfig"
-import { loadNoteSearch, searchNotes } from "@/lib/notes/search"
-import { readingTrail, saveTrail, type ReadingPosition } from "@/lib/notes/reading"
-import { animeSubjectId, foldSearchText, isCompositionKey, searchTerms, siteSearchLink } from "@/lib/search"
+import { loadNoteSearch, type NoteSearch } from "@/lib/notes/search"
+import { readingTrail, saveTrail } from "@/lib/notes/reading"
+import { isCompositionKey } from "@/lib/search"
 import { createHighlighter } from "./SearchMatch"
-import { requestTimeout } from "@/lib/request-timeout"
 import { loadAnimeSnapshot } from "@/lib/anime/client"
-import { paperSearchRef } from "@/lib/paper-library"
-import { getAnimeTitle } from "@/lib/anime/schema"
+import type { AnimeItem } from "@/lib/anime/schema"
+import {
+  loadDirectory,
+  prepareDirectory,
+  searchSite,
+  searchGroups,
+  type DirectoryItem,
+  type SearchHit,
+} from "@/lib/site-search"
 import { followFragment, followNoteMatch, focusNewResult } from "./ScrollRootManager"
 import styles from "./Navbar.module.css"
 
-type Hit = {
-  title: string
-  label: string
-  info: string
-  href: string
-  refs?: string[]
-  originalName?: string
-  matchedName?: boolean
-  bodyTerm?: string
-  position?: ReadingPosition
-}
-type Notes = Awaited<ReturnType<typeof loadNoteSearch>>
-const groups = ["全部", "笔记", "杂谈", "论文", "番剧", "友链", "项目", "关于"]
 const pageSize = 24
-let index: Promise<Hit[]> | undefined
-let expires = 0
-function loadDirectory() {
-  if (!index || Date.now() >= expires) {
-    expires = Date.now() + 60000
-    index = fetch("/api/search-index", { signal: requestTimeout(12000) })
-      .then(async (response) => {
-        if (!response.ok) throw Error("Search unavailable")
-        const rows = await response.json()
-        if (
-          !Array.isArray(rows) ||
-          !rows.every(
-            (row) =>
-              typeof row?.label === "string" &&
-              groups.includes(row.label) &&
-              typeof row.title === "string" &&
-              typeof row.info === "string" &&
-              (row.label !== "论文" ||
-                (Array.isArray(row.refs) &&
-                  row.refs.every((ref: unknown) => typeof ref === "string"))) &&
-              typeof row.href === "string" &&
-              /^\/(papers|friends|projects|about)#/.test(row.href),
-          )
-        )
-          throw Error("Invalid index")
-        return rows
-      })
-      .catch((error) => {
-        index = undefined
-        throw error
-      })
-  }
-  return index
-}
 
 function fitTitles(dialog: HTMLDialogElement) {
   for (const title of dialog.querySelectorAll("[data-cut]")) title.removeAttribute("data-cut")
@@ -87,10 +46,10 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
   const [limit, setLimit] = useState(pageSize)
   const [recent, setRecent] = useState(readingTrail)
   const previousFocus = useRef<HTMLElement | null>(null)
-  const [blog, setBlog] = useState<Notes>([])
-  const [chatter, setChatter] = useState<Notes>([])
-  const [library, setLibrary] = useState<Hit[]>([])
-  const [anime, setAnime] = useState<Hit[]>([])
+  const [blog, setBlog] = useState<NoteSearch>([])
+  const [chatter, setChatter] = useState<NoteSearch>([])
+  const [library, setLibrary] = useState<DirectoryItem[]>([])
+  const [anime, setAnime] = useState<AnimeItem[]>([])
   const [errors, setErrors] = useState<string[]>([])
   const [waiting, setWaiting] = useState(true)
   const [attempt, setAttempt] = useState(0)
@@ -146,21 +105,7 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
         .catch(() => fail("栏目索引")),
       loadAnimeSnapshot()
         .then(({ items }) => {
-          if (current)
-            setAnime(
-              items.map((item) => {
-                const title = getAnimeTitle(item)
-                return {
-                  label: "番剧",
-                  href: "/anime#subject=" + item.id,
-                  title,
-                  originalName: item.name,
-                  info: [item.name !== title && item.name, item.airDate, ...(item.tags ?? [])]
-                    .filter(Boolean)
-                    .join(" · "),
-                }
-              }),
-            )
+          if (current) setAnime(items)
         })
         .catch(() => fail("番剧")),
     ]
@@ -172,66 +117,14 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
     }
   }, [attempt])
   const directory = useMemo(
-    () =>
-      [...library, ...anime]
-        .filter((row) => !mobile || row.label !== "项目")
-        .map((row) => ({
-          row,
-          name: foldSearchText(row.title),
-          info: foldSearchText(row.info),
-        })),
+    () => prepareDirectory(library, anime, mobile),
     [library, anime, mobile],
   )
-  const matches = useMemo(() => {
-    const words = searchTerms(query)
-    if (!words.length) return []
-    const phrase = words.join(" ")
-    const link = siteSearchLink(query)
-    const ref = paperSearchRef(query, link)
-    const subject = animeSubjectId(words)
-    const records: (Hit & { rank: number })[] = []
-    for (const { row, name, info } of directory) {
-      if (row.label === "论文" && ref) {
-        if (row.refs?.includes(ref)) records.push({ ...row, rank: 0 })
-      } else if (row.label === "番剧" && subject !== null) {
-        if (row.href === "/anime#subject=" + subject) records.push({ ...row, rank: 0 })
-      } else if (link) {
-        if (row.href === link.route + link.hash) records.push({ ...row, rank: 0 })
-      } else if (words.every((word) => name.includes(word) || info.includes(word))) {
-        // Whole author names and original titles take precedence over
-        // unrelated substrings in different fields ("Li" in "Linear").
-        const matchedName =
-          name !== phrase &&
-          (row.label === "论文"
-            ? row.info
-                .split("　", 1)[0]
-                .split(" · ")
-                .some((author) => foldSearchText(author) === phrase)
-            : !!row.originalName && foldSearchText(row.originalName) === phrase)
-        const rank =
-          name === phrase || matchedName ? 0 : words.every((word) => name.includes(word)) ? 1 : 2
-        records.push({ ...row, rank, matchedName })
-      }
-    }
-    for (const [label, rows] of [
-      ["笔记", blog],
-      ["杂谈", chatter],
-    ] as const) {
-      for (const item of searchNotes(rows, query)) {
-        records.push({
-          title: item.title,
-          label,
-          info:
-            item.excerpt || item.tags.join(" · ") || item.route.split("/").slice(2, -1).join(" / "),
-          href: encodeURI(item.route) + item.hash,
-          bodyTerm: item.bodyTerm,
-          rank: item.rank,
-        })
-      }
-    }
-    return records.sort((a, b) => a.rank - b.rank)
-  }, [query, directory, blog, chatter])
-  const trail = useMemo<Hit[]>(() => {
+  const { matches, words, paperRef, subjectId } = useMemo(
+    () => searchSite(directory, blog, chatter, query),
+    [directory, blog, chatter, query],
+  )
+  const trail = useMemo<SearchHit[]>(() => {
     const notes = [...blog, ...chatter]
     return recent.flatMap((item) => {
       const hit = notes.find((note) => note.route === item.route)
@@ -251,11 +144,8 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
   }, [recent, blog, chatter])
   const sections = navigationLinks.filter((x) => !mobile || x.href !== "/projects")
   const typed = !!query.trim()
-  const highlighted = createHighlighter(query)
-  const paperRef = paperSearchRef(query)
-  const words = searchTerms(query)
+  const highlighted = createHighlighter(words)
   const highlightName = createHighlighter([words.join(" ")])
-  const subjectId = animeSubjectId(words)
   const highlightId = createHighlighter(
     paperRef?.slice(paperRef.indexOf(":") + 1) ?? (subjectId === null ? "" : "#" + subjectId),
   )
@@ -383,7 +273,7 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
         </header>
         {typed ? (
           <div className={styles.scopes} role="group" aria-label="搜索范围">
-            {groups
+            {searchGroups
               .filter((g) => !mobile || g !== "项目")
               .map((g) => (
                 <button
