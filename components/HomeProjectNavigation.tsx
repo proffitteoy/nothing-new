@@ -21,7 +21,7 @@ import {
   LAKE_LOADING_LIMIT,
   LAKE_SCREENS,
 } from "../lib/home-scene"
-import { preloadRoomAssets } from "../app/projects/room-preload"
+import { preloadRoomAssets } from "../lib/scene-preload"
 import type { RoomTarget } from "../app/projects/projects"
 import { HomeProjectContext, type Mode, type SceneStatus } from "./HomeProjectContext"
 

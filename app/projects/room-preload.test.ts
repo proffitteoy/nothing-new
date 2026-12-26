@@ -6,7 +6,7 @@ import {
   preloadRoomAssets,
   preloadRiverModel,
   preloadRoomLight,
-} from "./room-preload"
+} from "../../lib/scene-preload"
 
 test("route cancellation stops the shader poll before disposed programs are queried", async () => {
   let cancelled = false,
@@ -54,9 +54,14 @@ test("room prewarm shares compressed assets across visits and retries a failed d
 })
 
 test("a failed river prefetch can retry without invalidating the room lighting", async (t) => {
+  const timeout = Object.getOwnPropertyDescriptor(AbortSignal, "timeout")!
+  Object.defineProperty(AbortSignal, "timeout", { value: undefined, configurable: true })
+  t.after(() => Object.defineProperty(AbortSignal, "timeout", timeout))
+  t.mock.timers.enable({ apis: ["setTimeout"] })
   const calls: string[] = []
   t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
     const river = url.startsWith("/home-river/")
+    assert.ok(options.signal instanceof AbortSignal)
     if (river) assert.equal(options.priority, "low")
     calls.push(url)
     if (river && calls.length === 1) throw new Error("offline")

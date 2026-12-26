@@ -1,12 +1,13 @@
 import type * as THREE from "three"
-import manifest from "../../public/home-river/manifest.json"
+import manifest from "../public/home-river/manifest.json"
+import { requestTimeout } from "./request-timeout"
 
 // Share only asset bytes. Each mounted scene owns
 // its decoded images, geometry, spatial index and GPU resources independently.
 function assetLoader(url: string, priority: RequestPriority, timeout = 60000) {
   let pending: Promise<ArrayBuffer> | null = null
   return () => {
-    pending ??= fetch(url, { signal: AbortSignal.timeout(timeout), priority })
+    pending ??= fetch(url, { signal: requestTimeout(timeout), priority })
       .then((response) => {
         if (!response.ok) throw new Error(`Scene asset unavailable: ${url}`)
         return response.arrayBuffer()

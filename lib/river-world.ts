@@ -10,7 +10,7 @@ import { woodland, valleySite, canopyShader, stoneShader, rockBelt, depositAt } 
 import { spectralParameterAt } from "./spectral-field"
 import { mallard, paddle, rainbowTrout } from "./cabin-wildlife"
 import manifest from "../public/home-river/manifest.json"
-import { compileScene, preloadRiverModel } from "../app/projects/room-preload"
+import { compileScene, preloadRiverModel } from "./scene-preload"
 
 // Follow the actual triangulated surface, including the two low delta
 // lobes. Soil moisture controls the succession from willow to alder to
