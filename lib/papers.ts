@@ -27,18 +27,34 @@ export type PaperReport = {
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath)
 
+// Strip prose punctuation but retain balanced brackets inside a URL or formula.
+function tokenEnd(value: string, end = value.length) {
+  while (/[.,;:!?]/.test(value.charAt(end - 1))) end--
+  if (!/[)\]]/.test(value.charAt(end - 1))) return end
+  let extra = 0
+  for (let i = 0; i < end; i++) {
+    if (value[i] === ")" || value[i] === "]") extra++
+    if (value[i] === "(" || value[i] === "[") extra--
+  }
+  while (extra > 0 && /[)\]]/.test(value.charAt(end - 1))) {
+    end--
+    extra--
+  }
+  return end
+}
+
 // Imported abstracts and reports also contain TeX prose and formulas without dollar delimiters.
 // Work on source ranges so code, existing math and explicit link destinations stay byte-for-byte intact.
-export function normalizePaperMarkdown(markdown: string): string {
+export function normalizePaperMarkdown(markdown: string, tree = parser.parse(markdown)): string {
   const protectedRanges: [number, number][] = []
-  visit(parser.parse(markdown), (node) => {
+  visit(tree, (node) => {
     const start = node.position?.start.offset
     const end = node.position?.end.offset
     if (start === undefined || end === undefined) return
     if (
       ["code", "inlineCode", "math", "inlineMath", "html", "definition"].includes(node.type) ||
       (["link", "image", "linkReference", "imageReference"].includes(node.type) &&
-        /^[!\[<]/.test(markdown.slice(start, end)))
+        /^[!\[<]/.test(markdown.charAt(start)))
     ) {
       protectedRanges.push([start, end])
     }
@@ -87,14 +103,7 @@ export function normalizePaperMarkdown(markdown: string): string {
       const rest = text.slice(index)
       const url = /^https?:\/\/[^\s<>"，。；：、！？（）【】「」*]+/.exec(rest)?.[0]
       if (url) {
-        let end = url.length
-        while (/[.,;:!?]$/.test(url.slice(0, end))) end--
-        while (
-          /[)\]]$/.test(url.slice(0, end)) &&
-          (url.slice(0, end).match(/[)\]]/g)?.length ?? 0) >
-            (url.slice(0, end).match(/[(\[]/g)?.length ?? 0)
-        )
-          end--
+        const end = tokenEnd(url)
         output += `<${url.slice(0, end)}>`
         index += end
         continue
@@ -111,7 +120,8 @@ export function normalizePaperMarkdown(markdown: string): string {
         continue
       }
       if (/^\\[([]/.test(rest)) {
-        const end = rest.indexOf("\n") < 0 ? rest.length : rest.indexOf("\n")
+        const newline = rest.indexOf("\n")
+        const end = newline === -1 ? rest.length : newline
         output += rest.slice(0, end)
         index += end
         continue
@@ -161,15 +171,8 @@ export function normalizePaperMarkdown(markdown: string): string {
           rest,
         )?.[0]
       if (token) {
-        let end = token.length
-        if (token.endsWith("\\") && text[index + end] === " ") end--
-        while (/[.,;:]$/.test(token.slice(0, end))) end--
-        while (
-          /[)\]]$/.test(token.slice(0, end)) &&
-          (token.slice(0, end).match(/[)\]]/g)?.length ?? 0) >
-            (token.slice(0, end).match(/[(\[]/g)?.length ?? 0)
-        )
-          end--
+        const trailingSpace = token.endsWith("\\") && text[index + token.length] === " "
+        const end = tokenEnd(token, trailingSpace ? token.length - 1 : token.length)
         const value = token.slice(0, end)
         // Flattened publisher MathML (e.g. ∑n=0∞) cannot be reconstructed from plain text.
         const adjacentMath =
@@ -222,8 +225,14 @@ async function render(children: RootContent[]) {
   return renderer.stringify(html)
 }
 
+function parsePaperMarkdown(markdown: string) {
+  const tree = parser.parse(markdown)
+  const normalized = normalizePaperMarkdown(markdown, tree)
+  return normalized === markdown ? tree : parser.parse(normalized)
+}
+
 export async function renderPaperMarkdown(markdown: string): Promise<string> {
-  return render(parser.parse(normalizePaperMarkdown(markdown)).children)
+  return render(parsePaperMarkdown(markdown).children)
 }
 
 export async function compilePaperReports(payload: unknown): Promise<PaperReport[]> {
@@ -254,15 +263,19 @@ export async function compilePaperReports(payload: unknown): Promise<PaperReport
         throw new Error("Invalid report heading or report too large")
       }
 
-      const tree = parser.parse(normalizePaperMarkdown(markdown))
+      const tree = parsePaperMarkdown(markdown)
       const introduction: RootContent[] = []
       const conclusion: RootContent[] = []
       const papers: { title: string; children: RootContent[] }[] = []
       let active: (typeof papers)[number] | null = null
       for (const node of tree.children) {
         if (node.type === "heading" && node.depth === 1) continue
-        if (node.type === "heading" && node.depth === 3 && /^\d+[.、]\s*/.test(toString(node))) {
-          active = { title: toString(node).replace(/^\d+[.、]\s*/, ""), children: [] }
+        const numbered =
+          node.type === "heading" && node.depth === 3
+            ? /^\d+[.、]\s*([\s\S]*)$/.exec(toString(node))
+            : null
+        if (numbered) {
+          active = { title: numbered[1], children: [] }
           papers.push(active)
         } else if (node.type === "heading" && node.depth === 2) {
           active = null
@@ -276,7 +289,7 @@ export async function compilePaperReports(payload: unknown): Promise<PaperReport
       }
       if (
         papers.length === 0 ||
-        papers.some((paper) => !paper.title || paper.children.length === 0)
+        papers.some((paper) => !paper.title.trim() || paper.children.length === 0)
       ) {
         throw new Error("Report contains no readable numbered paper sections")
       }
@@ -287,15 +300,13 @@ export async function compilePaperReports(payload: unknown): Promise<PaperReport
         papers: await Promise.all(
           papers.map(async (paper) => {
             const text = paper.children.map((node) => toString(node)).join("\n")
-            let url: string | null = null
+            let arxiv: string | null = null
+            let doi: string | null = null
             visit({ type: "root", children: paper.children } as Root, "link", (node) => {
-              if (!url && /^https:\/\/arxiv\.org\/abs\//.test(node.url)) url = node.url
+              if (!arxiv && /^https:\/\/arxiv\.org\/abs\//.test(node.url)) arxiv = node.url
+              else if (!doi && /^https:\/\/(?:dx\.)?doi\.org\//.test(node.url)) doi = node.url
             })
-            if (!url) {
-              visit({ type: "root", children: paper.children } as Root, "link", (node) => {
-                if (!url && /^https:\/\/(?:dx\.)?doi\.org\//.test(node.url)) url = node.url
-              })
-            }
+            const url = arxiv ?? doi
             return {
               title: paper.title,
               priority: /阅读优先级[：:\s]*([^。；;\n]+)/.exec(text)?.[1]?.trim() ?? "",

@@ -14,14 +14,19 @@ const caches: Partial<
   >
 > = {}
 
-function isReports(value: unknown): value is PaperReport[] {
+function isReports(value: unknown, scope: Scope): value is PaperReport[] {
   return (
     Array.isArray(value) &&
     value.length > 0 &&
+    value.length <= (scope === "latest" ? 1 : 52) &&
     value.every(
-      (report) =>
+      (report, index) =>
         report &&
         typeof report.date === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(report.date) &&
+        Number.isFinite(Date.parse(report.date)) &&
+        new Date(report.date).toISOString().slice(0, 10) === report.date &&
+        (index === 0 || report.date < value[index - 1].date) &&
         typeof report.introduction === "string" &&
         typeof report.conclusion === "string" &&
         Array.isArray(report.papers) &&
@@ -30,6 +35,7 @@ function isReports(value: unknown): value is PaperReport[] {
           (paper: PaperReport["papers"][number]) =>
             paper &&
             typeof paper.title === "string" &&
+            paper.title.trim().length > 0 &&
             typeof paper.priority === "string" &&
             typeof paper.html === "string" &&
             (paper.url === null || typeof paper.url === "string") &&
@@ -59,19 +65,34 @@ export function loadPaperReports(
     updatedAt: 0,
     pending: null,
   })
-  if (initialReports && initialUpdatedAt > state.updatedAt) {
-    const serialized = JSON.stringify(initialReports)
-    state.reports =
-      state.reports && state.serialized === serialized ? state.reports : initialReports
-    state.serialized = serialized
-    state.updatedAt = initialUpdatedAt
-    state.expiresAt = initialUpdatedAt + 60_000
-    if (scope === "latest" && caches.all && initialUpdatedAt > caches.all.updatedAt)
-      caches.all.expiresAt = 0
+  function save(reports: PaperReport[], updatedAt: number) {
+    const serialized = JSON.stringify(reports)
+    if (!state.reports || state.serialized !== serialized) {
+      state.reports = reports
+      state.serialized = serialized
+      if (scope === "latest" && caches.all && updatedAt >= caches.all.updatedAt)
+        caches.all.expiresAt = 0
+    }
+    state.updatedAt = updatedAt
+    state.expiresAt = updatedAt + 60_000
+    return state.reports
   }
+  // Server and browser clocks can disagree. Never extend freshness beyond one local window.
+  const receivedAt = Math.min(initialUpdatedAt, Date.now())
+  if (
+    Number.isFinite(initialUpdatedAt) &&
+    receivedAt > state.updatedAt &&
+    isReports(initialReports, scope)
+  )
+    save(initialReports, receivedAt)
   if (state.reports && Date.now() < state.expiresAt) return Promise.resolve(state.reports)
   if (state.pending) return state.pending
   const startedAt = Date.now()
+  const previousUpdate = state.updatedAt
+  const latestAtStart = caches.latest?.reports
+  // A route payload can arrive in the same millisecond as an older request.
+  const prepared = () =>
+    state.updatedAt > previousUpdate && state.updatedAt >= startedAt ? state.reports : null
   // Consumers stop their own updates on unmount; they never abort a shared request.
   state.pending = fetch(scope === "latest" ? "/api/papers?latest=1" : "/api/papers", {
     cache: "no-store",
@@ -80,17 +101,25 @@ export function loadPaperReports(
     .then(async (response) => {
       if (!response.ok) throw new Error("Paper reports unavailable")
       const data = (await response.json()) as { reports?: unknown } | null
-      if (!isReports(data?.reports)) throw new Error("Invalid paper reports")
-      if (state.reports && state.updatedAt > startedAt) return state.reports
-      const serialized = JSON.stringify(data.reports)
-      if (scope === "latest" && state.serialized !== serialized && caches.all)
-        caches.all.expiresAt = 0
-      state.reports =
-        state.reports && state.serialized === serialized ? state.reports : data.reports
-      state.serialized = serialized
-      state.updatedAt = Date.now()
-      state.expiresAt = state.updatedAt + 60_000
-      return state.reports
+      if (!isReports(data?.reports, scope)) throw new Error("Invalid paper reports")
+      const latest = caches.latest
+      // A lagging archive must not replace a fresh issue. Once stale, allow archive-only recovery.
+      if (
+        scope === "all" &&
+        latest?.reports &&
+        Date.now() < latest.expiresAt &&
+        (data.reports[0].date < latest.reports[0].date ||
+          (latestAtStart !== latest.reports &&
+            data.reports[0].date === latest.reports[0].date &&
+            latest.serialized !== JSON.stringify([data.reports[0]])))
+      )
+        throw new Error("The latest issue changed during archive loading")
+      return prepared() ?? save(data.reports, Date.now())
+    })
+    .catch((error) => {
+      const current = prepared()
+      if (current) return current
+      throw error
     })
     .finally(() => {
       state.pending = null

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { buildPaperLibrary, type LibraryPaper, type ZoteroPaper } from "@/lib/paper-library"
-import { buildPaperFolderData, folderDescendants } from "./data"
+import { buildPaperFolderData, papersByFolder } from "./data"
 import { buildScene, defaultFilters, applyFilters } from "./scene"
 import { computeMindmapLayout } from "./mindmap"
 import { createPlayback } from "./playback"
@@ -33,11 +33,31 @@ function paper(id: string, memberships: string[]): LibraryPaper {
 }
 
 test("folder selection includes every descendant and counts each paper once across multiple memberships", () => {
-  assert.deepEqual([...folderDescendants(collections, "a")], ["a", "b", "c"])
+  const nested = [paper("one", ["b", "c"]), paper("two", ["c"]), paper("three", ["d"])]
+  const folders = papersByFolder(nested, [...collections].reverse())
+  assert.deepEqual(folders.get("a"), nested.slice(0, 2))
+  assert.deepEqual(folders.get("b"), nested.slice(0, 2))
+  assert.deepEqual(folders.get("c"), nested.slice(0, 2))
   const data = buildPaperFolderData([paper("one", ["b", "c"]), paper("two", ["d"])], collections)
   assert.equal(data.nodes.find((node) => node.id === "c:a")?.value, 1)
   assert.equal(data.nodes.find((node) => node.id === "c:b")?.value, 1)
   assert.equal(data.nodes.filter((node) => node.tier === "post").length, 2)
+})
+
+test("unfiled papers remain visible, missing parents are roots and duplicate edges are ignored", () => {
+  const orphan = { ...collections[1], parentId: "missing" }
+  const shared = paper("shared", ["b"])
+  shared.collections.push(orphan)
+  const graph = buildPaperFolderData([shared, paper("unfiled", [])], [orphan, collections[2]])
+  assert.deepEqual(
+    graph.links.map((link) => link.kind),
+    ["category-tag", "category-post"],
+  )
+  const scene = buildScene(graph)
+  applyFilters(scene, defaultFilters(scene))
+  assert.ok(scene.byTier.post.every((node) => node.filtered))
+  const cycle = [{ ...orphan, parentId: "c" }, collections[2]]
+  assert.deepEqual(papersByFolder([shared], cycle).get("c"), [shared])
 })
 
 test("the graph keeps real nested folder and shared paper relationships without inventing paper-to-paper links", () => {
@@ -129,4 +149,16 @@ test("a dense folder keeps separate paper rows in the mindmap instead of squeezi
   const positions = computeMindmapLayout(scene)
   const rows = scene.byTier.post.map((node) => positions.get(node.data.id)!.y).sort((a, b) => a - b)
   assert.ok(rows.slice(1).every((y, index) => y - rows[index] >= 24))
+})
+
+test("hidden posts do not consume mindmap rows or expand the next folder's band", () => {
+  const papers = Array.from({ length: 40 }, (_, n) => paper("hidden-" + n, ["a"]))
+  const scene = buildScene(buildPaperFolderData([...papers, paper("visible", ["d"])], collections))
+  scene.width = 800
+  scene.height = 512
+  for (const post of scene.byTier.post) post.filtered = post.data.id === "p:visible"
+  const positions = computeMindmapLayout(scene)
+  assert.ok(!positions.has("p:hidden-1"))
+  assert.equal(positions.get("c:d")?.y, 356)
+  assert.equal(positions.get("p:visible")?.y, 356)
 })

@@ -31,18 +31,27 @@ export function computeMindmapLayout(scene: Scene): Map<string, Point> {
   const visible = (nodes: SceneNode[]): SceneNode[] => nodes.filter((node) => node.filtered)
 
   // Allocate real row height to dense folders; zoom/pan handles the virtual extent.
-  const categories = visible(scene.byTier.category)
+  const categories = scene.byTier.category
+  const count = categories.reduce((n, node) => n + Number(node.filtered), 0)
+  const groups = { tag: new Map<string, SceneNode[]>(), post: new Map<string, SceneNode[]>() }
+  for (const tier of ["tag", "post"] as const) {
+    for (const node of scene.byTier[tier]) {
+      if (!node.filtered) continue
+      const id = node.data.categoryId
+      const list = groups[tier].get(id)
+      if (list) list.push(node)
+      else groups[tier].set(id, [node])
+    }
+  }
   const bands = new Map<string, { top: number; height: number }>()
   let nextTop = innerTop
   categories.forEach((node) => {
+    if (!node.filtered) return
     const rows = Math.max(
-      ...(["tag", "post"] as const).map(
-        (tier) =>
-          visible(scene.byTier[tier]).filter((child) => child.data.categoryId === node.data.id)
-            .length,
-      ),
+      groups.tag.get(node.data.id)?.length ?? 0,
+      groups.post.get(node.data.id)?.length ?? 0,
     )
-    const height = Math.max(innerH / Math.max(1, categories.length), rows * 32 + 64)
+    const height = Math.max(innerH / Math.max(1, count), rows * 32 + 64)
     bands.set(node.data.id, { top: nextTop, height })
     pos.set(node.data.id, {
       x: w * TIER_X.category,
@@ -53,13 +62,7 @@ export function computeMindmapLayout(scene: Scene): Map<string, Point> {
 
   // ── 标签 / 文章列：在所属分类的带宽内均分 ──
   for (const tier of ["tag", "post"] as const) {
-    const groups = new Map<string, SceneNode[]>()
-    for (const node of visible(scene.byTier[tier])) {
-      const list = groups.get(node.data.categoryId) ?? []
-      list.push(node)
-      groups.set(node.data.categoryId, list)
-    }
-    for (const [categoryId, list] of groups) {
+    for (const [categoryId, list] of groups[tier]) {
       const band = bands.get(categoryId)
       // 找不到归属分类（被筛掉）时退回整列均分，不挤在一个点上
       const top = band ? band.top + band.height * 0.12 : innerTop
@@ -74,6 +77,7 @@ export function computeMindmapLayout(scene: Scene): Map<string, Point> {
   }
 
   // ── 标题列：围绕所属文章垂直堆叠 ──
+  if (!scene.byTier.heading.length) return pos
   const postById = new Map<string, SceneNode>()
   for (const post of visible(scene.byTier.post)) {
     if (post.data.postId) postById.set(post.data.postId, post)

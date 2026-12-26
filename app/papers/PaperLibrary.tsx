@@ -682,7 +682,7 @@ export default function PaperLibrary({
                   <CopyPaperText paper={selected.paper} />
                   <CopyPaperText paper={selected.paper} link />
                 </div>
-                {selected.paper.abstract && (
+                {(selected.paper.abstractHtml || selected.paper.abstract) && (
                   <section className={styles.previewSection}>
                     <h3>摘要</h3>
                     {selected.paper.abstractHtml ? (

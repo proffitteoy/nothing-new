@@ -156,7 +156,7 @@ export function buildScene(data: KGData): Scene {
     nodeMap,
     byTier,
     categoryIds,
-    maxLinkValue: Math.max(1, ...links.map((link) => link.value)),
+    maxLinkValue: links.reduce((max, link) => Math.max(max, link.value), 1),
     sectorAngle,
     width: 1,
     height: 1,
@@ -174,13 +174,17 @@ export function seedPositions(scene: Scene, width: number, height: number): void
   const R = Math.min(width, height) * 0.42
   const cx = width / 2
   const cy = height / 2
-  const perTierIndex = new Map<string, number>()
+  const perTierIndex = {
+    category: new Map<string, number>(),
+    tag: new Map<string, number>(),
+    post: new Map<string, number>(),
+    heading: new Map<string, number>(),
+  }
 
   for (const node of scene.nodes) {
-    const key = `${node.tier}:${node.data.categoryId}`
-    const seq = perTierIndex.get(key) ?? 0
-    perTierIndex.set(key, seq + 1)
-
+    const counts = perTierIndex[node.tier]
+    const seq = counts.get(node.data.categoryId) ?? 0
+    counts.set(node.data.categoryId, seq + 1)
     const sector = scene.sectorAngle.get(node.data.categoryId) ?? 0
     // 同扇区内用黄金角散开，避免同半径上完全重合
     const spread = ((seq * GOLDEN_ANGLE) % (Math.PI / 2.4)) - Math.PI / 4.8
@@ -192,6 +196,7 @@ export function seedPositions(scene: Scene, width: number, height: number): void
 
   // 标题层改围绕所属文章扇形播种：上面的通用播种把它们放在外圈环上，
   // 连线力又拉回文章身边，同一篇文章的标题会挤在同一点重叠
+  if (!scene.byTier.heading.length) return
   const postByCollectionId = new Map<string, SceneNode>()
   for (const post of scene.byTier.post) {
     if (post.data.postId) postByCollectionId.set(post.data.postId, post)
@@ -235,7 +240,7 @@ export function nodeColor(node: SceneNode, theme: ThemeColors): string {
 export function defaultFilters(scene: Scene): FilterState {
   return {
     tiers: { category: true, tag: true, post: true, heading: false },
-    categories: new Set(scene.categoryIds),
+    categories: new Set(scene.nodes.map((node) => node.data.categoryId)),
     query: "",
     minPosts: 0,
     showCooccurrence: true,
@@ -255,6 +260,7 @@ export function applyFilters(scene: Scene, state: FilterState): void {
   const order: GraphTier[] = ["category", "tag", "post", "heading"]
 
   for (const tier of order) {
+    const parentTierOn = order.slice(0, TIER_DEPTH[tier]).some((upper) => state.tiers[upper])
     for (const node of scene.byTier[tier]) {
       let pass = state.tiers[tier]
 
@@ -275,7 +281,6 @@ export function applyFilters(scene: Scene, state: FilterState): void {
           }
         }
         // 上层整层被关掉时不连坐（否则关掉标签层会连带清空文章层）
-        const parentTierOn = order.slice(0, TIER_DEPTH[tier]).some((upper) => state.tiers[upper])
         pass = node.parents.size === 0 || hasParent || !parentTierOn
       }
 

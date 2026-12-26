@@ -11,7 +11,7 @@ export type ZoteroPaper = {
   doi: string | null
   arxiv: string | null
   url: string | null
-  abstract: string
+  abstract?: string
   abstractHtml?: string
   collections: { id: string; name: string; parentId?: string | null }[]
   readingStatus: "read" | "reading" | null
@@ -30,8 +30,9 @@ export type LibraryPaper = ZoteroPaper & {
 
 export function normalizePaperRef(input: string): string | null {
   let value = input.trim().replace(/&amp;/g, "&")
+  if (/[\uD800-\uDFFF]/u.test(value)) return null
   try {
-    value = decodeURIComponent(value)
+    if (value.includes("%")) value = decodeURIComponent(value)
   } catch {
     return null
   }
@@ -47,6 +48,7 @@ export function normalizePaperRef(input: string): string | null {
     )
   if (web) return `zotero:${web[1].toLowerCase()}:${web[2]}:${web[3].toUpperCase()}`
   value = value.replace(/[。；，]+$/, "")
+  if (/^https?:\/\/(?:www\.)?arxiv\.org\//i.test(value)) value = value.replace(/\/(?=[?#]|$)/, "")
   const arxiv =
     /^(?:arxiv:|https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf|html)\/)(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?(?:\.pdf)?(?:[?#].*)?$/i.exec(
       value,
@@ -89,12 +91,8 @@ export function paperCitation(paper: ZoteroPaper) {
   const byline = [paper.authors.join(", "), paper.year && "(" + paper.year + ")"]
     .filter(Boolean)
     .join(" ")
-  return [byline, paper.title]
-    .filter(Boolean)
-    .map((text) => (/[.!?。！？]$/.test(text) ? text : text + "."))
-    .concat(link)
-    .join(" ")
-    .trim()
+  const sentence = (s: string) => (!s || /[.!?。！？]$/.test(s) ? s : s + ".")
+  return [sentence(byline), sentence(paper.title), link].filter(Boolean).join(" ").trim()
 }
 
 export function publicPaperRefs(paper: LibraryPaper) {
@@ -126,6 +124,7 @@ export function createPaperSearch(query: string) {
   // Match the entire canonical identifier, even if another paper shares its prefix.
   if (ref) return (text: string) => ` ${text} `.includes(` ${ref} `)
   const terms = searchTerms(query)
+  if (!terms.length) return () => true
   return (text: string) => {
     const folded = foldSearchText(text)
     return terms.every((term) => folded.includes(term))
@@ -154,11 +153,20 @@ export function weeklyPapers(library: LibraryPaper[], query: string, date?: stri
 export function extractPaperRefs(text: string, declared: unknown = []): string[] {
   const candidates =
     text.match(
-      /zotero:(?:personal|(?:users|groups):\d+):[A-Z0-9]{8}|zotero:\/\/select\/(?:library|groups\/\d+)\/items\/[A-Z0-9]{8}|https?:\/\/(?:www\.)?zotero\.org\/(?:users|groups)\/\d+\/items\/[A-Z0-9]{8}|(?:https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf|html)\/|arxiv:\s*)(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?|(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)10\.\d{4,9}\/[^\s<>"\]；。，）]+/gi,
+      /zotero:(?:personal|(?:users|groups):\d+):[A-Z0-9]{8}(?!\w)|zotero:\/\/select\/(?:library|groups\/\d+)\/items\/[A-Z0-9]{8}(?!\w)|https?:\/\/(?:www\.)?zotero\.org\/(?:users|groups)\/\d+\/items\/[A-Z0-9]{8}(?!\w)|(?:https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf|html)\/|arxiv:\s*)(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?(?!\w)|(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)10\.\d{4,9}\/[^\s<>"\]；。，）]+/gi,
     ) ?? []
-  const refs = [declared].flat().filter((ref): ref is string => typeof ref === "string")
-  for (const candidate of candidates) refs.push(candidate.replace(/^arxiv:\s*/i, "arxiv:"))
-  return [...new Set(refs.map(normalizePaperRef).filter((ref): ref is string => !!ref))]
+  const refs = new Set<string>()
+  for (const raw of Array.isArray(declared) ? declared : [declared]) {
+    if (typeof raw === "string") {
+      const ref = normalizePaperRef(raw)
+      if (ref) refs.add(ref)
+    }
+  }
+  for (const raw of candidates) {
+    const ref = normalizePaperRef(raw.replace(/^arxiv:\s*/i, "arxiv:"))
+    if (ref) refs.add(ref)
+  }
+  return [...refs]
 }
 
 // Only notes emitted by Quartz enter this function; the private Obsidian vault is never scanned.
@@ -191,7 +199,7 @@ export function buildPaperLibrary(
     ]
     const target: LibraryPaper = matches[0] ?? {
       ...source,
-      collections: [...source.collections],
+      collections: [],
       refs: [],
       notes: [],
       reports: [],
@@ -278,12 +286,12 @@ export function buildPaperLibrary(
 }
 
 export function yearlyPapers(library: LibraryPaper[], query: string, year: string) {
-  const matches = createPaperSearch(query)
+  const matches = query.trim() ? createPaperSearch(query) : null
   const counts = new Map<string, number>()
   const entries = []
   let total = 0
   for (const paper of library) {
-    if (paper.readingStatus !== "read" || !matches(paperSearchText(paper))) continue
+    if (paper.readingStatus !== "read" || (matches && !matches(paperSearchText(paper)))) continue
     const key = paper.year || "年份不详"
     counts.set(key, (counts.get(key) ?? 0) + 1)
     total++

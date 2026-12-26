@@ -22,10 +22,11 @@ export default async function PapersPage() {
     getInitialPaperReports(),
     getPaperNotes(mappedPaths),
     Promise.all(
-      snapshot.papers.map(async (paper) => ({
-        ...paper,
-        abstractHtml: paper.abstract ? await renderPaperMarkdown(paper.abstract) : "",
-      })),
+      snapshot.papers.map(async ({ abstract, ...paper }) => {
+        const abstractHtml = abstract && (await renderPaperMarkdown(abstract))
+        // Send only the rendered abstract, retaining plain text if rendering produced no HTML.
+        return abstractHtml ? { ...paper, abstractHtml } : { ...paper, abstract }
+      }),
     ),
   ])
   return (
