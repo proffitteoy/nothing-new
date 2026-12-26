@@ -22,7 +22,7 @@ import {
 } from "../ScrollRootManager"
 import NoteViewer from "./NoteViewer"
 import { enhanceArticle } from "./article"
-import { readingBounds, saveTrail } from "@/lib/notes/search"
+import { readingBounds, saveTrail } from "@/lib/notes/reading"
 import { isCompositionKey } from "@/lib/search"
 
 // Read each expression only once instead of combining MathML, TeX and visual glyphs.

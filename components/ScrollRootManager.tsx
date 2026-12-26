@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useSyncExternalStore } from "react"
 import { usePathname } from "next/navigation"
 import { highlightRanges } from "@/lib/search"
-import { readingBounds, type ReadingPosition } from "@/lib/notes/search"
+import { readingBounds, type ReadingPosition } from "@/lib/notes/reading"
 
 const DESKTOP_QUERY = "(min-width: 768px)"
 const SCROLL_ROOT_ID = "app-scroll-root"

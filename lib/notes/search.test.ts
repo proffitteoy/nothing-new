@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { loadNoteSearch, prepareNoteSearch, searchNotes, readingTrail, saveTrail } from "./search"
+import { loadNoteSearch, prepareNoteSearch, searchNotes } from "./search"
+import { readingTrail, saveTrail } from "./reading"
 import type { NoteSearchRecord } from "./types"
 import { highlightRanges, matchingDetails, searchTerms, siteSearchLink } from "../search"
 import { requestTimeout } from "../request-timeout"

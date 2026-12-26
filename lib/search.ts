@@ -26,6 +26,10 @@ export function isCompositionKey(event: KeyboardEvent) {
   return event.isComposing || event.keyCode === 229
 }
 
+export function encodable(value: unknown): value is string {
+  return typeof value === "string" && !/[\uD800-\uDFFF]/u.test(value)
+}
+
 // A copied link is a lookup key only. Always navigate via a known index entry.
 export function siteSearchLink(query: string) {
   const input = query.trim()
