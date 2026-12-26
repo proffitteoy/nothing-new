@@ -19,7 +19,7 @@ import styles from "./PaperLibrary.module.css"
 import PaperFolderGraph from "./PaperFolderGraph"
 import PaperPreview, { Badges, type Preview } from "./PaperPreview"
 import { createHighlighter, focusNewResult } from "@/components/SearchMatch"
-import { useListHistory } from "@/components/useListHistory"
+import { focusListRow, useListHistory } from "@/components/useListHistory"
 import { isCompositionKey } from "@/lib/search"
 
 export default function PaperLibrary({
@@ -183,7 +183,7 @@ export default function PaperLibrary({
           onClick={() => {
             if (!total) setQuery("")
             setSearchThisIssue(false)
-            setYear("")
+            if (total && byYear) setYear("")
             setLimit(30)
             searchInput.current?.focus()
           }}
@@ -293,10 +293,39 @@ export default function PaperLibrary({
         className={styles.catalogue}
         aria-label="论文目录"
         onKeyDown={(event) => {
-          if (event.key === "Escape" && (event.target as Element).matches("[data-paper-id]")) {
+          const current = event.target
+          if (
+            !(current instanceof HTMLButtonElement) ||
+            !current.hasAttribute("data-paper-id") ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.altKey ||
+            event.shiftKey ||
+            isCompositionKey(event.nativeEvent)
+          )
+            return
+          if (event.key === "Escape") {
             event.preventDefault()
             searchInput.current?.focus({ preventScroll: true })
             searchInput.current?.scrollIntoView({ block: "center" })
+            return
+          }
+          if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
+          const pane = current.closest("[data-list-scroll]")
+          if (!pane) return
+          const rows = Array.from(pane.querySelectorAll<HTMLButtonElement>("[data-paper-id]"))
+          const total = tab === "read" ? rows.length : entries.length
+          const index = rows.indexOf(current)
+          let next = index
+          if (event.key === "Home") next = 0
+          else if (event.key === "End") next = total - 1
+          else next += event.key === "ArrowDown" ? 1 : -1
+          event.preventDefault()
+          if (next < 0 || next >= total) return
+          if (rows[next]) focusListRow(rows[next], pane)
+          else {
+            setLimit(Math.ceil((next + 1) / 30) * 30)
+            focusNewResult(() => pane.querySelectorAll<HTMLButtonElement>("[data-paper-id]")[next])
           }
         }}
       >
@@ -343,7 +372,6 @@ export default function PaperLibrary({
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value)
-                setYear("")
                 if (!event.target.value.trim()) setSearchThisIssue(false)
                 setLimit(30)
               }}
@@ -563,7 +591,11 @@ export default function PaperLibrary({
                 <div className={styles.empty}>
                   <BookOpen size={25} aria-hidden />
                   <h2>
-                    {byYear || status === "ready" ? "没有找到论文" : "已加载的周报中没有匹配结果"}
+                    {byYear && year
+                      ? "所选年份没有匹配的论文"
+                      : byYear || status === "ready"
+                        ? "没有找到论文"
+                        : "已加载的周报中没有匹配结果"}
                   </h2>
                   {emptyActions()}
                 </div>

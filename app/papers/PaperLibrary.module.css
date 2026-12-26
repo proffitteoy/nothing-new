@@ -279,6 +279,31 @@ main.page {
   font-size: 21px;
   color: var(--site-ink);
 }
+@media (max-height: 600px) {
+  .empty {
+    padding-block: 16px;
+  }
+}
+@media (min-width: 520px) and (max-height: 600px) {
+  .empty {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 16px;
+    padding: 10px 0;
+  }
+  .empty svg {
+    display: none;
+  }
+  .empty h2,
+  .empty .more {
+    margin: 0;
+  }
+  .empty h2 {
+    font-size: 18px;
+  }
+}
 .readWorkspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 37%;
