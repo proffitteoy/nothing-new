@@ -523,6 +523,12 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 
+.search-match {
+  color: var(--journal-rust);
+  background: transparent;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.18em;
+}
 .note-collection > li {
   min-width: 0;
   overflow-wrap: anywhere;

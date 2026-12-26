@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { loadNoteSearch, prepareNoteSearch, searchNotes, readingTrail, saveTrail } from "./search"
 import type { NoteSearchRecord } from "./types"
+import { highlightRanges, matchingDetails } from "../search"
 import { requestTimeout } from "../request-timeout"
 
 test("mobile browsers without AbortSignal.timeout still cancel stalled requests", async () => {
@@ -15,6 +16,25 @@ test("mobile browsers without AbortSignal.timeout still cancel stalled requests"
   } finally {
     Object.defineProperty(AbortSignal, "timeout", original)
   }
+})
+
+test("highlights preserve source spelling across expansions, accents and emoji", () => {
+  const title = "📖 Café Cafe\u0301 and oﬃce ＣＡＦＥ"
+  assert.deepEqual(
+    highlightRanges(title, /cafe|office/giu).map(([a, b]) => title.slice(a, b)),
+    ["Café", "Cafe\u0301", "oﬃce", "ＣＡＦＥ"],
+  )
+  assert.deepEqual(highlightRanges("ﬃ", /f/gu), [[0, 1]])
+  assert.deepEqual(highlightRanges("みず", /す/gu), [])
+  for (const text of ["ｶﾞｰﾃﾞﾝ！abc", "한글 abc"]) {
+    assert.deepEqual(highlightRanges(text, /abc/gu), [[text.length - 3, text.length]])
+  }
+})
+
+test("matching details show only otherwise hidden fields", () => {
+  assert.equal(matchingDetails(["旅行", "cafe"], "星海旅行记", ["日常", "旅行", "Café"]), "Café")
+  assert.equal(matchingDetails(["旅行"], "旅行", ["旅行", undefined]), "")
+  assert.equal(matchingDetails(["みす"], "外文", ["みず", "みす"]), "みす")
 })
 
 function note(title: string, text = "", tags: string[] = []): NoteSearchRecord {
