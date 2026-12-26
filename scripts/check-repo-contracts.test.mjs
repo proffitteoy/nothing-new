@@ -64,6 +64,18 @@ test("client dependency checks reject transitive server imports and private envi
   assert.deepEqual(await checkContracts(root), [])
 })
 
+test("lazy components may share types with their owner but cannot import it at runtime", async (t) => {
+  const { root, write } = await fixture(t)
+  await write("components/Owner.tsx", 'export const load = () => import("@/app/scene")')
+  await write("app/scene.ts", 'import type { load } from "../components/Owner"')
+  assert.deepEqual(await checkContracts(root), [])
+  await write("app/scene.ts", 'export { load } from "../components/Owner"')
+  const errors = await checkContracts(root)
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /runtime import cycle: .* -> .* -> /)
+  assert.ok(errors[0].includes("app/scene.ts") && errors[0].includes("components/Owner.tsx"))
+})
+
 test("runtime checks preserve one audio owner and reject retired scene and appearance paths", async (t) => {
   const { root, write } = await fixture(t)
   for (const [mutation, diagnostic] of [
@@ -72,6 +84,9 @@ test("runtime checks preserve one audio owner and reject retired scene and appea
     ["export const view = <audio />", /audio belongs/],
     ["export const view = <MusicProvider />", /MusicProvider belongs/],
     ['import { x } from "../quartz/plugins"', /emitted artifacts/],
+    ['import { page } from "@/app/layout"', /lib must not depend on app/],
+    ['export { view } from "../components/Client"', /lib must not depend on components/],
+    ['const view = import("../app/layout")', /lib must not depend on app/],
     ['import("../components/field/SpectralFieldRuntime")', /second scene owner/],
     ['export const href = "/music"', /retired route/],
     ['localStorage.getItem("blog-theme")', /appearance persistence/],
