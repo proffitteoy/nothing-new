@@ -41,28 +41,44 @@ export async function POST(request: Request) {
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
     return Response.json({ error: "Unauthorized" }, { status: 401 })
   }
-  if (!request.headers.get("content-type")?.startsWith("application/json")) {
+  if (
+    request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !==
+    "application/json"
+  ) {
     return Response.json({ error: "Expected application/json" }, { status: 415 })
   }
+  const length = request.headers.get("content-length")
+  if (length !== null && Number(length) > MAX_BYTES)
+    return Response.json({ error: "Payload too large" }, { status: 413 })
   // Enforce the limit while streaming, including requests without Content-Length.
+  if (request.body?.locked || request.bodyUsed)
+    return Response.json({ error: "Body already consumed" }, { status: 400 })
   const reader = request.body?.getReader()
   if (!reader) return Response.json({ error: "Empty body" }, { status: 400 })
   const chunks: Uint8Array[] = []
   let size = 0
-  for (;;) {
-    const { value, done } = await reader.read()
-    if (done) break
-    size += value.byteLength
-    if (size > MAX_BYTES) {
-      await reader.cancel()
-      return Response.json({ error: "Payload too large" }, { status: 413 })
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > MAX_BYTES) {
+        await reader.cancel().catch(() => {})
+        return Response.json({ error: "Payload too large" }, { status: 413 })
+      }
+      chunks.push(value)
     }
-    chunks.push(value)
+  } catch {
+    return Response.json({ error: "Incomplete body" }, { status: 400 })
+  } finally {
+    reader.releaseLock()
   }
+  if (length !== null && size !== Number(length))
+    return Response.json({ error: "Incomplete body" }, { status: 400 })
   let source: unknown
   let reportCount: number
   try {
-    source = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+    source = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)))
     reportCount = (await compilePaperSnapshot(source)).length
   } catch {
     return Response.json({ error: "Invalid paper reports" }, { status: 400 })

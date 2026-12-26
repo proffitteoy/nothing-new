@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useCallback, useState, useSyncExternalStore } from "react"
 
 export type ImageListKind = "anime" | "chatter"
 
@@ -46,7 +46,8 @@ export function getImageLoadingPolicy(
   kind: ImageListKind,
   environment: ImageLoadingEnvironment,
 ): ImageLoadingPolicy {
-  const constrained = environment.saveData || /(^|-)2g$/i.test(environment.effectiveType ?? "")
+  const constrained =
+    environment.saveData || /^(?:slow-)?2g$/i.test(environment.effectiveType?.trim() ?? "")
   if (constrained) return { immediateBudget: kind === "chatter" ? 1 : 2, nearViewportMarginPx: 0 }
   return {
     immediateBudget: kind === "chatter" ? 2 : environment.desktop ? 6 : 4,
@@ -64,24 +65,42 @@ type NavigatorWithConnection = Navigator & {
 const DESKTOP_QUERY = "(min-width: 1024px)"
 const SERVER_SNAPSHOT = "mobile|normal|"
 
+function getConnection() {
+  try {
+    return (navigator as NavigatorWithConnection).connection
+  } catch {
+    return undefined
+  }
+}
+
 function getSnapshot() {
   if (typeof window === "undefined") return SERVER_SNAPSHOT
-  const connection = (navigator as NavigatorWithConnection).connection
+  const connection = getConnection()
   return [
-    window.matchMedia(DESKTOP_QUERY).matches ? "desktop" : "mobile",
+    window.matchMedia?.(DESKTOP_QUERY)?.matches ? "desktop" : "mobile",
     connection?.saveData ? "save-data" : "normal",
     connection?.effectiveType ?? "",
   ].join("|")
 }
 
 function subscribe(onChange: () => void) {
-  const media = window.matchMedia(DESKTOP_QUERY)
-  const connection = (navigator as NavigatorWithConnection).connection
-  media.addEventListener("change", onChange)
-  connection?.addEventListener("change", onChange)
+  const media = window.matchMedia?.(DESKTOP_QUERY)
+  const connection = getConnection()
+  const modern =
+    typeof media?.addEventListener === "function" &&
+    typeof media?.removeEventListener === "function"
+  const legacy =
+    typeof media?.addListener === "function" && typeof media?.removeListener === "function"
+  if (modern) media.addEventListener("change", onChange)
+  else if (legacy) media.addListener(onChange)
+  const network =
+    typeof connection?.addEventListener === "function" &&
+    typeof connection?.removeEventListener === "function"
+  if (network) connection.addEventListener("change", onChange)
   return () => {
-    media.removeEventListener("change", onChange)
-    connection?.removeEventListener("change", onChange)
+    if (modern) media.removeEventListener("change", onChange)
+    else if (legacy) media.removeListener(onChange)
+    if (network) connection.removeEventListener("change", onChange)
   }
 }
 
@@ -99,34 +118,39 @@ export function useNearViewport<T extends Element>(
   immediate: boolean,
   nearViewportMarginPx: number,
 ) {
-  const elementRef = useRef<T>(null)
   const [nearViewport, setNearViewport] = useState(immediate)
 
   // Budget/hash changes may promote a mounted card; keep that admission permanent.
   if (immediate && !nearViewport) setNearViewport(true)
 
-  useEffect(() => {
-    if (immediate || nearViewport) return
-
-    const element = elementRef.current
-    if (!element) return
-
-    if (typeof IntersectionObserver === "undefined") {
-      const fallbackTimer = window.setTimeout(() => setNearViewport(true), 0)
-      return () => window.clearTimeout(fallbackTimer)
-    }
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry?.isIntersecting) return
-        setNearViewport(true)
-        observer.disconnect()
-      },
-      { rootMargin: `${nearViewportMarginPx}px 0px` },
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [immediate, nearViewport, nearViewportMarginPx])
+  const elementRef = useCallback(
+    (element: T | null) => {
+      if (!element || immediate || nearViewport) return
+      let active = true
+      let observer: IntersectionObserver | undefined
+      try {
+        observer = new IntersectionObserver(
+          (entries) => {
+            if (active && entries.some((entry) => entry.isIntersecting)) {
+              setNearViewport(true)
+              observer?.disconnect()
+            }
+          },
+          { rootMargin: nearViewportMarginPx + "px 0px" },
+        )
+        observer.observe(element)
+        return () => {
+          active = false
+          observer?.disconnect()
+        }
+      } catch {
+        observer?.disconnect()
+        const timer = window.setTimeout(() => setNearViewport(true), 0)
+        return () => window.clearTimeout(timer)
+      }
+    },
+    [immediate, nearViewport, nearViewportMarginPx],
+  )
 
   return {
     elementRef,

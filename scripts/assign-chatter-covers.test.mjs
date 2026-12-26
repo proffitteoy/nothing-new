@@ -24,6 +24,31 @@ describe("杂谈封面分配", () => {
     assert.equal(result.target, "图片/第一张图.png")
   })
 
+  it("跳过示例、公式、转义和注释，读取正文中引用式图片的原始地址", () => {
+    const content = [
+      "~~~md\n![[example.png]]\n~~~",
+      "$![[formula.png]]$",
+      "\\![[escaped.png]]",
+      "%% ![](hidden.jpg) %%",
+      "![图][main]",
+      '[main]: https://example.org/fig(1).png?sig=a%2Bb "说明"',
+    ].join("\n\n")
+    assert.equal(
+      findFirstImageReference(content).target,
+      "https://example.org/fig(1).png?sig=a%2Bb",
+    )
+    assert.equal(findFirstImageReference("\x60%%\x60 ![[a.jpg]] \x60%%\x60").target, "a.jpg")
+  })
+
+  it("保留 BOM、块标量和行尾，拒绝改写损坏的头部", () => {
+    const body = "intro: |+\r\n  第一段\r\n\r\n  第二段\r\n\r\n---\r\n正文"
+    const updated = upsertCover('\uFEFF---\r\n"image": old.jpg\r\n' + body, "x.jpg")
+    assert.equal(updated, '\uFEFF---\r\ncover: "x.jpg"\r\n' + body)
+    assert.equal(upsertCover(updated, "x.jpg"), updated)
+    assert.throws(() => upsertCover("---\ntitle: T\n正文", "x.jpg"))
+    assert.throws(() => upsertCover("---\ncover: [one,\ntwo]\n---\n正文", "x.jpg"))
+  })
+
   it("一个循环内不重复，图片不足时避免循环交界连续重复", () => {
     const assigned = distributeCovers(7, ["a", "b", "c"], () => 0)
 

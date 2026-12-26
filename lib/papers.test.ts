@@ -5,6 +5,33 @@ import snapshot from "../data/paper-library.json"
 import { compilePaperReports, normalizePaperMarkdown, renderPaperMarkdown } from "./papers"
 
 describe("TDA report publishing", () => {
+  it("resolves cross-section links and figures before selecting the paper's own source", async () => {
+    const markdown = [
+      "# TDA 每周新论文报告｜2026-11-02",
+      '[paper]: https://doi.org/10.1234/article "Article"',
+      '[fig]: /figure.png "Proof"',
+      "### 1 、 [Title][paper]",
+      "- 作者 ：甲、乙\n- 首次提交：2026-12-10\n- 阅读优先级：高",
+      "![示意图][fig] 参考 https://arxiv.org/abs/2412.34567",
+    ].join("\n\n")
+    const [report] = await compilePaperReports([{ path: "reports/2026-11-02.md", markdown }])
+    const [paper] = report.papers
+    assert.equal(paper.url, "https://doi.org/10.1234/article")
+    assert.match(paper.html, /src="\/figure.png".*title="Proof"/)
+    assert.deepEqual(paper.authors, ["甲", "乙"])
+    assert.equal(paper.year, "2026")
+    assert.equal(paper.priority, "高")
+  })
+
+  it("rejects sections with only hidden metadata or dividers", async () => {
+    const markdown =
+      "# TDA 每周新论文报告｜2026-11-02\n\n### 1. Title\n\n<!-- draft -->\n\n---\n\n[id]: /ref"
+    await assert.rejects(
+      compilePaperReports([{ path: "reports/2026-11-02.md", markdown }]),
+      /no readable/,
+    )
+  })
+
   it("prefers the first preprint over an earlier DOI and falls back to the first DOI", async () => {
     const markdown = [
       "# TDA 每周新论文报告｜2026-11-02",

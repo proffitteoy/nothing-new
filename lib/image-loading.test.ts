@@ -23,6 +23,10 @@ describe("image loading policies", () => {
   })
 
   it("reduces eager work on Save-Data and 2G connections", () => {
+    const budget = (effectiveType: string) =>
+      getImageLoadingPolicy("anime", { desktop: true, effectiveType }).immediateBudget
+    assert.equal(budget(" 2G "), 2)
+    assert.equal(budget("not-2g"), 6)
     assert.deepEqual(getImageLoadingPolicy("anime", { desktop: true, saveData: true }), {
       immediateBudget: 2,
       nearViewportMarginPx: 0,

@@ -41,8 +41,14 @@ async function fetchStaticImage(request: Request, path: string[]): Promise<Respo
   const headers = new Headers()
   const validator = request.headers.get("if-none-match")
   if (validator) headers.set("If-None-Match", validator)
+  const modified = request.headers.get("if-modified-since")
+  if (modified) headers.set("If-Modified-Since", modified)
   const response = await assets.fetch(new Request(url, { headers }))
-  if (response.ok && !response.headers.get("content-type")?.startsWith("image/")) {
+  if (
+    response.status === 204 ||
+    (response.ok && !response.headers.get("content-type")?.toLowerCase().startsWith("image/"))
+  ) {
+    void response.body?.cancel().catch(() => {})
     return new Response(null, { status: 404 })
   }
   return response
@@ -58,10 +64,23 @@ export async function GET(request: Request, context: RouteContext) {
   try {
     const upstream = await fetchBlob(`images/${relativePath}`, {
       ifNoneMatch: request.headers.get("if-none-match") ?? undefined,
-    })
-    // Current public bundles cover the same paths without depending on the old image store.
-    const resource = upstream.status === 404 ? await fetchStaticImage(request, path) : upstream
-    return buildBlobResponse(resource, SITE_IMAGE_CACHE_POLICY)
+    }).catch(() => null)
+    const invalid =
+      upstream?.status === 200 &&
+      !upstream.headers.get("content-type")?.toLowerCase().startsWith("image/")
+    if (upstream && !invalid && upstream.status !== 404 && upstream.status < 500)
+      return buildBlobResponse(upstream, SITE_IMAGE_CACHE_POLICY)
+    void upstream?.body?.cancel().catch(() => {})
+    const resource = await fetchStaticImage(request, path)
+    if (resource.status === 404 && upstream?.status !== 404) {
+      void resource.body?.cancel().catch(() => {})
+      if (!upstream) throw new Error("Image storage unavailable")
+      return new Response(null, { status: 502, headers: { "Cache-Control": "no-store" } })
+    }
+    return buildBlobResponse(
+      resource,
+      upstream?.status === 404 ? SITE_IMAGE_CACHE_POLICY : { browser: "no-store", cdn: "no-store" },
+    )
   } catch (error) {
     console.error(
       "[assets/blob] image read failed:",
