@@ -24,6 +24,15 @@ export async function getNoteMetadata(section: NoteSection, path: string[]): Pro
       title: `${note.title} | ${siteConfig.title}`,
       description: note.description,
       alternates: { canonical: note.route },
+      openGraph: {
+        type: "article",
+        title: note.title,
+        siteName: siteConfig.title,
+        url: note.route,
+        locale: "zh_CN",
+        description: note.description,
+        tags: note.tags,
+      },
     }
   }
   if (await isFolderRoute(section, route)) {

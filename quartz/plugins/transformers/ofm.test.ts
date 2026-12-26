@@ -17,7 +17,10 @@ import { ObsidianFlavoredMarkdown } from "./ofm"
 async function renderObsidianMarkdown(source: string) {
   const ctx = { allSlugs: [] } as unknown as BuildCtx
   const plugin = ObsidianFlavoredMarkdown()
-  const file = new VFile({ value: source, data: { slug: "misc/test" as FullSlug } })
+  const file = new VFile({
+    value: plugin.textTransform!(ctx, source),
+    data: { slug: "misc/test" as FullSlug },
+  })
   return String(
     await unified()
       .use(remarkParse)
@@ -61,6 +64,13 @@ describe("Next static content capabilities", () => {
 })
 
 describe("Obsidian reading line breaks", () => {
+  test("parses a math heading or label inside one internal link", async () => {
+    const html = await renderObsidianMarkdown("[[Note#2. $r_n$]] 以及 [[Other|令 $x=1$]]")
+    assert.match(html, /<a href="Note#2-r_n">2\. <code[^>]*>r_n<\/code><\/a>/)
+    assert.match(html, /<a href="Other">令 <code[^>]*>x=1<\/code><\/a>/)
+    assert.doesNotMatch(html, /\[\[|\]\]/)
+  })
+
   test("renders soft newlines, but keeps blank lines as paragraph boundaries", async () => {
     const html = await renderObsidianMarkdown("第一行\n第二行\n\n新段落\n\n\n末段")
     assert.equal(html, "<p>第一行<br>\n第二行</p>\n<p>新段落</p>\n<p>末段</p>")
@@ -78,6 +88,15 @@ describe("Obsidian reading line breaks", () => {
     assert.match(html, /data-callout="note"/)
     assert.match(html, /callout-title-inner.*标题/)
     assert.match(html, /第一行<br>\n第二行/)
+  })
+
+  test("keeps numbered Chinese callout names intact and leaves the proof in the body", async () => {
+    const html = await renderObsidianMarkdown("> [!命题2.1]\n> 令 $x>0$，则…\n\n>[!定义]\n> 第二段")
+    assert.match(html, /data-callout="命题2\.1"/)
+    assert.match(html, /callout-title-inner[^>]*><p>命题2\.1<\/p>/)
+    assert.match(html, /data-callout="定义"/)
+    assert.match(html, /class="callout-content"[\s\S]*?令 /)
+    assert.doesNotMatch(html, /\[!/)
   })
 
   test("keeps list nesting, ordinary spaces, and non-breaking spaces", async () => {

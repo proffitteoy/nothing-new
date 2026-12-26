@@ -10,3 +10,9 @@ export function foldSearchText(text: string) {
 export function searchTerms(query: string) {
   return foldSearchText(query).match(/\S+/g) ?? []
 }
+
+// Some browsers send compositionend before the Enter that accepts a candidate.
+// That keydown can still report IME processing (229) and must not navigate.
+export function isCompositionKey(event: KeyboardEvent) {
+  return event.isComposing || event.keyCode === 229
+}

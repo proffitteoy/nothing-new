@@ -22,15 +22,24 @@
     overflow: hidden;
   }
   .katex-display {
+    display: block;
     max-width: 100%;
     overflow-x: auto;
     overflow-y: hidden;
+    overscroll-behavior-x: contain;
     margin-block: 0.5em;
     color: var(--site-ink);
   }
   .katex-display > .katex {
     width: max-content;
     min-width: 100%;
+  }
+  .katex:not(.katex-display > .katex) {
+    display: inline-block;
+    vertical-align: middle;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
   }
 }
 
@@ -45,7 +54,7 @@
     line-height: 1.85;
   }
 
-  a[role="anchor"] > svg {
+  a[data-heading-link] > svg {
     display: inline-block;
     vertical-align: middle;
   }
@@ -59,8 +68,11 @@
   }
 
   .katex-display > .katex {
-    width: max-content;
-    min-width: 100%;
+    // KaTeX keeps each base (including matrices and fractions) indivisible.
+    // Only break between bases, leaving oversized ones scrollable from the left.
+    min-width: min-content;
+    white-space: normal;
+    text-wrap: balance;
     font-size: 1.08em;
   }
 

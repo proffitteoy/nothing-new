@@ -125,8 +125,9 @@ export const tableWikilinkRegex = new RegExp(/(!?\[\[[^\]]*?\]\]|\[\^[^\]]*?\])/
 const highlightRegex = new RegExp(/==([^=]+)==/g)
 const commentRegex = new RegExp(/%%[\s\S]*?%%/g)
 // from https://github.com/escwxyz/remark-obsidian-callout/blob/main/src/index.ts
-const calloutRegex = new RegExp(/^\[\!([\w-]+)\|?(.+?)?\]([+-]?)/)
-const calloutLineRegex = new RegExp(/^> *\[\!\w+\|?.*?\][+-]?.*$/gm)
+// Obsidian also accepts names such as [!定义] and numbered [!命题2.1].
+const calloutRegex = /^\[!([\p{L}\p{N}_-]+(?:\.\d+)*)\|?(.+?)?\]([+-]?)/u
+const calloutLineRegex = /^> *\[![\p{L}\p{N}_-][^\]\n]*\][+-]?.*$/gmu
 // (?<=^| )             -> a lookbehind assertion, tag should start be separated by a space or be the start of the line
 // #(...)               -> capturing group, tag itself must start with #
 // (?:[-_\p{L}\d\p{Z}])+       -> non-capturing group, non-empty string of (Unicode-aware) alpha-numeric characters and symbols, hyphens and/or underscores
@@ -194,6 +195,12 @@ export const ObsidianFlavoredMarkdown: QuartzTransformerPlugin<Partial<Options>>
 
           if (rawFp?.match(externalLinkRegex)) {
             return `${embedDisplay}[${displayAlias.replace(/^\|/, "")}](${rawFp})`
+          }
+
+          // A TeX label becomes multiple Markdown nodes before the wikilink
+          // text matcher runs. Let Markdown parse the link and its math together.
+          if (!embedDisplay && displayAlias.includes("$") && !/[<>\r\n]/.test(fp)) {
+            return "[" + displayAlias.replace(/^\\?\|/, "") + "](<" + fp + displayAnchor + ">)"
           }
 
           return `${embedDisplay}[[${fp}${displayAnchor}${displayAlias}]]`

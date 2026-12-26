@@ -523,6 +523,52 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 
+.note-collection > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media screen {
+  .note-collection[data-compact="false"] > li {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 195px;
+  }
+  .note-collection > li > a:focus-visible {
+    outline-offset: -2px;
+  }
+}
+.note-collection .quartz-note {
+  display: contents;
+}
+.note-collection[data-compact="true"] > li > a {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding-block: 14px;
+}
+.note-collection[data-compact="true"] > li > a > :not(h3, time) {
+  display: none;
+}
+.note-collection[data-compact="true"] time {
+  flex: none;
+  margin: 0;
+  font-size: 13px;
+}
+.note-collection[data-compact="true"] h3 {
+  flex: 1;
+  min-width: 0;
+  font-size: 18px;
+}
+@media (max-width: 570px) {
+  .note-collection[data-compact="false"] > li {
+    contain-intrinsic-block-size: auto 240px;
+  }
+  .note-collection[data-compact="true"] > li > a {
+    display: block;
+  }
+  .note-collection[data-compact="true"] time {
+    margin-bottom: 4px;
+  }
+}
 /* Keep Quartz in charge of the typeset body. The reading controls and the
    table of contents use the same scroll owner as the rest of the site. */
 .reading-tools {
@@ -676,7 +722,88 @@ input[type="range"]::-webkit-slider-thumb {
 .note-native-shell #main-content {
   font-size: calc(17px + var(--reader-size, 0px));
 }
-/* Long inline equations also need their own scroll area at larger text sizes. */
+.note-native-shell #main-content :is(.katex:not(a *, button *), img[data-original][role="button"]) {
+  cursor: zoom-in;
+}
+.note-native-shell [data-code-tools] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 10px 4px;
+  color: var(--site-muted);
+  border-bottom: 1px solid var(--site-line);
+  font: 14px/1.5 var(--journal-ui);
+  user-select: none;
+}
+.note-native-shell [data-code-tools]::before {
+  content: attr(data-code-tools);
+  margin-right: auto;
+  font: 13px/1.5 monospace;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.note-native-shell [data-code-tools] button {
+  min-width: 48px;
+  min-height: 40px;
+  color: var(--site-accent);
+  cursor: pointer;
+}
+.note-native-shell [data-code-tools] button:is(:hover, [aria-pressed="true"]) {
+  background: var(--core-selected);
+}
+.note-native-shell #main-content code[data-wrap] {
+  white-space: pre-wrap;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.note-native-shell #main-content .table-container {
+  margin-block: 1.25em;
+  background:
+    linear-gradient(to right, var(--journal-canvas) 30%, transparent) left center / 32px 100% local,
+    linear-gradient(to left, var(--journal-canvas) 30%, transparent) right center / 32px 100% local,
+    linear-gradient(to right, #15476524, transparent) left center / 10px 100% scroll,
+    linear-gradient(to left, #15476524, transparent) right center / 10px 100% scroll;
+  background-repeat: no-repeat;
+}
+.note-native-shell #main-content .table-container > table {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  line-height: 1.6;
+  font-size: 0.94em;
+}
+.note-native-shell #main-content .table-container :is(td, th) {
+  min-width: 6.5em;
+  padding: 0.55em 0.7em;
+  vertical-align: top;
+}
+.note-native-shell #main-content .table-container th {
+  color: var(--page-heading);
+  background: var(--core-selected);
+}
+.note-native-shell #main-content .katex:not(.katex-display > .katex) {
+  /* Reserve space for accents and descenders inside the horizontal scroller. */
+  padding: 0.38em 3px;
+  margin-block: -0.38em;
+}
+.note-native-shell
+  #main-content
+  :is(.katex-display, .katex, pre > code, .table-container):focus-visible {
+  outline: 2px solid var(--site-accent);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .note-native-shell #main-content .katex:not(a *, button *):hover {
+    background: var(--core-selected);
+  }
+}
+html:has(.reading-tools dialog[open]),
+#app-scroll-root:has(.reading-tools dialog[open]) {
+  overflow-y: hidden;
+}
+.note-native-shell #main-content :is(.katex-display, .katex, .table-container, pre) {
+  overscroll-behavior-x: contain;
+}
 .note-native-shell #main-content .katex:not(.katex-display > .katex) {
   display: inline-block;
   vertical-align: middle;
@@ -684,8 +811,14 @@ input[type="range"]::-webkit-slider-thumb {
   overflow-x: auto;
 }
 .note-native-shell #main-content,
+.note-native-shell #main-content :is(.katex-display, img)[id],
 .note-native-shell #main-content :is(h1, h2, h3, h4, h5, h6)[id] {
   scroll-margin-top: 64px;
+}
+.note-native-shell #main-content :is(.katex-display, img):target {
+  outline: 2px solid var(--journal-rust);
+  outline-offset: -2px;
+  background: var(--core-selected);
 }
 .note-native-shell [data-outline] {
   border-inline-start: 1px solid var(--site-line);
@@ -707,6 +840,7 @@ input[type="range"]::-webkit-slider-thumb {
     top: 56px;
   }
   .note-native-shell #main-content,
+  .note-native-shell #main-content :is(.katex-display, img)[id],
   .note-native-shell #main-content :is(h1, h2, h3, h4, h5, h6)[id] {
     scroll-margin-top: 110px;
   }
@@ -729,9 +863,90 @@ input[type="range"]::-webkit-slider-thumb {
     padding-top: 10px;
   }
 }
-@media print {
-  .reading-tools {
+@media (scripting: none) {
+  /* The mobile explorer mounts on first open. Keep the folder link in the article header. */
+  [data-collection-filters],
+  .note-native-shell main > details,
+  .note-native-shell label:has(input[type="search"]),
+  .reading-tools:not(:has(.reader-chapter)),
+  .reading-tools > :not(.reader-chapter, #reader-outline),
+  #app-scroll-root + [data-site-ui] {
     display: none;
+  }
+  .note-native-shell #main-content .katex:not(a *, button *) {
+    cursor: text;
+  }
+  [data-inner-backdrop] {
+    background: var(--journal-canvas) !important;
+  }
+}
+@media print {
+  @page journal {
+    margin: 14mm 16mm;
+  }
+  html:has(.note-native-shell) {
+    page: journal;
+  }
+  /* Let the page box paginate the entire note, even when the desktop scroll
+     container is halfway through an article at the time of printing. */
+  html:has(.note-native-shell),
+  html:has(.note-native-shell) :is(body, #app-mount-root, #app-scroll-root),
+  .note-native-shell,
+  .note-native-shell main,
+  .note-native-shell main > section {
+    display: block;
+    width: auto;
+    max-width: none;
+    min-height: 0;
+    height: auto;
+    overflow: visible;
+    background: white;
+    border: 0;
+    padding: 0;
+  }
+  body:has(.note-native-shell) > :not(#app-mount-root),
+  #app-mount-root:has(.note-native-shell) > :not(#app-scroll-root),
+  .note-native-shell main > :not(section),
+  .note-native-shell main > section > :not(header, .quartz-note),
+  .journal-entry-head :is(.journal-sketch, .journal-photo),
+  .note-native-shell :is([data-heading-link], .reading-tools, [data-code-tools]) {
+    display: none !important;
+  }
+  .note-native-shell #main-content {
+    font-size: 11pt;
+    overflow: visible;
+    orphans: 2;
+    widows: 2;
+  }
+  .note-native-shell :is(header, h1, h2, h3, h4, h5, h6, .callout-title) {
+    break-after: avoid;
+  }
+  .note-native-shell #main-content :is(pre, pre > code, .table-container, .katex, .katex-display) {
+    overflow: visible;
+  }
+  .note-native-shell #main-content .katex:not(.katex-display > .katex) {
+    font-size: 1.08em;
+    overflow: visible;
+  }
+  .note-native-shell #main-content pre > code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    grid-template-columns: minmax(0, 1fr);
+    font-size: 9pt;
+  }
+  .note-native-shell #main-content :is(.katex-display, tr, img) {
+    break-inside: avoid;
+  }
+  .note-native-shell #main-content .table-container :is(td, th) {
+    min-width: 0;
+    padding: 0.3em;
+  }
+  .note-native-shell #main-content img {
+    max-height: 230mm;
+    object-fit: contain;
+  }
+  .note-native-shell #main-content > p:first-child > img:first-child {
+    max-height: 194mm;
   }
 }
 

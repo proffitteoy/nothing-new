@@ -1,10 +1,11 @@
+import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import type { Element, Root } from "hast"
 import { toHtml } from "hast-util-to-html"
 import { toString } from "hast-util-to-string"
 import sharp from "sharp"
-import { visit } from "unist-util-visit"
+import { EXIT, visit } from "unist-util-visit"
 
 import { extractPaperRefs } from "../../../lib/paper-library"
 import type {
@@ -78,15 +79,18 @@ function toIsoString(value: unknown): string | undefined {
   return value instanceof Date && !Number.isNaN(value.getTime()) ? value.toISOString() : undefined
 }
 
-function resolveContentPath(slug: string, relativeUrl: string): string {
-  const [pathname, anchor] = splitAnchor(relativeUrl)
-  const current = simplifySlug(slug as FullSlug).replace(/^\/+/, "")
-  const resolved = new URL(pathname, `https://notes.invalid/${current}`).pathname
-  return `${decodeURI(resolved).replace(/^\/+/, "")}${anchor}`
-}
-
 function isExternalUrl(value: string): boolean {
   return /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(value)
+}
+
+// Next indexes static files by encoded path segment. A browser encodes Chinese
+// characters but leaves "+" and "@" untouched, which can produce a mixed URL
+// that matches neither the encoded path nor the original filename.
+function contentAssetUrl(slug: string, relativeUrl: string) {
+  const current = simplifySlug(slug as FullSlug).replace(/^\/+/, "")
+  const { pathname } = new URL(relativeUrl, "https://notes.invalid/" + current)
+  const file = decodeURI(pathname).replace(/^\/+/, "")
+  return "/quartz-assets/content/" + file.replace(/[+@=:;,]/g, encodeURIComponent)
 }
 
 export function isOptimizableSiteImage(value: string) {
@@ -118,8 +122,7 @@ export function resolveNoteCover(slug: string, value: unknown): string | undefin
   const cover = value.trim()
   if (cover.startsWith("/") || isExternalUrl(cover)) return cover
 
-  const assetPath = resolveContentPath(slug, cover).split("#", 1)[0]
-  return "/quartz-assets/content/" + assetPath
+  return contentAssetUrl(slug, cover)
 }
 
 function localImagePath(src: string) {
@@ -169,23 +172,68 @@ async function readImageDimensions(
 async function rewriteTree(
   tree: Root,
   fileData: QuartzPluginData,
-  routeFor: (slug: string) => string,
+  links: ReturnType<typeof indexNoteLinks>,
   dimensionCache: Map<string, Promise<ImageDimensions | undefined>>,
 ) {
   const copy = structuredClone(tree)
   const assets = new Set<string>()
   const imageTasks: Promise<void>[] = []
+  const ids = new Set(links.anchors.get(getNoteRoute(fileData.slug!)))
+  const headings: number[] = []
 
-  visit(copy, "element", (node: Element) => {
+  // A new paragraph above the equation should not change its permalink.
+  // Preserve author-supplied block IDs, and disambiguate repeated expressions.
+  function mark(node: Element, kind: "eq" | "fig", source: string) {
+    if (node.properties.id || !source) return
+    const prefix = kind + "-" + createHash("sha256").update(source).digest("hex").slice(0, 12)
+    let id = prefix
+    for (let i = 2; ids.has(id); i++) id = prefix + "-" + i
+    node.properties.id = id
+    ids.add(id)
+  }
+
+  visit(copy, "element", (node: Element, index, parent) => {
+    // The article title is already level 1. Authors often start a note at
+    // ### or skip levels. Preserve their styling and fragment IDs.
+    if (/^h[1-6]$/.test(node.tagName)) {
+      const level = Number(node.tagName.slice(1))
+      while (headings.length && headings.at(-1)! >= level) headings.pop()
+      headings.push(level)
+      const depth = Math.min(headings.length + 1, 6)
+      if (level !== depth) node.properties.ariaLevel ??= depth
+    }
+    if (node.tagName === "span" && String(node.properties.className) === "katex-display") {
+      visit(node, "element", (part) => {
+        if (part.tagName === "annotation") {
+          mark(node, "eq", toString(part))
+          return EXIT
+        }
+      })
+    }
+    if (
+      node.tagName === "table" &&
+      parent &&
+      index !== undefined &&
+      !(
+        parent.type === "element" && String(parent.properties.className).includes("table-container")
+      )
+    ) {
+      parent.children[index] = {
+        type: "element",
+        tagName: "div",
+        properties: { className: ["table-container"] },
+        children: [node],
+      }
+    }
     if (node.tagName === "a" && typeof node.properties.href === "string") {
       const href = node.properties.href
       if (href.startsWith("#") || isExternalUrl(href)) return
 
       const [, anchor] = splitAnchor(href)
       if (assetExtension.test(href.split("#", 1)[0])) {
-        const assetPath = resolveContentPath(fileData.slug!, href).split("#", 1)[0]
-        node.properties.href = `/quartz-assets/content/${assetPath}${anchor}`
-        assets.add(`/quartz-assets/content/${assetPath}`)
+        const url = contentAssetUrl(fileData.slug!, href)
+        node.properties.href = url + anchor
+        assets.add(url)
         return
       }
 
@@ -195,7 +243,16 @@ async function rewriteTree(
           const section = getNoteSection(fileData.slug!)
           node.properties.href = `/${section}?tag=${encodeURIComponent(dataSlug.slice(5))}`
         } else {
-          node.properties.href = `${routeFor(dataSlug)}${anchor}`
+          // Vault references may point to local files or unpublished notes.
+          // Preserve their visible words without publishing a guessed URL.
+          const route = links.routeFor(dataSlug)
+          if (!links.routes.has(route)) {
+            node.tagName = "span"
+            node.properties = node.properties.id ? { id: node.properties.id } : {}
+          } else {
+            const valid = anchor && links.anchors.get(route)?.has(anchor.slice(1))
+            node.properties.href = valid ? route + anchor : route
+          }
         }
       }
     }
@@ -206,8 +263,7 @@ async function rewriteTree(
     ) {
       let src = node.properties.src
       if (!src.startsWith("/") && !src.startsWith("#") && !isExternalUrl(src)) {
-        const assetPath = resolveContentPath(fileData.slug!, src).split("#", 1)[0]
-        src = `/quartz-assets/content/${assetPath}`
+        src = contentAssetUrl(fileData.slug!, src)
         node.properties.src = src
         assets.add(src)
       }
@@ -217,6 +273,11 @@ async function rewriteTree(
       }
       if (node.tagName === "img") {
         node.properties.decoding ??= "async"
+        // Keep the original path for on-demand zoom, independent of the responsive thumbnail.
+        if (src.startsWith("/quartz-assets/content/")) {
+          node.properties.dataOriginal = src
+          mark(node, "fig", src)
+        }
         imageTasks.push(
           readImageDimensions(src, dimensionCache).then((dimensions) => {
             if (dimensions) {
@@ -252,8 +313,17 @@ function createReference(fileData: QuartzPluginData): NoteReference {
 
 function indexNoteLinks(content: ProcessedContent[]) {
   const targets = new Map<string, string>()
-  for (const [, { data }] of content) {
+  const routes = new Set(["/blog", "/chatter"])
+  const anchors = new Map<string, Set<string>>()
+  for (const [tree, { data }] of content) {
     const route = getNoteRoute(data.slug!)
+    routes.add(route)
+    collectFolders(route, routes)
+    const ids = new Set<string>()
+    visit(tree, "element", (node) => {
+      if (typeof node.properties.id === "string") ids.add(node.properties.id)
+    })
+    anchors.set(route, ids)
     for (const alias of data.aliases ?? []) {
       const key = simplifySlug(alias)
       if (targets.has(key) && targets.get(key) !== route) {
@@ -274,7 +344,7 @@ function indexNoteLinks(content: ProcessedContent[]) {
       else backlinks.set(target, [reference])
     }
   }
-  return { routeFor, backlinks }
+  return { routeFor, backlinks, routes, anchors }
 }
 
 function insertTreeNode(tree: NoteTreeNode[], artifact: NoteArtifact) {
@@ -541,10 +611,12 @@ async function buildArtifact(
 
   const cover = resolveNoteCover(fileData.slug!, fileData.frontmatter?.socialImage)
   const [rewritten, coverDimensions] = await Promise.all([
-    rewriteTree(tree, fileData, links.routeFor, dimensionCache),
+    rewriteTree(tree, fileData, links, dimensionCache),
     cover ? readImageDimensions(cover, dimensionCache) : undefined,
   ])
   const html = toHtml(rewritten.tree, { allowDangerousHtml: true })
+  const description = fileData.description?.trim()
+  const images = !description && html.match(/<img\b/g)?.length
   return {
     version: 1,
     slug: fileData.slug!,
@@ -552,7 +624,9 @@ async function buildArtifact(
     route,
     sourcePath: fileData.relativePath!,
     title: fileData.frontmatter?.title ?? simplifySlug(fileData.slug!),
-    description: fileData.description ?? "",
+    description:
+      description ||
+      (images ? "共 " + images + " 张插图。" : html.trim() ? "" : "这篇笔记暂时没有正文。"),
     descriptionHtml: getDescriptionHtml(rewritten.tree, fileData.frontmatter?.description),
     cover,
     coverDimensions,

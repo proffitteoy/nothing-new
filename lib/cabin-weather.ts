@@ -28,16 +28,6 @@ export function weatherForDay(day: number) {
   return state
 }
 
-export function cabinAmbience(weather: string, progress: number, now: number) {
-  if (progress >= 0.72) return "brook"
-  if (weather.endsWith("雨")) return "rain"
-  const local = new Date(now + 8 * 3600000)
-  const hour = local.getUTCHours()
-  const month = local.getUTCMonth()
-  if (weather !== "雪" && month >= 4 && month <= 8 && (hour >= 19 || hour < 5)) return "night"
-  return "leaves"
-}
-
 // x is warm low sun, y is moonlight. Both fade continuously at the horizon.
 export function cabinWeather(seconds: { value: number }) {
   const twilight = { value: new THREE.Vector2() }

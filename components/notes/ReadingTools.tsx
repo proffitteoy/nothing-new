@@ -2,7 +2,31 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { BookOpen, Columns2, Link2, Check, ALargeSmall, Minus, Plus, List } from "lucide-react"
+import NoteViewer from "./NoteViewer"
+import { enhanceArticle } from "./article"
 import { saveTrail } from "@/lib/notes/search"
+
+// Read each expression only once instead of combining MathML, TeX and visual glyphs.
+function chapterLabel(heading: HTMLElement) {
+  if (!heading.querySelector(".katex-mathml")) return heading.innerText
+  const copy = heading.cloneNode(true) as HTMLElement
+  for (const math of copy.querySelectorAll(".katex")) {
+    const tex = math.querySelector("annotation")?.textContent
+    if (tex) math.replaceWith(tex)
+  }
+  return copy.textContent?.trim() ?? ""
+}
+
+// A single outer block can contain many screens of proof steps or board photos.
+// Reuse the last visible line even when the type popover obscures it.
+function alignLine(line?: { element: Element; fraction: number }) {
+  if (!line?.element.isConnected) return
+  const desktop = window.matchMedia("(min-width:768px)").matches
+  const scroller = desktop ? document.getElementById("app-scroll-root") : window
+  const block = line.element.getBoundingClientRect()
+  const top = block.top + line.fraction * block.height - (desktop ? 128 : 110)
+  scroller?.scrollBy({ top, behavior: "instant" })
+}
 
 export default function ReadingTools({ route, children }: { route: string; children: ReactNode }) {
   const tools = useRef<HTMLDivElement>(null)
@@ -11,22 +35,20 @@ export default function ReadingTools({ route, children }: { route: string; child
   const [copied, setCopied] = useState(false)
   const [manual, setManual] = useState("")
   const anchor = useRef("")
+  const line = useRef<{ element: Element; fraction: number } | undefined>(undefined)
   const timer = useRef(0)
+  useEffect(() => {
+    const article = tools.current
+      ?.closest(".note-native-shell")
+      ?.querySelector<HTMLElement>("#main-content")
+    if (article) return enhanceArticle(article)
+  }, [route])
   function change(next: boolean, step: number) {
     const shell = tools.current?.closest<HTMLElement>(".note-native-shell")
     if (!shell) return
-    const section = Array.from(shell.querySelectorAll<HTMLElement>("#main-content > *")).find(
-      (node) => node.getBoundingClientRect().bottom > 135,
-    )
-    const top = section?.getBoundingClientRect().top ?? 0
     shell.toggleAttribute("data-reading", next)
     shell.style.setProperty("--reader-size", step + "px")
-    if (section && top <= 146) {
-      const scroller = window.matchMedia("(min-width:768px)").matches
-        ? document.getElementById("app-scroll-root")
-        : window
-      scroller?.scrollBy({ top: section.getBoundingClientRect().top - top, behavior: "instant" })
-    }
+    alignLine(line.current)
     setFocus(next)
     setSize(step)
     try {
@@ -47,10 +69,26 @@ export default function ReadingTools({ route, children }: { route: string; child
     )
     let frame = 0
     let active: string | undefined
+    let label = ""
     let saved: string | undefined
+    let width = window.innerWidth
     function measure() {
       frame = 0
+      // Switching between the window and desktop scroller resets both offsets.
+      // Carry the paragraph under the toolbar across reflow, including rotation.
+      const desktop = window.matchMedia("(min-width:768px)").matches
+      const marker = desktop ? 128 : 110
+      if (width !== window.innerWidth) alignLine(line.current)
+      width = window.innerWidth
       const rect = article.getBoundingClientRect()
+      const atLine = document.elementFromPoint(rect.left + rect.width / 2, marker)
+      if (atLine && article.contains(atLine)) {
+        const element =
+          atLine.closest(".katex-display,img,p,li,h1,h2,h3,h4,h5,h6,pre,blockquote,tr,table") ??
+          atLine
+        const block = element.getBoundingClientRect()
+        line.current = { element, fraction: (marker - block.top) / Math.max(1, block.height) }
+      } else if (rect.top > marker || rect.bottom <= marker) line.current = undefined
       const percent = Math.min(
         1,
         Math.max(0, (95 - rect.top) / Math.max(1, rect.height - window.innerHeight + 130)),
@@ -66,7 +104,8 @@ export default function ReadingTools({ route, children }: { route: string; child
       if (active !== anchor.current) {
         active = anchor.current
         const name = tools.current?.querySelector("[data-section]")
-        if (name) name.textContent = heading?.innerText || (children ? "本页目录" : "")
+        label = heading ? chapterLabel(heading) : ""
+        if (name) name.textContent = label || (children ? "本页目录" : "")
         for (const link of links) {
           if (link.getAttribute("href") === "#" + active) {
             link.setAttribute("aria-current", "location")
@@ -81,7 +120,7 @@ export default function ReadingTools({ route, children }: { route: string; child
       }
       if (rect.top < 0 && saved !== anchor.current) {
         saved = anchor.current
-        saveTrail(route, saved, heading?.innerText.slice(0, 80) ?? "")
+        saveTrail(route, saved, label.slice(0, 80))
       }
     }
     const refresh = () => {
@@ -180,6 +219,7 @@ export default function ReadingTools({ route, children }: { route: string; child
       <span data-percent aria-hidden="true">
         0%
       </span>
+      <NoteViewer />
       <button
         type="button"
         title={focus ? "退出专注阅读 (Esc)" : "专注阅读"}

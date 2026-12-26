@@ -5,8 +5,8 @@ import * as THREE from "three"
 import { Reflector } from "three/addons/objects/Reflector.js"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { buildCabinWorld, clearRearWindow, floorOcclusion } from "./cabin-world"
+import { cabinAmbience, cabinMix } from "./cabin-audio"
 import {
-  cabinAmbience,
   cabinDay,
   cabinWeather,
   weatherForDay,
@@ -81,18 +81,34 @@ test("daybreak, evening and quiet hours use the Beijing clock, even with motion 
   assert.deepEqual(sample("23:00"), [0, 1])
   assert.deepEqual(sample("06:00"), [0.5, 0.5])
   assert.deepEqual(sample("19:00"), [0.5, 0.5])
-  assert.equal(cabinAmbience("晴", 0, at("18:59")), "leaves")
-  assert.equal(cabinAmbience("晴", -1, at("19:00")), "night")
-  assert.equal(cabinAmbience("晴", 0, at("04:59")), "night")
-  assert.equal(cabinAmbience("晴", 0, at("05:00")), "leaves")
-  assert.equal(cabinAmbience("晴", 0, Date.parse("2026-12-24T20:30:00+08:00")), "leaves")
-  for (const name of ["小雨", "中雨", "大雨"]) {
-    assert.equal(cabinAmbience(name, -1, at("23:00")), "rain")
-    assert.equal(cabinAmbience(name, 0.72, at("12:00")), "brook")
-  }
-  assert.equal(cabinAmbience("雪", 0.7, at("23:00")), "leaves")
+  assert.equal(cabinAmbience("晴", at("18:59")), "leaves")
+  assert.equal(cabinAmbience("晴", at("19:00")), "night")
+  assert.equal(cabinAmbience("晴", at("04:59")), "night")
+  assert.equal(cabinAmbience("晴", at("05:00")), "leaves")
+  assert.equal(cabinAmbience("晴", Date.parse("2026-12-24T20:30:00+08:00")), "leaves")
+  assert.equal(cabinAmbience("小雨", at("23:00")), "drizzle")
+  assert.equal(cabinAmbience("中雨", at("23:00")), "rain")
+  assert.equal(cabinAmbience("大雨", at("12:00")), "rain")
+  assert.equal(cabinAmbience("雪", at("23:00")), "snow")
   climate.precipitation.material.dispose()
   climate.precipitation.geometry.dispose()
+})
+
+test("the desk muffles the outdoors and the river rises without a dip in power", () => {
+  const desk = cabinMix(-1)
+  assert.equal(desk.distance, 0.54)
+  assert.ok(Math.abs(desk.cutoff - 3250) < 1)
+  assert.equal(cabinMix(0.48).brook, 0)
+  assert.ok(cabinMix(1).outside > 0)
+  assert.ok(cabinMix(1).brook > 0.95)
+  let last = desk
+  for (let step = -99; step <= 100; step++) {
+    const mix = cabinMix(step / 100)
+    assert.ok(mix.distance >= last.distance && mix.cutoff >= last.cutoff)
+    assert.ok(mix.brook >= last.brook && mix.outside <= last.outside)
+    assert.ok(Math.abs(mix.outside ** 2 + mix.brook ** 2 - 1) < 1e-12)
+    last = mix
+  }
 })
 
 test("the six spectral modes transport velocity and acceleration with the flight path", () => {

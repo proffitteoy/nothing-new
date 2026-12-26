@@ -119,7 +119,8 @@ def capture(page, name):
 
 try:
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, executable_path=args.browser)
+        browser = p.chromium.launch(headless=True, executable_path=args.browser,
+                                    args=['--enable-unsafe-swiftshader'])
         for width in [1024, 1280, 1440]:
             for motion in ["no-preference", "reduce"]:
                 context, page, _ = setup(browser, width, motion)
@@ -189,6 +190,17 @@ try:
         controls = player(page)
         controls.get_by_role("button", name="播放", exact=True).click()
         page.wait_for_function("document.querySelector('audio').currentTime > 2.1")
+        if not args.preview:
+            page.get_by_role("button", name="声音设置", exact=True).click()
+            volume = page.get_by_role("slider", name="音乐音量")
+            volume.press("Home")
+            page.wait_for_function("document.querySelector('audio').volume === 0")
+            expect(page.locator("#cabin-sound")).not_to_contain_text("音乐播放中")
+            volume.press("ArrowRight")
+            page.wait_for_function("document.querySelector('audio').volume === 0.01")
+            expect(page.locator("#cabin-sound")).to_contain_text("音乐播放中")
+            assert page.evaluate("localStorage.getItem('music-volume')") == "1"
+            page.get_by_role("button", name="关闭声音设置", exact=True).click()
         controls.get_by_role("button", name="暂停", exact=True).click()
         expect(controls.get_by_role("button", name="播放", exact=True)).to_be_visible()
         page.wait_for_function("document.querySelector('audio').paused")
@@ -213,6 +225,10 @@ try:
         expect(lyrics(page)).to_have_count(0)
         expect(controls.get_by_role("button", name="暂停", exact=True)).to_be_visible()
         assert transport["pending"], "the third track should still be loading"
+        if not args.preview:
+            assert page.locator("audio").evaluate("a => a.volume === 0.01")
+            expect(page.locator("#cabin-sound")).not_to_contain_text("音乐播放中")
+            report["checks"].append("Independent music volume, track changes and buffering")
         capture(page, "instrumental")
         controls.get_by_role("button", name="上一首", exact=True).click()
         for pending in transport["pending"]:

@@ -29,7 +29,7 @@ export const Description: QuartzTransformerPlugin<Partial<Options>> = (userOpts)
         () => {
           return async (tree: HTMLRoot, file) => {
             let frontMatterDescription = file.data.frontmatter?.description
-            let text = escapeHTML(toString(tree))
+            let text = toString(tree)
 
             if (opts.replaceExternalLinks) {
               frontMatterDescription = frontMatterDescription?.replace(
@@ -39,42 +39,28 @@ export const Description: QuartzTransformerPlugin<Partial<Options>> = (userOpts)
               text = text.replace(urlRegex, "$<domain>" + "$<path>")
             }
 
+            // The search index consumes escaped text. Next escapes metadata itself.
+            file.data.text = escapeHTML(text)
             if (frontMatterDescription) {
               file.data.description = frontMatterDescription
-              file.data.text = text
               return
             }
 
-            // otherwise, use the text content
-            const desc = text
-            const sentences = desc.replace(/\s+/g, " ").split(/\.\s/)
-            let finalDesc = ""
-            let sentenceIdx = 0
-
-            // Add full sentences until we exceed the guideline length
-            while (sentenceIdx < sentences.length) {
-              const sentence = sentences[sentenceIdx]
-              if (!sentence) break
-
-              const currentSentence = sentence.endsWith(".") ? sentence : sentence + "."
-              const nextLength = finalDesc.length + currentSentence.length + (finalDesc ? 1 : 0)
-
-              // Add the sentence if we're under the guideline length
-              // or if this is the first sentence (always include at least one)
-              if (nextLength <= opts.descriptionLength || sentenceIdx === 0) {
-                finalDesc += (finalDesc ? " " : "") + currentSentence
-                sentenceIdx++
-              } else {
-                break
+            // Numbered headings ("1. 定理") and initials aren't sentence endings.
+            const desc = text.replace(/\s+/g, " ").trim()
+            let end = 0
+            if (desc.length > opts.descriptionLength) {
+              for (const match of desc.matchAll(/[。！？]|(?<=[^\d\sA-Z])[.!?](?=\s)/gu)) {
+                if (end && match.index + 1 > opts.descriptionLength) break
+                end = match.index + 1
+                if (end >= opts.descriptionLength) break
               }
             }
-
-            // truncate to max length if necessary
+            const summary = desc.slice(0, end || desc.length)
             file.data.description =
-              finalDesc.length > opts.maxDescriptionLength
-                ? finalDesc.slice(0, opts.maxDescriptionLength) + "..."
-                : finalDesc
-            file.data.text = text
+              summary.length > opts.maxDescriptionLength
+                ? summary.slice(0, opts.maxDescriptionLength).trimEnd() + "…"
+                : summary
           }
         },
       ]

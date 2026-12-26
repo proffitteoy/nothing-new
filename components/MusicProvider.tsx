@@ -58,6 +58,9 @@ type MusicStatus = "loading" | "ready" | "empty" | "error"
 interface MusicContextType {
   currentSong: MusicSong | undefined
   isPlaying: boolean
+  musicAudible: boolean
+  musicVolume: number
+  setMusicVolume: (value: number) => void
   progress: number
   currentTime: number
   duration: number
@@ -99,6 +102,16 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const [playlist, setPlaylist] = useState<MusicSong[]>([])
   const [currentIndex, setCurrentIndex] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [playingSong, setPlayingSong] = useState<MusicSong>()
+  const [musicVolume, setVolume] = useState(() => {
+    try {
+      const value = Number(localStorage.getItem("music-volume") ?? 100)
+      if (value >= 0 && value <= 100) return value
+    } catch {
+      // Storage may be unavailable in a private window.
+    }
+    return 100
+  })
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [musicStatus, setMusicStatus] = useState<MusicStatus>("loading")
@@ -126,6 +139,19 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     )
     return () => controller.abort()
   }, [request])
+
+  useLayoutEffect(() => {
+    if (audioRef.current) audioRef.current.volume = musicVolume / 100
+  }, [currentSong, musicVolume])
+
+  function setMusicVolume(value: number) {
+    setVolume(value)
+    try {
+      localStorage.setItem("music-volume", String(value))
+    } catch {
+      // Keep the setting for this session.
+    }
+  }
 
   // A source change rejects the previous play() promise. Only the current request owns playback.
   useLayoutEffect(() => {
@@ -170,6 +196,9 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       value={{
         currentSong,
         isPlaying,
+        musicAudible: isPlaying && musicVolume > 0 && !!currentSong && playingSong === currentSong,
+        musicVolume,
+        setMusicVolume,
         progress: duration ? (currentTime / duration) * 100 : 0,
         currentTime,
         duration,
@@ -193,6 +222,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
           src={currentSong.src}
           preload="none"
           loop={playlist.length === 1}
+          onPlaying={() => setPlayingSong(currentSong)}
+          onWaiting={() => setPlayingSong(undefined)}
+          onPause={() => setPlayingSong(undefined)}
+          onEmptied={() => setPlayingSong(undefined)}
           onTimeUpdate={handleTimeUpdate}
           onEnded={() => changeSong(1)}
           onLoadedMetadata={handleTimeUpdate}

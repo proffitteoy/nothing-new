@@ -4,6 +4,7 @@ import { ArrowRight, FolderOpen, Hash } from "lucide-react"
 import type { NoteArtifact, NoteSection } from "@/lib/notes/types"
 import PageTransition from "../PageTransition"
 import NoteDate from "./NoteDate"
+import CollectionList from "./CollectionList"
 
 export default function NoteCollectionPage({
   section,
@@ -22,7 +23,6 @@ export default function NoteCollectionPage({
 }) {
   const parent = folderRoute?.slice(0, folderRoute.lastIndexOf("/"))
   const children = folders.filter((route) => route.slice(0, route.lastIndexOf("/")) === folderRoute)
-  const sectionTitle = section === "blog" ? "笔记" : "杂谈"
 
   return (
     <div data-page-palette={section} className="relative min-h-screen pb-20">
@@ -45,7 +45,7 @@ export default function NoteCollectionPage({
                 {folderRoute && (
                   <Link href={`/${section}`} prefetch={false}>
                     <FolderOpen size={16} aria-hidden="true" />
-                    返回{sectionTitle}根目录
+                    {section === "blog" ? "笔记首页" : "返回杂谈根目录"}
                   </Link>
                 )}
               </div>
@@ -73,7 +73,10 @@ export default function NoteCollectionPage({
           {description && <p className="mb-6 leading-7 text-[var(--site-muted)]">{description}</p>}
           <h2 className="sr-only">{folderRoute ? "文件夹内容" : "全部笔记"}</h2>
           {notes.length > 0 ? (
-            <ul className="divide-y divide-dashed divide-[var(--site-line)]">
+            <CollectionList
+              key={folderRoute}
+              entries={notes.map(({ title, tags }) => ({ title, tags }))}
+            >
               {notes.map((note) => {
                 return (
                   <li key={note.route}>
@@ -94,7 +97,7 @@ export default function NoteCollectionPage({
                         />
                       </h3>
                       {note.descriptionHtml ? (
-                        <div className="quartz-note contents!">
+                        <div className="quartz-note">
                           <div
                             className="note-card-excerpt mt-3 text-base leading-7 [font-family:var(--journal-display)] text-[var(--site-muted)]"
                             dangerouslySetInnerHTML={{ __html: note.descriptionHtml }}
@@ -125,7 +128,7 @@ export default function NoteCollectionPage({
                   </li>
                 )
               })}
-            </ul>
+            </CollectionList>
           ) : (
             <div className="mt-5 rounded-md bg-[var(--page-surface)] p-10 text-center text-sm font-medium text-[var(--page-muted)]">
               这个文件夹暂时没有公开笔记。

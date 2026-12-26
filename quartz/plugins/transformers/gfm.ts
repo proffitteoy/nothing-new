@@ -1,4 +1,6 @@
 import remarkGfm from "remark-gfm"
+import type { Element } from "hast"
+import { toString } from "hast-util-to-string"
 import smartypants from "remark-smartypants"
 import { QuartzTransformerPlugin } from "../types"
 import rehypeSlug from "rehype-slug"
@@ -29,18 +31,18 @@ export const GitHubFlavoredMarkdown: QuartzTransformerPlugin<Partial<Options>> =
             rehypeAutolinkHeadings,
             {
               behavior: "append",
-              properties: {
-                role: "anchor",
-                ariaHidden: true,
-                tabIndex: -1,
+              properties: (heading: Element) => ({
+                "data-heading-link": true,
+                ariaLabel: "定位到「" + toString(heading).trim() + "」",
                 "data-no-popover": true,
-              },
+              }),
               content: {
                 type: "element",
                 tagName: "svg",
                 properties: {
                   width: 18,
                   height: 18,
+                  ariaHidden: "true",
                   viewBox: "0 0 24 24",
                   fill: "none",
                   stroke: "currentColor",
