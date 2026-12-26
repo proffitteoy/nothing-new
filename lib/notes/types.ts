@@ -51,6 +51,7 @@ export type NoteSearchRecord = {
   title: string
   text: string
   tags: string[]
+  chapters?: Record<string, string>
 }
 
 export type NoteTreeNode = {

@@ -468,6 +468,10 @@ export const NextContentArtifacts: QuartzEmitterPlugin = () => ({
         title: artifact.title,
         text: fileData.text ?? "",
         tags: artifact.tags,
+        // A copied fragment can be previewed without fetching the article or its HTML.
+        chapters: artifact.toc.length
+          ? Object.fromEntries(artifact.toc.map(({ slug, text }) => [slug, text]))
+          : undefined,
       })
       for (const [legacyRoute, targetRoute] of getLegacyBlogAliases(artifact.slug)) {
         manifest.aliases[legacyRoute] = targetRoute
@@ -564,9 +568,29 @@ export function getDescriptionHtml(tree: Root, authorDescription?: unknown): str
   return toHtml(excerpt)
 }
 
+// Keep plain labels readable without flattening fractions, roots or matrices.
+// For unsupported structures the original TeX is more accurate than textContent.
+function linearMath(node: Element): string | undefined {
+  if (["mi", "mn", "mo", "mtext"].includes(node.tagName))
+    return toString(node).replaceAll("\u2061", "")
+  if (!["mrow", "msub", "msup"].includes(node.tagName)) return
+  const parts = node.children.map((part) =>
+    part.type === "element" ? linearMath(part) : undefined,
+  )
+  if (parts.includes(undefined)) return
+  if (node.tagName === "mrow") return parts.join("")
+  const [base, script] = parts
+  if (parts.length !== 2 || !base || !script || Array.from(base).length !== 1) return
+  return (
+    base +
+    (node.tagName === "msup" ? "^" : "_") +
+    (Array.from(script).length === 1 ? script : "(" + script + ")")
+  )
+}
+
 // Reuse the typeset formula. The original Markdown text still owns the anchor.
 export function getNoteToc(tree: Root, toc: NoteTocEntry[]) {
-  const headings = new Map<string, string>()
+  const headings = new Map<string, { mathHtml: string; text?: string }>()
   for (const node of tree.children) {
     if (node.type !== "element" || !/^h[1-6]$/.test(node.tagName)) continue
     const id = node.properties.id
@@ -576,20 +600,31 @@ export function getNoteToc(tree: Root, toc: NoteTocEntry[]) {
     )
     if (!hasMath) continue
     // Keep links and other heading markup out of the table of contents link.
-    headings.set(
-      id,
-      toHtml(
-        node.children.map((child) =>
-          child.type === "element" && String(child.properties.className) === "katex"
-            ? child
-            : { type: "text" as const, value: toString(child) },
-        ),
-      ),
+    let text = ""
+    let complete = true
+    const mathHtml = toHtml(
+      node.children.map((child) => {
+        if (child.type !== "element" || String(child.properties.className) !== "katex") {
+          const value = toString(child)
+          text += value
+          return { type: "text" as const, value }
+        }
+        let expression = ""
+        visit(child, "element", (part) => {
+          if (part.tagName !== "semantics") return
+          const [body, source] = part.children
+          const plain = body?.type === "element" ? linearMath(body) : undefined
+          expression = plain || (source ? toString(source) : "")
+          return EXIT
+        })
+        if (!expression) complete = false
+        text += expression
+        return child
+      }),
     )
+    headings.set(id, complete ? { text, mathHtml } : { mathHtml })
   }
-  return toc.map((entry) =>
-    headings.has(entry.slug) ? { ...entry, mathHtml: headings.get(entry.slug) } : entry,
-  )
+  return toc.map((entry) => ({ ...entry, ...headings.get(entry.slug) }))
 }
 
 function collectFolders(route: string, folders: Set<string>) {
