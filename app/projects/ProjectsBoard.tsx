@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react"
 import { useMusic } from "../../components/MusicProvider"
-import { useHomeProjectState } from "../../components/HomeProjectNavigation"
+import { useHomeProjectState } from "../../components/HomeProjectContext"
 import { projects, type ProjectId, type RoomTarget } from "./projects"
 import styles from "./room.module.css"
 

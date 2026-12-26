@@ -544,7 +544,7 @@ test("poster readiness requires both decoded images, or an actually drawn 3D sce
           },
         }
       if (name.endsWith("/home-scene")) return { HOME_LAKE, HOME_ROOM }
-      if (name.endsWith("HomeProjectNavigation"))
+      if (name.endsWith("HomeProjectContext"))
         return { useHomeProjectState: () => ({ enabled: true, sceneStatus }) }
       if (name.endsWith(".webp")) return { __esModule: true, default: { src: "/image.webp" } }
       return { __esModule: true, default: {} }

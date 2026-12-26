@@ -38,7 +38,7 @@ import { bookshelf, printSpines, subject } from "./books"
 import styles from "./room.module.css"
 import CabinSounds from "../../components/CabinSounds"
 import type { CabinSound } from "../../lib/cabin-audio"
-import { useHomeProjectState } from "../../components/HomeProjectNavigation"
+import { useHomeProjectState } from "../../components/HomeProjectContext"
 import { buildCabinWorld, clearRearWindow, floorOcclusion } from "../../lib/cabin-world"
 import { directWorldCamera, DESK_TARGET, OUTDOOR_FAR } from "../../lib/world-camera"
 

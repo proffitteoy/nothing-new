@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic"
 import Link from "next/link"
-import { useHomeProjectState } from "../../components/HomeProjectNavigation"
+import { useHomeProjectState } from "../../components/HomeProjectContext"
 import { projects } from "./projects"
 
 const ProjectsBoard = dynamic(() => import("./ProjectsBoard"), { ssr: false })
