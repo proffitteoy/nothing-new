@@ -583,6 +583,45 @@ input[type="range"]::-webkit-slider-thumb {
     margin-bottom: 4px;
   }
 }
+.note-native-shell [data-note-match] {
+  outline: 2px solid var(--journal-rust);
+  outline-offset: 2px;
+  background: #fff0c5;
+}
+.note-native-shell ::highlight(note-match) {
+  background-color: #ffe49a;
+  color: #193c47;
+}
+.reader-matches {
+  position: fixed;
+  inset-inline: 0;
+  margin-inline: auto;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  max-width: min(28rem, 100vw - 24px);
+  padding-inline-start: 14px;
+  background: var(--site-surface);
+  border: 1px solid var(--site-line);
+  border-radius: 6px;
+  box-shadow: 0 4px 20px #16364724;
+}
+.reader-matches > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--site-ink);
+}
+.reader-matches output {
+  flex: none;
+  margin-inline: 12px 4px;
+  color: var(--journal-rust);
+  font-variant-numeric: tabular-nums;
+}
+.reader-matches button:last-child {
+  border-inline-start: 1px solid var(--site-line);
+}
 /* Keep Quartz in charge of the typeset body. The reading controls and the
    table of contents use the same scroll owner as the rest of the site. */
 .reading-tools {
