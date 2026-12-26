@@ -1,4 +1,4 @@
-import { foldSearchText, searchTerms } from "./search"
+import { foldSearchText, matchingDetails, searchTerms, siteSearchLink } from "./search"
 import type { NoteArtifact } from "./notes/types"
 import type { PaperReport } from "./papers"
 
@@ -108,21 +108,36 @@ export function paperSearchText(paper: LibraryPaper) {
     paper.arxiv,
     ...paper.collections.map((item) => item.name),
     ...publicPaperRefs(paper),
-  ].join(" ")
+  ].join("\n")
 }
 
-export function paperSearchRef(query: string) {
+export function paperSearchRef(query: string, link = siteSearchLink(query)) {
+  if (link?.route === "/papers") {
+    if (!link.hash.startsWith("#paper=")) return null
+    const key = new URLSearchParams(link.hash.slice(1)).get("paper")
+    const ref = key && normalizePaperRef(key)
+    return ref?.startsWith("arxiv:") || ref?.startsWith("doi:") ? ref : null
+  }
   const input = query
+    .normalize("NFKC")
     .trim()
+    .replace(/^(?=(?:(?:www\.)?arxiv\.org|(?:dx\.)?doi\.org)\/)/i, "https://")
     .replace(/^arxiv:\s*/i, "arxiv:")
     .replace(/[?#].*$/, "")
+    .replace(/[.,;。]+$/, "")
   return normalizePaperRef(input) ?? normalizePaperRef(`arxiv:${input}`)
 }
 
 export function createPaperSearch(query: string) {
-  const ref = paperSearchRef(query)
+  const link = siteSearchLink(query)
+  const ref = paperSearchRef(query, link)
+  if (link?.route === "/papers" && !ref) {
+    if (!link.hash.startsWith("#paper=")) return () => false
+    const target = new URLSearchParams(link.hash.slice(1)).get("paper")
+    return (_text: string, id?: string) => !!target && target === id
+  }
   // Match the entire canonical identifier, even if another paper shares its prefix.
-  if (ref) return (text: string) => ` ${text} `.includes(` ${ref} `)
+  if (ref) return (text: string) => text.split(/\s+/).includes(ref)
   const terms = searchTerms(query)
   if (!terms.length) return () => true
   return (text: string) => {
@@ -131,13 +146,46 @@ export function createPaperSearch(query: string) {
   }
 }
 
+export function searchReadPapers(papers: LibraryPaper[], query: string) {
+  if (!query.trim()) return papers
+  const matches = createPaperSearch(query)
+  const phrase = searchTerms(query).join(" ")
+  const exact: LibraryPaper[] = []
+  const others: LibraryPaper[] = []
+  for (const paper of papers) {
+    if (!matches(paperSearchText(paper), paper.id)) continue
+    if (
+      foldSearchText(paper.title) === phrase ||
+      paper.authors.some((author) => foldSearchText(author) === phrase)
+    )
+      exact.push(paper)
+    else others.push(paper)
+  }
+  return exact.concat(others)
+}
+
+export function paperByline(paper: LibraryPaper, query: string) {
+  const byline = [...paper.authors, paper.year].filter(Boolean).join(" · ")
+  if (!query.trim()) return byline
+  const ref = paperSearchRef(query)
+  const detail =
+    ref && publicPaperRefs(paper).includes(ref)
+      ? ref.replace(/^arxiv:/, "arXiv ").replace(/^doi:/, "DOI ")
+      : matchingDetails(searchTerms(query), paper.title + " " + byline, [
+          ...paper.collections.map((item) => item.name),
+          paper.arxiv,
+          paper.doi,
+        ])
+  return detail ? [detail, byline].filter(Boolean).join("　") : byline
+}
+
 export function weeklyPapers(library: LibraryPaper[], query: string, date?: string) {
   const matches = query.trim() ? createPaperSearch(query) : null
   const counts = new Map<string, number>()
   const entries = []
   let total = 0
   for (const paper of library) {
-    if (!paper.reports.length || (matches && !matches(paperSearchText(paper)))) continue
+    if (!paper.reports.length || (matches && !matches(paperSearchText(paper), paper.id))) continue
     total++
     for (const day of new Set(paper.reports.map((report) => report.date))) {
       counts.set(day, (counts.get(day) ?? 0) + 1)
@@ -291,7 +339,8 @@ export function yearlyPapers(library: LibraryPaper[], query: string, year: strin
   const entries = []
   let total = 0
   for (const paper of library) {
-    if (paper.readingStatus !== "read" || (matches && !matches(paperSearchText(paper)))) continue
+    if (paper.readingStatus !== "read" || (matches && !matches(paperSearchText(paper), paper.id)))
+      continue
     const key = paper.year || "年份不详"
     counts.set(key, (counts.get(key) ?? 0) + 1)
     total++

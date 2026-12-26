@@ -285,7 +285,7 @@ export function applyFilters(scene: Scene, state: FilterState): void {
       }
 
       node.filtered = pass
-      node.matched = matches?.(node.data.searchText ?? node.data.name) ?? false
+      node.matched = matches?.(node.data.searchText ?? node.data.name, node.data.postId) ?? false
     }
   }
 
