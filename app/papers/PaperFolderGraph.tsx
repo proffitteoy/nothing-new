@@ -8,7 +8,7 @@ import {
   type LibraryPaper,
   type ZoteroPaper,
 } from "@/lib/paper-library"
-import { buildPaperFolderData, folderDescendants } from "./graph/data"
+import { buildPaperFolderData, papersByFolder } from "./graph/data"
 import type { GraphController } from "./graph/types"
 import styles from "./PaperLibrary.module.css"
 
@@ -32,22 +32,16 @@ export default function PaperFolderGraph({
   const [expanded, setExpanded] = useState(new Set<string>())
   const [failed, setFailed] = useState(false)
   const data = useMemo(() => buildPaperFolderData(papers, collections), [papers, collections])
-  const keys = useMemo(
-    () => (folder ? folderDescendants(collections, folder) : null),
-    [collections, folder],
-  )
   const results = useMemo(() => {
     if (!query.trim()) return papers
     const matches = createPaperSearch(query)
     return papers.filter((paper) => matches(paperSearchText(paper)))
   }, [papers, query])
-  const filtered = useMemo(
-    () =>
-      keys
-        ? results.filter((paper) => paper.collections.some((collection) => keys.has(collection.id)))
-        : results,
-    [keys, results],
+  const byFolder = useMemo(
+    () => (results === papers ? data.byFolder : papersByFolder(results, collections)),
+    [results, papers, data, collections],
   )
+  const filtered = byFolder.get(folder) ?? results
   const name = collections.find((collection) => collection.id === folder)?.name ?? "全部文件夹"
 
   useEffect(() => {
@@ -112,10 +106,7 @@ export default function PaperFolderGraph({
     depth = 0,
   ): React.ReactNode {
     const children = collections.filter((item) => item.parentId === collection.id)
-    const descendants = folderDescendants(collections, collection.id)
-    const count = results.filter((paper) =>
-      paper.collections.some((item) => descendants.has(item.id)),
-    ).length
+    const count = byFolder.get(collection.id)?.length ?? 0
     return (
       <li key={collection.id}>
         <div className={styles.folderRow} style={{ paddingLeft: `${depth * 14}px` }}>

@@ -25,6 +25,7 @@ export type ChatterItem =
 
 export function searchChatter(items: ChatterItem[], query: string) {
   const terms = searchTerms(query)
+  if (!terms.length) return items.map((item) => ({ item, matches: [] }))
   return items.flatMap((item) => {
     const title = foldSearchText(item.title)
     const remaining = terms.filter((term) => !title.includes(term))
@@ -39,6 +40,10 @@ export function searchChatter(items: ChatterItem[], query: string) {
   })
 }
 
+function firstImage(note: NoteArtifact) {
+  return note.assets.find((asset) => /\.(avif|gif|jpe?g|png|webp)$/i.test(asset))
+}
+
 function noteDate(note: NoteArtifact) {
   return note.dates.modified ?? note.dates.created ?? ""
 }
@@ -50,40 +55,36 @@ export function buildChatterItems(
 ): ChatterItem[] {
   const miscNotes = chatterNotes.filter((note) => note.sourcePath.startsWith("misc/"))
   const projectNotes = chatterNotes.filter((note) => !note.sourcePath.startsWith("misc/"))
-  const projectRoutes = new Set(
-    projectNotes.map((note) => `/chatter/${note.route.split("/").filter(Boolean)[1]}`),
-  )
   const noteItems: ChatterItem[] = miscNotes.map((note) => ({
     kind: "note",
     route: note.route,
     title: note.title,
     modified: noteDate(note) || undefined,
-    cover:
-      note.cover ??
-      note.assets.find((asset) => /\.(avif|gif|jpe?g|png|webp)$/i.test(asset)) ??
-      defaultCover,
+    cover: note.cover ?? firstImage(note) ?? defaultCover,
     coverDimensions: note.coverDimensions,
     excerptHtml: note.descriptionHtml,
     excerpt: note.descriptionHtml ? undefined : note.description?.trim(),
   }))
   const folderItems: ChatterItem[] = chatterTree
-    .filter((node) => node.type === "folder" && projectRoutes.has(node.path))
-    .map((node) => {
+    .filter((node) => node.type === "folder")
+    .flatMap((node) => {
       const folderNotes = projectNotes
         .filter((note) => note.route.startsWith(`${node.path}/`))
         .sort((left, right) => noteDate(right).localeCompare(noteDate(left)))
-      const cover =
-        folderNotes
-          .flatMap((note) => [
-            note.cover,
-            note.assets.find((asset) => /\.(avif|gif|jpe?g|png|webp)$/i.test(asset)),
-          ])
-          .find((asset): asset is string => Boolean(asset)) ?? defaultCover
+      if (!folderNotes.length) return []
+      let cover = defaultCover
+      for (const note of folderNotes) {
+        const image = note.cover || firstImage(note)
+        if (image) {
+          cover = image
+          break
+        }
+      }
       return {
-        kind: "folder",
+        kind: "folder" as const,
         route: node.path,
         title: node.title,
-        modified: folderNotes[0] ? noteDate(folderNotes[0]) : undefined,
+        modified: noteDate(folderNotes[0]),
         noteCount: folderNotes.length,
         notes: folderNotes.map(({ title, route }) => ({ title, route })),
         excerpt: folderNotes

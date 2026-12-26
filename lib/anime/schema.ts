@@ -30,7 +30,9 @@ export const ANIME_BATCH_SIZE = 30
 function validCoverUrl(value: string | null) {
   if (value === null) return true
   if (typeof value !== "string") return false
-  if (value.startsWith("/anime/blob/covers/")) return true
+  if (value.startsWith("/anime/blob/covers/"))
+    return /^\/anime\/blob\/covers\/[\w-]+\.(?:jpe?g|png|webp|avif|gif)$/i.test(value)
+  if (!/^https:\/\//i.test(value)) return false
   try {
     return new URL(value).protocol === "https:"
   } catch {

@@ -51,7 +51,10 @@ export async function putBlob(
   const content = getContentKV()
   if (!content) throw new Error("Cloudflare SITE_CONTENT storage is not bound")
   const key = cleanBlobPath(pathname)
-  if (!options.allowOverwrite && (await content.kv.get(key)) !== null) {
+  if (
+    !options.allowOverwrite &&
+    (writtenBlobs.get(content.ctx)?.has(key) || (await content.kv.get(key)) !== null)
+  ) {
     throw new Error(`Content already exists: ${key}`)
   }
   const bytes = typeof body === "string" ? body : new Uint8Array(body)
@@ -82,7 +85,8 @@ export async function fetchBlob(pathname: string, options: { ifNoneMatch?: strin
   const content = getContentKV()
   if (!content) throw new Error("Cloudflare SITE_CONTENT storage is not bound")
   const key = cleanBlobPath(pathname)
-  let response = writtenBlobs.get(content.ctx)?.get(key)?.clone()
+  const written = writtenBlobs.get(content.ctx)?.get(key)
+  let response = written
   if (!response) {
     const stored = await content.kv.getWithMetadata<{
       contentType: string
@@ -98,10 +102,15 @@ export async function fetchBlob(pathname: string, options: { ifNoneMatch?: strin
       },
     })
   }
-  if (options.ifNoneMatch && options.ifNoneMatch === response.headers.get("etag")) {
+  const etag = response.headers.get("etag")
+  const condition = options.ifNoneMatch?.trim()
+  if (
+    condition === "*" ||
+    (etag && condition?.split(",").some((value) => value.trim().replace(/^W\//, "") === etag))
+  ) {
     return new Response(null, { status: 304, headers: response.headers })
   }
-  return response
+  return written ? written.clone() : response
 }
 
 export async function readBlobJson<T>(pathname: string): Promise<T> {

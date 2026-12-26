@@ -1,7 +1,7 @@
 import "server-only"
 
 import { getBangumiCollections, getBangumiSubject } from "./bgm-client"
-import { type BangumiCollection, normalizeBangumiCollection } from "./normalize"
+import { type BangumiCollection, bangumiSubjectId, normalizeBangumiCollection } from "./normalize"
 import type { AnimeItem, AnimeStatus } from "./schema"
 
 async function normalizeWithSubjectFallback(
@@ -11,11 +11,11 @@ async function normalizeWithSubjectFallback(
   const direct = normalizeBangumiCollection(collection, status)
   if (direct) return direct
 
-  const id = collection.subject_id ?? collection.subject?.id
-  if (!Number.isInteger(id)) return null
+  const id = bangumiSubjectId(collection)
+  if (id === null) return null
 
   try {
-    const subject = await getBangumiSubject(id as number)
+    const subject = await getBangumiSubject(id)
     return normalizeBangumiCollection({ ...collection, subject }, status)
   } catch (error) {
     console.error(

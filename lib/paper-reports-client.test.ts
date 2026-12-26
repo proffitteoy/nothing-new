@@ -67,6 +67,12 @@ test("paper preloading shares requests, expires after 60s, and retains the last 
     new Response("{broken JSON"),
     Response.json(null),
     Response.json({ reports: [] }),
+    Response.json({ reports: [...source, ...source] }),
+    Response.json({ reports: [{ ...source[0], date: "2026-02-30" }] }),
+    Response.json({ reports: [{ ...source[0], date: "2026-01-01" }, ...source] }),
+    Response.json({
+      reports: [{ ...source[0], papers: [{ ...source[0].papers[0], title: " " }] }],
+    }),
     Response.json({ reports: [{ date: "2026-11-23", papers: [] }] }),
     Response.json({ reports: [{ ...source[0], papers: [{ title: "Missing body" }] }] }),
   ]) {
@@ -125,4 +131,55 @@ test("paper preloading shares requests, expires after 60s, and retains the last 
   const archiveCalls = calls
   assert.equal(await loadPaperReports(undefined, 0, "all"), archived)
   assert.equal(calls, archiveCalls)
+
+  now += 60_000
+  const pending = loadPaperReports()
+  const nextIssue = [{ ...source[0], date: "2026-11-30" }]
+  await loadPaperReports(nextIssue, now)
+  respond(Response.json({ reports: source }))
+  assert.equal(await pending, nextIssue, "a same-tick route update wins over an earlier request")
+
+  const outdated = loadPaperReports(undefined, 0, "all")
+  const revised = [{ ...nextIssue[0], introduction: "Revised" }]
+  await loadPaperReports(revised, ++now)
+  respond(Response.json({ reports: [...nextIssue, ...source] }))
+  await assert.rejects(outdated, /latest issue changed/)
+  assert.equal(getCachedPaperReports("all"), archived)
+  const retryArchive = loadPaperReports(undefined, 0, "all")
+  respond(Response.json({ reports: [...revised, ...source] }))
+  const recovered = await retryArchive
+  assert.deepEqual(recovered, [...revised, ...source])
+
+  // Refreshing a timestamp without changing the issue must not evict the archive.
+  await loadPaperReports(structuredClone(revised), ++now)
+  assert.equal(await loadPaperReports(undefined, 0, "all"), recovered)
+
+  now += 60_000
+  const obsolete = loadPaperReports()
+  const newer = [{ ...source[0], date: "2026-12-07" }]
+  await loadPaperReports(newer, now)
+  respond(new Response(null, { status: 503 }))
+  assert.equal(await obsolete, newer, "a late failure must not hide the newer route payload")
+
+  const refreshing = loadPaperReports(undefined, 0, "all")
+  await loadPaperReports([{ ...newer[0], introduction: "Another edit" }], ++now)
+  const newest = [{ ...source[0], date: "2026-12-14" }, ...newer, ...revised]
+  respond(Response.json({ reports: newest }))
+  assert.deepEqual(await refreshing, newest, "a later issue in the archive is still accepted")
+
+  now += 60_001
+  const current = [{ ...source[0], date: "2026-12-21" }]
+  assert.equal(await loadPaperReports(current, now + 3600_000), current)
+  assert.equal(await loadPaperReports([], now + 1), current)
+  const lagging = loadPaperReports(undefined, 0, "all")
+  respond(Response.json({ reports: newest }))
+  await assert.rejects(lagging, /latest issue changed/)
+  assert.equal(getCachedPaperReports(), current)
+  now += 60_001
+  const refreshAfterSkew = loadPaperReports(current, Number.POSITIVE_INFINITY)
+  respond(new Response(null, { status: 503 }))
+  await assert.rejects(refreshAfterSkew)
+  const recovery = loadPaperReports(undefined, 0, "all")
+  respond(Response.json({ reports: newest }))
+  assert.deepEqual(await recovery, newest, "an expired issue must not block archive recovery")
 })

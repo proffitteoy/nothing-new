@@ -43,22 +43,39 @@ test("plain-text matches expose a short readable context and all results beyond 
   assert.ok(results[0].excerpt.length < 110)
 })
 
+test("excerpts keep the match and both halves of characters at the slice boundaries", () => {
+  for (const body of [
+    "ﬃ".repeat(40) + "关键词" + "e\u0301".repeat(80),
+    "e\u0301".repeat(80) + "关键词" + "ﬃ".repeat(40),
+    "📖" + "前".repeat(23) + "关键词" + "后".repeat(56) + "📖",
+  ]) {
+    const [hit] = searchNotes(prepareNoteSearch([note("标题", body, ["标签"])]), "关键词 标签")
+    assert.equal(hit.rank, 3)
+    assert.ok(hit.excerpt.includes("关键词"))
+    assert.doesNotMatch(hit.excerpt, /[\uD800-\uDFFF]/u)
+  }
+})
+
 test("section loads coalesce, reject malformed records, and retry after failure", async (t) => {
   let calls = 0
   t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
     assert.ok(options.signal)
     calls++
     if (calls === 1) return Response.json([{ title: "missing fields" }])
+    if (calls === 2) return Response.json([{ ...note("invalid"), route: "/blog/" }])
+    if (calls === 3) return Response.json([note("\ud800")])
     if (url.endsWith("chatter.json")) return Response.json([note("wrong section")])
     return Response.json([note("公开笔记")])
   })
   const first = loadNoteSearch("blog")
   assert.equal(first, loadNoteSearch("blog"))
   await assert.rejects(first)
+  await assert.rejects(loadNoteSearch("blog"), /Invalid note search data/)
+  await assert.rejects(loadNoteSearch("blog"), /Invalid note search data/)
   const again = await loadNoteSearch("blog")
   assert.equal(await loadNoteSearch("blog"), again)
   await assert.rejects(loadNoteSearch("chatter"))
-  assert.equal(calls, 3)
+  assert.equal(calls, 5)
 })
 
 test("session trail keeps the newest six distinct routes, updates a heading and clears", () => {
@@ -75,6 +92,14 @@ test("session trail keeps the newest six distinct routes, updates a heading and 
   })
   try {
     assert.deepEqual(readingTrail(), [])
+    stored = JSON.stringify([
+      { route: "/blog/broken", anchor: "\ud800", heading: "" },
+      { route: "/blog/valid", anchor: "📖", heading: "" },
+    ])
+    assert.deepEqual(
+      readingTrail().map((entry) => entry.anchor),
+      ["📖"],
+    )
     for (let i = 0; i < 9; i++) saveTrail("/blog/" + i, "a", "标题")
     saveTrail("/blog/5", "b", "第 2 节")
     assert.deepEqual(

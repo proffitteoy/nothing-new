@@ -19,19 +19,25 @@ export type MusicCoverSize = 128 | 256
 
 const NETEASE_MUSIC_IMAGE_HOST = /(^|\.)music\.126\.net$/i
 
-export function isNeteaseMusicCoverUrl(src: string) {
+function musicCoverUrl(src: string) {
+  if (src.startsWith("/")) return null
   try {
     const url = new URL(src)
     return /^https?:$/.test(url.protocol) && NETEASE_MUSIC_IMAGE_HOST.test(url.hostname)
+      ? url
+      : null
   } catch {
-    return false
+    return null
   }
 }
 
-export function getSizedMusicCoverUrl(src: string, size: MusicCoverSize) {
-  if (!isNeteaseMusicCoverUrl(src)) return src
+export function isNeteaseMusicCoverUrl(src: string) {
+  return musicCoverUrl(src) !== null
+}
 
-  const url = new URL(src)
+export function getSizedMusicCoverUrl(src: string, size: MusicCoverSize) {
+  const url = musicCoverUrl(src)
+  if (!url) return src
   url.searchParams.set("param", `${size}y${size}`)
   return url.toString()
 }
@@ -41,12 +47,10 @@ export function getImageLoadingPolicy(
   environment: ImageLoadingEnvironment,
 ): ImageLoadingPolicy {
   const constrained = environment.saveData || /(^|-)2g$/i.test(environment.effectiveType ?? "")
-  const immediateBudget =
-    kind === "chatter" ? (constrained ? 1 : 2) : constrained ? 2 : environment.desktop ? 6 : 4
-
+  if (constrained) return { immediateBudget: kind === "chatter" ? 1 : 2, nearViewportMarginPx: 0 }
   return {
-    immediateBudget,
-    nearViewportMarginPx: constrained ? 0 : environment.desktop ? 320 : 256,
+    immediateBudget: kind === "chatter" ? 2 : environment.desktop ? 6 : 4,
+    nearViewportMarginPx: environment.desktop ? 320 : 256,
   }
 }
 

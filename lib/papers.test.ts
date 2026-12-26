@@ -5,6 +5,21 @@ import snapshot from "../data/paper-library.json"
 import { compilePaperReports, normalizePaperMarkdown, renderPaperMarkdown } from "./papers"
 
 describe("TDA report publishing", () => {
+  it("prefers the first preprint over an earlier DOI and falls back to the first DOI", async () => {
+    const markdown = [
+      "# TDA 每周新论文报告｜2026-11-02",
+      "### 1. Both",
+      "https://doi.org/10.1234/a https://arxiv.org/abs/2412.34567 https://arxiv.org/abs/2412.12345",
+      "### 2、DOI",
+      "https://doi.org/10.1234/b https://doi.org/10.1234/c",
+    ].join("\n\n")
+    const [report] = await compilePaperReports([{ path: "reports/2026-11-02.md", markdown }])
+    assert.deepEqual(
+      report.papers.map((paper) => paper.url),
+      ["https://arxiv.org/abs/2412.34567", "https://doi.org/10.1234/b"],
+    )
+  })
+
   it("accepts a single BOM and LF/CRLF without changing the uploaded payload", async () => {
     const source = seedReports[0]
     const lf = source.markdown.replaceAll("\r\n", "\n")
@@ -211,6 +226,15 @@ describe("TDA report publishing", () => {
     assert.match(paper.html, /<strong>分类：<\/strong>/)
     assert.match(paper.html, /href="https:\/\/doi.org\/10.48550\/arXiv.2611.09610"/)
     assert.doesNotMatch(paper.html, /%EF%BC|\*\*/)
+  })
+
+  it("keeps balanced brackets and strips only the excess from long link and formula endings", () => {
+    const url = "https://doi.org/10.1234/Article(2)"
+    const closing = ")]".repeat(800)
+    const input = url + closing + "。H_1(X)" + closing + "."
+    const expected = "<" + url + ">" + closing + "。$H_1(X)$" + closing + "."
+    assert.equal(normalizePaperMarkdown(input), expected)
+    assert.equal(normalizePaperMarkdown(expected), expected)
   })
 
   it("cleans imported abstract TeX prose and backslash-wrapped formulas from the actual snapshot", async () => {

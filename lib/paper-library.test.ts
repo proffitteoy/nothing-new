@@ -102,6 +102,7 @@ test("public search keeps exact DOI and arXiv aliases without exporting library 
   for (const query of [
     "2401.12345v2",
     "arXiv: 2401.12345",
+    "https://arxiv.org/abs/2401.12345/",
     "https://arxiv.org/pdf/2401.12345v2.pdf#page=3",
     "https://doi.org/10.48550/arXiv.2401.12345",
     "DOI: 10.1234/Another",
@@ -110,6 +111,32 @@ test("public search keeps exact DOI and arXiv aliases without exporting library 
     assert.equal(weeklyPapers([paper], query).total, 1)
   }
   assert.ok(!refs.includes(paperSearchRef("arxiv:2401.1234")!))
+})
+
+test("a malformed arXiv identifier cannot link a note to a shorter valid one", () => {
+  assert.deepEqual(
+    extractPaperRefs(
+      "arXiv:2401.123456 arXiv:math.GT/06090211 https://arxiv.org/abs/2401.12345v2bad",
+    ),
+    [],
+  )
+  assert.deepEqual(extractPaperRefs("arXiv:2401.12345v2，arXiv:math.GT/0609021。"), [
+    "arxiv:2401.12345",
+    "arxiv:math.gt/0609021",
+  ])
+})
+
+test("invalid reference suffixes cannot produce a partial Zotero link or a broken URI", () => {
+  for (const prefix of [
+    "zotero:personal:",
+    "zotero://select/library/items/",
+    "https://zotero.org/users/123/items/",
+  ]) {
+    assert.deepEqual(extractPaperRefs(prefix + "ABCD23456"), [])
+    assert.equal(extractPaperRefs(prefix + "ABCD2345。").length, 1)
+  }
+  assert.equal(paperLinks(zotero({ doi: "10.1234/bad\ud800" })).doi, null)
+  assert.ok(paperLinks(zotero({ doi: "10.1234/📖" })).doi)
 })
 
 test("identifier links and plain citations use only present bibliographic fields", () => {

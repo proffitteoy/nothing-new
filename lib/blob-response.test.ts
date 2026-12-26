@@ -37,4 +37,16 @@ describe("private Blob proxy responses", () => {
     assert.equal(failed.status, 502)
     assert.equal(failed.headers.get("cache-control"), "no-store")
   })
+
+  it("releases the discarded body without waiting for the upstream to finish", () => {
+    let released = false
+    const body = new ReadableStream({
+      cancel() {
+        released = true
+      },
+    })
+    const result = buildBlobResponse(new Response(body, { status: 500 }), SITE_IMAGE_CACHE_POLICY)
+    assert.equal(result.status, 502)
+    assert.ok(released)
+  })
 })

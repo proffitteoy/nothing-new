@@ -11,6 +11,8 @@ export function animeSubjectId(terms: string[]) {
   return subject ? Number(subject[1]) : null
 }
 
+const searchIndex = new WeakMap<object[], { source: string; text: string }[]>()
+
 export function searchAnime<
   T extends Pick<AnimeItem, "name" | "id" | "nameCn" | "tags" | "airDate">,
 >(items: T[], query: string) {
@@ -18,23 +20,24 @@ export function searchAnime<
   if (!terms.length) return items
   const subject = animeSubjectId(terms)
   if (subject !== null) return items.filter((item) => item.id === subject)
-  return items.filter((item) => {
-    const text = foldSearchText(
-      [item.name, item.nameCn, item.airDate, ...(item.tags ?? [])].join(" "),
-    )
+  // Reuse folded titles while typing. Recheck the source in case the list changed in place.
+  const index = searchIndex.get(items) ?? []
+  index.length = items.length
+  searchIndex.set(items, index)
+  return items.filter((item, i) => {
+    const source = [item.name, item.nameCn, item.airDate, ...(item.tags ?? [])].join(" ")
+    let cached = index[i]
+    if (!cached || cached.source !== source) {
+      cached = { source, text: foldSearchText(source) }
+      index[i] = cached
+    }
+    const { text } = cached
     return terms.every((term) => text.includes(term))
   })
 }
 
 export function sortAnimeByScore<T extends { score?: number }>(items: readonly T[]) {
-  return items
-    .map((item, index) => ({ item, index }))
-    .sort((left, right) => {
-      const scoreDifference =
-        (normalizeAnimeScore(right.item.score) ?? -1) - (normalizeAnimeScore(left.item.score) ?? -1)
-      return scoreDifference || left.index - right.index
-    })
-    .map(({ item }) => item)
+  return groupAnimeByScore(items).flatMap((group) => group.items)
 }
 
 export function groupAnimeByScore<T extends { score?: number }>(items: readonly T[]) {

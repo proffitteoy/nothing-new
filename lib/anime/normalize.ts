@@ -23,34 +23,42 @@ export function normalizeAnimeScore(rate: number | undefined) {
   return typeof rate === "number" && rate >= 1 && rate <= 10 ? rate : undefined
 }
 
+export function bangumiSubjectId(collection: BangumiCollection) {
+  const id = collection?.subject_id ?? collection?.subject?.id
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
+function trimmed(value: unknown) {
+  return typeof value === "string" ? value.trim() : ""
+}
+
 export function normalizeBangumiCollection(
   collection: BangumiCollection,
   status: AnimeStatus,
 ): AnimeItem | null {
-  const subject = collection.subject
-  const id = collection.subject_id ?? subject?.id
-  const name = subject?.name?.trim()
+  const subject = collection?.subject
+  const id = bangumiSubjectId(collection)
+  if (subject?.id != null && subject.id !== id) return null
+  const name = trimmed(subject?.name)
 
-  if (!Number.isInteger(id) || !name) return null
+  if (id === null || !name) return null
 
-  const nameCn = subject?.name_cn?.trim()
-  const tags = subject?.tags
-    ?.map((tag) => tag.name?.trim())
-    .filter((tag): tag is string => Boolean(tag))
-  const cover = [subject?.images?.large, subject?.images?.common, subject?.images?.medium]
-    .map((value) => value?.trim())
-    .find((value): value is string => Boolean(value)) ?? null
-
+  const nameCn = trimmed(subject?.name_cn)
+  const airDate = trimmed(subject?.date)
+  const score = normalizeAnimeScore(collection.rate)
+  const tags = Array.isArray(subject?.tags)
+    ? subject.tags.map((tag) => trimmed(tag?.name)).filter(Boolean)
+    : []
+  const images = subject?.images
+  const cover = trimmed(images?.large) || trimmed(images?.common) || trimmed(images?.medium) || null
   return {
-    id: id as number,
+    id,
     name,
     ...(nameCn ? { nameCn } : {}),
-    ...(normalizeAnimeScore(collection.rate) !== undefined
-      ? { score: normalizeAnimeScore(collection.rate) }
-      : {}),
+    ...(score !== undefined ? { score } : {}),
     status,
-    ...(subject?.date ? { airDate: subject.date } : {}),
+    ...(airDate ? { airDate } : {}),
     cover,
-    ...(tags && tags.length > 0 ? { tags } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
   }
 }
