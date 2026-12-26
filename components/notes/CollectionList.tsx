@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { List, Search, Text, X } from "lucide-react"
 import { foldSearchText, isCompositionKey, searchTerms } from "../../lib/search"
+import { useListHistory } from "../ScrollRootManager"
 
 // The server owns the excerpts, including MathML. Only send the short fields
 // used by these filters to the client, never the underlying article bodies.
@@ -27,15 +28,19 @@ export default function CollectionList({
     const entry = entries[index]
     if (tag && !entry.tags.includes(tag)) return false
     if (!terms.length) return true
-    const text = foldSearchText([entry.title, ...entry.tags].join(" "))
+    const text = foldSearchText([entry.title, ...entry.tags].join("\n"))
     return terms.every((term) => text.includes(term))
   })
 
+  useListHistory({ query, compact }, (saved) => {
+    setQuery(saved.query)
+    setCompact(saved.compact)
+  })
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(() => {
       const label = new URLSearchParams(location.search).get("tag")
       if (label && entries.some((entry) => entry.tags.includes(label))) setTag(label)
-      const saved = history.state?.noteFolder
+      const saved = !history.state?.journalList && history.state?.noteFolder
       if (typeof saved?.query === "string") setQuery(saved.query)
       if (saved?.compact) setCompact(true)
     })
@@ -112,21 +117,6 @@ export default function CollectionList({
         </div>
       )}
       <ul
-        onClickCapture={(event) => {
-          if (
-            event.button ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            event.metaKey ||
-            event.altKey ||
-            !(event.target instanceof Element)
-          )
-            return
-          const link = event.target.closest<HTMLAnchorElement>("li > a")
-          if (!link || link.target) return
-          const noteFolder = { query, compact, href: link.href, top: link.getBoundingClientRect().top }
-          history.replaceState({ ...history.state, noteFolder }, "", location.href)
-        }}
         data-compact={compact}
         className="note-collection divide-y divide-dashed divide-[var(--site-line)]"
       >

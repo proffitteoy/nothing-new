@@ -533,6 +533,14 @@ input[type="range"]::-webkit-slider-thumb {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* Back after a tap restores focus without matching :focus-visible. */
+:is(.note-collection > li > a, #watching a, #watched a, button[data-paper-id]):focus:not(
+    :focus-visible
+  ) {
+  background-color: var(--core-selected);
+  outline: 1px solid var(--site-accent);
+  outline-offset: -1px;
+}
 @media screen {
   .note-collection[data-compact="false"] > li {
     content-visibility: auto;
