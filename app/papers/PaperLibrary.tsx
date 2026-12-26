@@ -5,11 +5,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowUpRight,
   BookOpen,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Search,
   X,
 } from "lucide-react"
@@ -17,7 +15,6 @@ import {
   buildPaperLibrary,
   paperByline,
   paperSearchRef,
-  paperCitation,
   paperLinks,
   weeklyPapers,
   yearlyPapers,
@@ -30,105 +27,11 @@ import { getCachedPaperReports, loadPaperReports } from "@/lib/paper-reports-cli
 import reading from "./PaperReports.module.css"
 import styles from "./PaperLibrary.module.css"
 import PaperFolderGraph from "./PaperFolderGraph"
+import { Badges, CopyPaperText, type Preview } from "./PaperPreview"
 import { createHighlighter, focusNewResult } from "@/components/SearchMatch"
 import { observeReadingOverflow } from "@/components/notes/article"
 import { useListHistory } from "@/components/useListHistory"
 import { isCompositionKey } from "@/lib/search"
-
-function Badges({ paper, weekly = false }: { paper: LibraryPaper; weekly?: boolean }) {
-  return (
-    <span className={styles.badges}>
-      {paper.readingStatus === "read" && (
-        <span className={styles.read}>
-          <Check size={12} aria-hidden /> 已读
-        </span>
-      )}
-      {paper.readingStatus === "reading" && <span className={styles.read}>阅读中</span>}
-      {!!paper.notes.length && (
-        <span className={styles.noted}>
-          <BookOpen size={12} aria-hidden /> 有笔记
-        </span>
-      )}
-      {!weekly && !!paper.reports.length && <span>周报收录</span>}
-    </span>
-  )
-}
-
-function CopyPaperText({ paper }: { paper: LibraryPaper }) {
-  const [action, setAction] = useState<{
-    label: string
-    status: "copying" | "copied" | "manual"
-    content: string
-    button: HTMLButtonElement
-  } | null>(null)
-
-  async function copy(label: string, button: HTMLButtonElement) {
-    if (action?.status === "copying" && button === action.button) return
-    const content =
-      label === "链接"
-        ? new URL("/papers#paper=" + encodeURIComponent(paper.id), location.origin).href
-        : paperCitation(paper)
-    const focused = document.activeElement
-    const pending = { label, content, button, status: "copying" } as const
-    setAction(pending)
-    try {
-      await navigator.clipboard.writeText(content)
-      setAction((current) => (current === pending ? { ...pending, status: "copied" } : current))
-    } catch {
-      const fallback =
-        document.activeElement === focused ? { ...pending, status: "manual" as const } : null
-      setAction((current) => (current === pending ? fallback : current))
-    }
-  }
-  return (
-    <>
-      {["引用", "链接"].map((label) => {
-        const status = action?.label === label ? action.status : null
-        return (
-          <button
-            key={label}
-            className={styles.copy}
-            type="button"
-            aria-live="polite"
-            aria-disabled={status === "copying"}
-            onClick={(event) => copy(label, event.currentTarget)}
-          >
-            {status === "copied" ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}
-            {status === "copied"
-              ? label + "已复制"
-              : status === "copying"
-                ? "复制中…"
-                : label === "链接"
-                  ? "复制站内链接"
-                  : "复制引用"}
-          </button>
-        )
-      })}
-      {action?.status === "manual" && (
-        <label className={styles.manual}>
-          无法访问剪贴板，请手动复制{action.label}
-          <textarea
-            key={action.label}
-            readOnly
-            autoFocus
-            value={action.content}
-            onFocus={(event) => {
-              event.currentTarget.select()
-              event.currentTarget.scrollIntoView({ block: "nearest" })
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || isCompositionKey(event.nativeEvent)) return
-              event.preventDefault()
-              event.stopPropagation()
-              setAction(null)
-              action.button.focus()
-            }}
-          />
-        </label>
-      )}
-    </>
-  )
-}
 
 export default function PaperLibrary({
   papers,
@@ -158,11 +61,7 @@ export default function PaperLibrary({
   const [date, setDate] = useState(initialReports[0]?.date ?? "")
   const [limit, setLimit] = useState(30)
   // Freeze the preview and its report versions until it closes, even during a refresh.
-  const [preview, setPreview] = useState<{
-    entries: { paper: LibraryPaper; date?: string }[]
-    index: number
-    reports: PaperReport[]
-  } | null>(null)
+  const [preview, setPreview] = useState<Preview | null>(null)
   const selected = preview?.entries[preview.index]
   const links = selected && paperLinks(selected.paper)
   const showing = !!preview
