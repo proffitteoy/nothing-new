@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "./site-palettes.css";
 
+/* Keep binary scene files out of Tailwind's class scanner. */
+@source not "../**/*.{glb,blend}";
+
 /* Window & Formula: cool neutral reading layers, lake-blue structure, restrained cherry accents. */
 @theme {
   --color-blue-50: #eef5f7;
