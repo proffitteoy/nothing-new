@@ -16,8 +16,9 @@ function isSnapshot(value: unknown): value is AnimeSnapshot {
 }
 
 async function fetchSnapshot() {
+  const timeout = 6000
   // Leave half of the original 12 seconds for the API if the CDN stalls.
-  const signal = AbortSignal.timeout(6000)
+  const signal = AbortSignal.timeout(timeout)
   try {
     const latestResponse = await fetch("/anime/latest.json", { signal })
     if (!latestResponse.ok) throw new Error(`latest.json returned ${latestResponse.status}`)
@@ -25,6 +26,13 @@ async function fetchSnapshot() {
     if (typeof latest.snapshot !== "string" || !/^\/(?!\/)[^\s\\]+\.json$/.test(latest.snapshot)) {
       throw new Error("invalid snapshot path")
     }
+    if (
+      latest.version !== undefined &&
+      (typeof latest.version !== "string" ||
+        !/^[a-f0-9]{12}$/.test(latest.version) ||
+        latest.snapshot !== "/anime/blob/snapshots/" + latest.version + ".json")
+    )
+      throw new Error("snapshot version mismatch")
     const snapshotResponse = await fetch(latest.snapshot, {
       cache: "force-cache",
       signal,
@@ -32,6 +40,10 @@ async function fetchSnapshot() {
     if (!snapshotResponse.ok) throw new Error(`snapshot returned ${snapshotResponse.status}`)
     const snapshot = await snapshotResponse.json()
     if (!isSnapshot(snapshot)) throw new Error("snapshot schema is invalid")
+    if (latest.count !== undefined && latest.count !== snapshot.items.length)
+      throw new Error("snapshot count mismatch")
+    if (latest.updatedAt !== undefined && latest.updatedAt !== snapshot.updatedAt)
+      throw new Error("snapshot date mismatch")
     return snapshot
   } catch (error) {
     console.warn(
@@ -42,7 +54,7 @@ async function fetchSnapshot() {
 
   const fallbackResponse = await fetch("/api/anime", {
     cache: "no-cache",
-    signal: AbortSignal.timeout(6000),
+    signal: AbortSignal.timeout(timeout),
   })
   if (!fallbackResponse.ok) throw new Error(`fallback API returned ${fallbackResponse.status}`)
   const fallback = await fallbackResponse.json()

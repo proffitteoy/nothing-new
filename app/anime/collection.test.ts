@@ -30,6 +30,19 @@ describe("anime collection helpers", () => {
     assert.deepStrictEqual(searchAnime(works, "other.bgm.tv/subject/42"), [])
     assert.deepStrictEqual(searchAnime(works, "2024"), [works[0]])
   })
+  test("repeated searches pick up changed tags and titles on the same object", () => {
+    const item = { id: 7, name: "First", tags: ["Café"] }
+    const list = [item, { id: 8, name: "Other", tags: [] }]
+    assert.equal(searchAnime(list, "first cafe").length, 1)
+    item.tags[0] = "Travel"
+    assert.equal(searchAnime(list, "cafe").length, 0)
+    item.name = "Second"
+    assert.deepStrictEqual(searchAnime(list, "Second Travel"), [item])
+    list.reverse()
+    assert.deepStrictEqual(searchAnime(list, "Travel"), [item])
+    list.pop()
+    assert.deepStrictEqual(searchAnime(list, "Travel"), [])
+  })
   test("keeps fractional ratings, treats invalid scores as unrated and loses no items", () => {
     const works = [0, NaN, 8.5, 8, 11, 10].map((score) => ({ score }))
     const groups = groupAnimeByScore(sortAnimeByScore(works))

@@ -64,12 +64,43 @@ test("rejects foreign pointers, broken records and duplicates before caching", a
     [{ ...item, name: " " }],
     [{ ...item, tags: [1] }],
     [{ ...item, score: "9" }],
+    [{ ...item, cover: "/anime/blob/covers/" }],
+    [{ ...item, cover: "/anime/blob/covers/../image.jpg" }],
+    [{ ...item, cover: "https:invalid" }],
   ]) {
     now += 300001
     calls = []
     assert.deepEqual(await loadAnimeSnapshot(), good)
     assert.deepEqual(calls, ["/anime/latest.json", path, "/api/anime"])
   }
+})
+
+test("a version, timestamp or count mismatch falls back without caching the broken snapshot", async (t) => {
+  let now = 10_000_000
+  t.mock.method(Date, "now", () => now)
+  t.mock.method(console, "warn", () => {})
+  const snapshot = "/anime/blob/snapshots/0123456789ab.json"
+  const good = { version: "0123456789ab", updatedAt: "2026-01-02", count: 1, snapshot }
+  const items = [{ id: 7, name: "Test", status: "watched", cover: null }]
+  let pointer = good
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url === "/anime/latest.json") return Response.json(pointer)
+    return Response.json({
+      items,
+      version: 1,
+      username: url === snapshot ? "cdn" : "api",
+      updatedAt: good.updatedAt,
+    })
+  })
+  for (const change of [{ count: 2 }, { updatedAt: "2026-01-03" }, { version: "aaaaaaaaaaaa" }]) {
+    pointer = { ...good, ...change }
+    now += 300_001
+    assert.equal((await loadAnimeSnapshot()).username, "api")
+    assert.equal(getCachedAnimeSnapshot()?.username, "api")
+  }
+  pointer = good
+  now += 300_001
+  assert.equal((await loadAnimeSnapshot()).username, "cdn")
 })
 
 test("a snapshot timeout leaves the API a separate chance within the load budget", async (t) => {
