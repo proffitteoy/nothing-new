@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowUpRight,
   ChevronDown,
@@ -10,24 +10,34 @@ import {
   RotateCcw,
 } from "lucide-react"
 import {
-  createPaperSearch,
-  paperSearchText,
+  searchReadPapers,
+  paperByline,
+  paperSearchRef,
   type LibraryPaper,
   type ZoteroPaper,
 } from "@/lib/paper-library"
 import { buildPaperFolderData, papersByFolder } from "./graph/data"
 import type { GraphController } from "./graph/types"
 import styles from "./PaperLibrary.module.css"
+import { createHighlighter } from "@/components/SearchMatch"
+
+const wideGraph = "(min-width: 1024px), (min-width: 768px) and (min-height: 501px)"
 
 export default function PaperFolderGraph({
   papers,
   collections,
+  folder,
+  setFolder,
   query,
   onOpen,
+  emptyActions,
 }: {
   papers: LibraryPaper[]
   collections: ZoteroPaper["collections"]
+  folder: string
+  setFolder: (id: string) => void
   query: string
+  emptyActions: () => React.ReactNode
   onOpen: (paper: LibraryPaper, trigger: HTMLElement, items: LibraryPaper[]) => void
 }) {
   const root = useRef<HTMLDivElement>(null)
@@ -35,24 +45,22 @@ export default function PaperFolderGraph({
   const controller = useRef<GraphController | null>(null)
   const directory = useRef<HTMLDetailsElement>(null)
   const [showGraph, setShowGraph] = useState(false)
-  const [folder, setFolder] = useState("")
   const [expanded, setExpanded] = useState(new Set<string>())
   const [failed, setFailed] = useState(false)
   const data = useMemo(() => buildPaperFolderData(papers, collections), [papers, collections])
-  const results = useMemo(() => {
-    if (!query.trim()) return papers
-    const matches = createPaperSearch(query)
-    return papers.filter((paper) => matches(paperSearchText(paper)))
-  }, [papers, query])
+  const results = useMemo(() => searchReadPapers(papers, query), [papers, query])
   const byFolder = useMemo(
     () => (results === papers ? data.byFolder : papersByFolder(results, collections)),
     [results, papers, data, collections],
   )
   const filtered = byFolder.get(folder) ?? results
+  const highlight = createHighlighter(paperSearchRef(query)?.replace(/^(arxiv|doi):/, "") ?? query)
   const name = collections.find((collection) => collection.id === folder)?.name ?? "全部文件夹"
 
-  useEffect(() => {
-    const wide = window.matchMedia("(min-width: 768px)")
+  // The graph changes both the width and height of the adjacent list. Lay out
+  // its slot before history restoration measures the selected paper.
+  useLayoutEffect(() => {
+    const wide = window.matchMedia(wideGraph)
     function layout() {
       setShowGraph(wide.matches)
       if (directory.current) directory.current.open = wide.matches
@@ -62,7 +70,7 @@ export default function PaperFolderGraph({
     return () => wide.removeEventListener("change", layout)
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0
   }, [query, folder])
 
@@ -111,17 +119,22 @@ export default function PaperFolderGraph({
       controller.current?.destroy()
       controller.current = null
     }
-  }, [data, papers, showGraph])
+  }, [data, papers, showGraph, setFolder])
 
   useEffect(() => {
     controller.current?.patchFilters({ query })
   }, [query])
 
+  // A paper link can leave the current folder while keeping this tab mounted.
+  useEffect(() => {
+    if (!folder) controller.current?.select(null)
+  }, [folder])
+
   function selectFolder(id: string) {
     setFolder(id)
-    controller.current?.select(id ? `c:${id}` : null)
+    if (id) controller.current?.select(`c:${id}`)
     if (id) setExpanded((previous) => new Set(previous).add(id))
-    if (directory.current && window.matchMedia("(max-width: 767px)").matches) {
+    if (directory.current && !window.matchMedia(wideGraph).matches) {
       directory.current.open = false
       directory.current.querySelector("summary")?.focus({ preventScroll: true })
     }
@@ -250,23 +263,27 @@ export default function PaperFolderGraph({
             <h2>{name}</h2>
             <span role="status">{filtered.length} 篇</span>
           </header>
-          <div ref={list} className={styles.folderPaperList}>
+          <div ref={list} data-list-scroll className={styles.folderPaperList}>
             {filtered.map((paper) => (
               <button
                 key={paper.id}
+                data-paper-id={paper.id}
                 type="button"
                 aria-haspopup="dialog"
                 aria-controls="paper-library-preview"
                 onClick={(event) => onOpen(paper, event.currentTarget, filtered)}
               >
-                <span>{paper.title}</span>
-                <small>{[paper.authors.join(" · "), paper.year].filter(Boolean).join(" · ")}</small>
+                <span>{highlight(paper.title)}</span>
+                <small>{highlight(paperByline(paper, query), "excerpt")}</small>
                 <ArrowUpRight size={14} aria-hidden />
               </button>
             ))}
             {!filtered.length && (
               <div className={styles.empty}>
-                <p>此文件夹暂无符合条件的已读论文。</p>
+                <p>
+                  {folder ? "此文件夹暂无符合条件的已读论文。" : "没有找到符合条件的已读论文。"}
+                </p>
+                {!results.length && emptyActions()}
                 {folder && results.length > 0 && (
                   <button
                     className={styles.copy}
