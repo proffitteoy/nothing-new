@@ -210,6 +210,11 @@ def check_homepage_previews(browser):
             page.keyboard.press("Enter")
             dialog.wait_for()
             assert dialog.get_by_role("button", name="关闭首页预览").evaluate("el=>el===document.activeElement")
+            page.keyboard.press("Escape")
+            dialog.wait_for(state="detached")
+            assert rows.nth(1).get_by_role("button", name="预览", exact=False).evaluate("el=>el===document.activeElement")
+            page.keyboard.press("Enter")
+            dialog.wait_for()
             page.mouse.click(4, 100)
             dialog.wait_for(state="detached")
             for row, friend in zip(rows.all(), expected["friends"]):
@@ -295,7 +300,7 @@ with sync_playwright() as playwright:
         assert page.locator("main").evaluate("el => el.scrollWidth <= el.clientWidth")
         assert page.locator("#friend-apply-format").evaluate("el => el.scrollWidth <= el.clientWidth")
         columns = page.locator("main ol").evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length")
-        assert columns == (1 if width < 768 else 2 if width < 1100 else 3)
+        assert columns == {320: 1, 390: 1, 768: 2, 960: 3, 1440: 3}[width]
         screenshot(page, f"{'desktop' if width > 767 else 'mobile'}-{width}-{theme}.jpg")
         links.first.focus()
         assert links.first.evaluate("el => getComputedStyle(el).outlineStyle == 'solid'")
@@ -306,6 +311,12 @@ with sync_playwright() as playwright:
         assert page.locator("main ol > li").first.get_by_role("button", name="预览", exact=False).evaluate("el => el === document.activeElement")
         page.keyboard.press("Tab")
         assert links.nth(1).evaluate("el => el === document.activeElement")
+        if width == 1440:
+            page.locator("#friend-homepage-preview").wait_for()
+            page.keyboard.press("Control+k")
+            page.get_by_role("searchbox", name="搜索全站").wait_for()
+            page.locator("#friend-homepage-preview").wait_for(state="detached")
+            page.keyboard.press("Escape")
         page.get_by_role("link", name="交换友链", exact=True).click()
         page.wait_for_timeout(250)
         application_top = page.locator("#friend-application").bounding_box()["y"]
