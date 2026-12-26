@@ -7,9 +7,10 @@ import rehypeKatex from "rehype-katex"
 import rehypeStringify from "rehype-stringify"
 import { toString } from "mdast-util-to-string"
 import { visit } from "unist-util-visit"
-import type { Root, RootContent } from "mdast"
+import type { Root, RootContent, Definition } from "mdast"
 import type { Root as HtmlRoot } from "hast"
 import { renderToString } from "katex"
+import { normalizePaperRef } from "./paper-library"
 
 export type PaperReport = {
   date: string
@@ -235,6 +236,21 @@ export async function renderPaperMarkdown(markdown: string): Promise<string> {
   return render(parsePaperMarkdown(markdown).children)
 }
 
+function paperSource(children: RootContent[]) {
+  let arxiv: string | null = null
+  let fullText: string | null = null
+  let doi: string | null = null
+  visit({ type: "root", children } as Root, "link", (node) => {
+    const url = node.url.replace(/^http:/i, "https:")
+    if (!normalizePaperRef(url)) return
+    if (!arxiv && /^https:\/\/(?:www\.)?arxiv\.org\/abs\//i.test(url)) arxiv = url
+    else if (!fullText && /^https:\/\/(?:www\.)?arxiv\.org\/(?:pdf|html)\//i.test(url))
+      fullText = url
+    else if (!doi && /^https:\/\/(?:dx\.)?doi\.org\//i.test(url)) doi = url
+  })
+  return arxiv ?? fullText ?? doi
+}
+
 export async function compilePaperReports(payload: unknown): Promise<PaperReport[]> {
   if (!Array.isArray(payload) || payload.length === 0 || payload.length > 52) {
     throw new Error("Expected 1–52 reports")
@@ -264,18 +280,39 @@ export async function compilePaperReports(payload: unknown): Promise<PaperReport
       }
 
       const tree = parsePaperMarkdown(markdown)
+      // Resolve references before splitting the report, since definitions may live in another section.
+      const definitions = new Map<string, Definition>()
+      visit(tree, "definition", (node) => {
+        if (!definitions.has(node.identifier)) definitions.set(node.identifier, node)
+      })
+      visit(tree, (node, index, parent) => {
+        if (node.type !== "imageReference" && node.type !== "linkReference") return
+        const def = definitions.get(node.identifier)
+        if (!def || !parent || index === undefined) return
+        const { url, title } = def
+        parent.children[index] =
+          node.type === "linkReference"
+            ? { type: "link", url, title, children: node.children }
+            : { type: "image", url, title, alt: node.alt }
+      })
+
       const introduction: RootContent[] = []
       const conclusion: RootContent[] = []
-      const papers: { title: string; children: RootContent[] }[] = []
+      const papers: { title: string; heading: RootContent; children: RootContent[] }[] = []
       let active: (typeof papers)[number] | null = null
       for (const node of tree.children) {
-        if (node.type === "heading" && node.depth === 1) continue
+        if (
+          node.type === "html" ||
+          node.type === "definition" ||
+          (node.type === "heading" && node.depth === 1)
+        )
+          continue
         const numbered =
           node.type === "heading" && node.depth === 3
-            ? /^\d+[.、]\s*([\s\S]*)$/.exec(toString(node))
+            ? /^\d+[ \t]*[.、]\s*([\s\S]*)$/.exec(toString(node))
             : null
         if (numbered) {
-          active = { title: numbered[1], children: [] }
+          active = { title: numbered[1], heading: node, children: [] }
           papers.push(active)
         } else if (node.type === "heading" && node.depth === 2) {
           active = null
@@ -289,7 +326,10 @@ export async function compilePaperReports(payload: unknown): Promise<PaperReport
       }
       if (
         papers.length === 0 ||
-        papers.some((paper) => !paper.title.trim() || paper.children.length === 0)
+        papers.some(
+          (paper) =>
+            !paper.title.trim() || !paper.children.some((node) => node.type !== "thematicBreak"),
+        )
       ) {
         throw new Error("Report contains no readable numbered paper sections")
       }
@@ -299,27 +339,31 @@ export async function compilePaperReports(payload: unknown): Promise<PaperReport
         conclusion: await render(conclusion),
         papers: await Promise.all(
           papers.map(async (paper) => {
-            const text = paper.children.map((node) => toString(node)).join("\n")
-            let arxiv: string | null = null
-            let doi: string | null = null
-            visit({ type: "root", children: paper.children } as Root, "link", (node) => {
-              if (!arxiv && /^https:\/\/arxiv\.org\/abs\//.test(node.url)) arxiv = node.url
-              else if (!doi && /^https:\/\/(?:dx\.)?doi\.org\//.test(node.url)) doi = node.url
-            })
-            const url = arxiv ?? doi
+            const text = paper.children
+              .filter((node) => node.type !== "code")
+              .flatMap((node) =>
+                node.type === "list" ? node.children.map((item) => toString(item)) : toString(node),
+              )
+              .join("\n")
+              .replace(
+                /(?:^|[；;。\s])(?=(?:作者|首次提交|首次公告|原文|标识|分类|阅读优先级)[ \t]*[：:])/gu,
+                "\n",
+              )
+            const url = paperSource([paper.heading]) ?? paperSource(paper.children)
             return {
               title: paper.title,
-              priority: /阅读优先级[：:\s]*([^。；;\n]+)/.exec(text)?.[1]?.trim() ?? "",
+              priority:
+                /(?:^|\n)阅读优先级[ \t]*[：:][ \t]*([^。；;\n]+)/.exec(text)?.[1]?.trim() ?? "",
               url,
               html: await render(paper.children),
               authors:
-                /作者[：:]\s*([^。\n]+)/
+                /(?:^|\n)作者[ \t]*[：:][ \t]*([^。\n]+)/
                   .exec(text)?.[1]
                   ?.trim()
-                  .split(/[、；;]/)
+                  .split(/[、，；;]/)
                   .map((author) => author.trim())
                   .filter(Boolean) ?? [],
-              year: /首次提交[：:\s]*(\d{4})/.exec(text)?.[1] ?? "",
+              year: /(?:^|\n)首次提交[ \t]*[：:][ \t]*(\d{4})(?!\d)/.exec(text)?.[1] ?? "",
             }
           }),
         ),

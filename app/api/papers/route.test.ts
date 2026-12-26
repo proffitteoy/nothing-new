@@ -37,6 +37,7 @@ function route(compile?: (value: unknown) => Promise<PaperReport[]>) {
   const context = {
     Response,
     Buffer,
+    TextDecoder,
     URL,
     AbortSignal,
     fetch: async (url: URL) => {
@@ -287,6 +288,29 @@ test("POST rejects unauthorized and oversized streams before compiling or writin
     assert.equal(cancelled, true)
     assert.deepEqual(api.counts(), { compiles: 0, reads: 0, writes: 0 })
   }
+})
+
+test("POST discards incomplete or invalid UTF-8 uploads before publishing", async () => {
+  const api = route()
+  const incomplete = post(payload())
+  incomplete.headers.set("content-length", "999")
+  const malformed = new Request(readRequest.url, {
+    method: "POST",
+    headers: incomplete.headers,
+    body: Buffer.concat([Buffer.from('[{"markdown":"'), Buffer.from([0xc3]), Buffer.from('"}]')]),
+  })
+  malformed.headers.delete("content-length")
+  const wrongType = post(payload())
+  wrongType.headers.set("content-type", "application/jsonp")
+  assert.equal((await api.POST(wrongType)).status, 415)
+  for (const request of [incomplete, malformed]) {
+    assert.equal((await api.POST(request)).status, 400)
+    assert.equal(request.body?.locked, false)
+  }
+  assert.deepEqual(api.counts(), { compiles: 0, reads: 0, writes: 0 })
+  const valid = post(payload("周报"))
+  valid.headers.set("content-type", "Application/JSON ; charset=UTF-8")
+  assert.equal((await api.POST(valid)).status, 200)
 })
 
 test("POST accepts exactly two million bytes without changing the upload boundary", async () => {
