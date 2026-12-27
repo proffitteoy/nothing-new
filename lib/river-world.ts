@@ -728,7 +728,7 @@ export async function buildRiverWorld(
     waterMaterial.depthWrite = true
     waterMaterial.needsUpdate = true
     performance.mark("river:flowers")
-    const { meadow, reeds, rushes, showRushes } = await buildIrises(
+    const { meadow, reeds, rushes, showRushes, showIrises } = await buildIrises(
       time,
       barHeight,
       marsh,
@@ -755,9 +755,6 @@ export async function buildRiverWorld(
     })
     own(rushes.geometry)
     root.add(meadow, own(reeds), own(rushes))
-    const closeIrises = meadow.getObjectByName("iris-foreground") as THREE.InstancedMesh
-    const fullFlower = closeIrises.geometry
-    const distantFlower = (meadow.getObjectByName("iris-drift") as THREE.InstancedMesh).geometry
     const sky = new THREE.Mesh(
       own(new THREE.SphereGeometry(5000, 32, 20)),
       own(
@@ -987,8 +984,7 @@ export async function buildRiverWorld(
       bed.visible = false
       // The reflection target cannot resolve fine petal pleats. Keep all
       // the original stems, their pigment, and the same animated wind phase.
-      const flower = closeIrises.geometry
-      closeIrises.geometry = distantFlower
+      showIrises(localCamera.z, true)
       for (const batch of trees) for (const mesh of batch.near) mesh.visible = false
       grass.forEach((mesh, index) => {
         grassVisibility[index] = mesh.visible
@@ -999,7 +995,7 @@ export async function buildRiverWorld(
       } finally {
         reflection.value = 0
         bed.visible = true
-        closeIrises.geometry = flower
+        showIrises(localCamera.z)
         for (const batch of trees) for (const mesh of batch.near) mesh.visible = true
         grass.forEach((mesh, index) => {
           mesh.visible = grassVisibility[index]
@@ -1122,7 +1118,7 @@ export async function buildRiverWorld(
         hemisphere.intensity = 2.12 * (1 - 0.74 * uTwilight.value.y)
         localCamera.copy(camera.position).sub(entry.value)
         meadow.visible = localCamera.z > 760
-        closeIrises.geometry = localCamera.z > 975 ? fullFlower : distantFlower
+        showIrises(localCamera.z)
         reeds.visible = localCamera.z > -225 && localCamera.z < 12
         trout.fish.visible = localCamera.z > 895
         if (trout.fish.visible) trout.update()

@@ -195,6 +195,13 @@ export async function buildIrises(
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const stem = new THREE.Object3D(),
     pigment = new THREE.Color()
+  // The camera comes to rest just above this pool. Use the curved riverbank
+  // blades here as well, keeping single triangles for the distant flats.
+  const blades = plant(false, true)
+  const pool = new THREE.InstancedMesh(blades, material, 4096)
+  pool.name = "pool-sedge"
+  pool.count = 0
+  meadow.add(pool)
   for (const [flowers, near] of [
     [true, true],
     [true, false],
@@ -242,22 +249,45 @@ export async function buildIrises(
           if (outer && (h > (flowers ? 0.54 : 0.65) || h < 0.19)) continue
           if (h < (flowers ? 0.025 + 0.16 * drift : -0.095 + drift * 0.17)) continue
           const scale = flowers ? 0.76 + 0.58 * random() : 0.48 + 0.93 * random()
-          if (plot.count === plot.instanceMatrix.count) break
+          const stand = !flowers && Math.hypot(x + 74, z - 1007) < 7.5 ? pool : plot
+          if (stand.count === stand.instanceMatrix.count) break
           stem.position.set(x, riverLevel(z) + h - 0.035, z)
           stem.rotation.set(0, 6.28 * random(), (random() - 0.5) * 0.38, "YXZ")
           stem.scale.setScalar(scale * (outer ? (flowers ? 1.19 : 1.86) : 1))
           stem.updateMatrix()
-          plot.setMatrixAt(plot.count, stem.matrix)
+          stand.setMatrixAt(stand.count, stem.matrix)
           const shade =
             Math.sin(0.74 * x - 0.4 * s) + 0.74 * Math.sin(1.76 * s + x) + 0.65 * random()
           pigment.setHex(
             shade > 1.99 ? 0xf4f2ff : shade > 1.09 ? 0xb6a6f3 : shade > -0.14 ? 0x6654c7 : 0x36499d,
           )
-          plot.setColorAt(plot.count++, pigment)
+          stand.setColorAt(stand.count++, pigment)
         }
       }
     }
     meadow.add(plot)
+  }
+  // Stems were planted in upstream order. Complementary prefixes of two
+  // static buffers open the detailed petals a row at a time in either direction.
+  const close = meadow.getObjectByName("iris-foreground") as THREE.InstancedMesh
+  const drift = meadow.getObjectByName("iris-drift") as THREE.InstancedMesh
+  const total = close.count
+  const simple = new THREE.InstancedMesh(drift.geometry, material, total)
+  simple.name = "iris-foreground-distant"
+  for (let i = 0; i < total; i++) {
+    close.getMatrixAt(i, stem.matrix)
+    close.getColorAt(i, pigment)
+    simple.setMatrixAt(total - 1 - i, stem.matrix)
+    simple.setColorAt(total - 1 - i, pigment)
+  }
+  // Bounds must include every stem even when the first draw has count zero.
+  close.computeBoundingSphere()
+  simple.computeBoundingSphere()
+  simple.count = 0
+  meadow.add(simple)
+  function showIrises(z: number, reflected = false) {
+    close.count = reflected ? 0 : Math.round(total * THREE.MathUtils.smoothstep(z, 958, 991))
+    simple.count = total - close.count
   }
   // Reuse the sedge geometry for taller, denser stands at the lake mouth.
   const sedge = meadow.getObjectByName("river-sedge") as THREE.InstancedMesh
@@ -276,7 +306,7 @@ export async function buildIrises(
   }
   // Draw a short stretch of bank around the camera, sharing one set of
   // folded blades across all clumps. Roots are on the triangulated shore.
-  const rushes = new THREE.InstancedMesh(plant(false, true), material, banks.length)
+  const rushes = new THREE.InstancedMesh(blades, material, banks.length)
   rushes.name = "bank-rushes"
   rushes.frustumCulled = false
   rushes.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -299,5 +329,5 @@ export async function buildIrises(
     }
     updateInstances(rushes, count)
   }
-  return { meadow, reeds, rushes, showRushes }
+  return { meadow, reeds, rushes, showRushes, showIrises }
 }

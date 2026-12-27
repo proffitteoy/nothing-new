@@ -94,7 +94,7 @@ test("iris roots meet the triangulated bars and leave two open channels at the f
     uWeather: { value: new THREE.Vector3() },
     uTwilight: { value: new THREE.Vector2() },
   }
-  const { meadow, reeds, rushes, showRushes } = await buildIrises(
+  const { meadow, reeds, rushes, showRushes, showIrises } = await buildIrises(
     { value: 0 },
     barHeight,
     marsh,
@@ -150,16 +150,36 @@ test("iris roots meet the triangulated bars and leave two open channels at the f
   }
   assert.deepEqual(kinds, new Set(["willow-stand", "alder-stand", "aspen-stand", "pine-stand"]))
   assert.ok(delta > 40 && plain > 60, "wet shrubs at the inlet and groves on the dry bars")
-  for (const name of ["iris-foreground", "iris-drift", "river-sedge"]) {
+  for (const name of ["iris-foreground", "iris-drift", "river-sedge", "pool-sedge"]) {
     const mesh = meadow.getObjectByName(name) as THREE.InstancedMesh
     assert.ok(mesh.count > 0 && mesh.count <= mesh.instanceMatrix.count)
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, pose)
       foot.setFromMatrixPosition(pose)
       const h = barHeight(foot.x, foot.z)
-      assert.ok(h > (name === "river-sedge" ? -0.1 : 0))
+      assert.ok(h > (name.endsWith("-sedge") ? -0.1 : 0))
       assert.ok(Math.abs(foot.y - riverLevel(foot.z) - h + 0.035) < 0.001)
     }
+  }
+  const close = meadow.getObjectByName("iris-foreground") as THREE.InstancedMesh
+  const simple = meadow.getObjectByName("iris-foreground-distant") as THREE.InstancedMesh
+  const total = close.count
+  const reflected = new THREE.Matrix4()
+  const a = new THREE.Color(),
+    b = new THREE.Color()
+  for (let i = 0; i < total; i++) {
+    close.getMatrixAt(i, pose)
+    simple.getMatrixAt(total - 1 - i, reflected)
+    close.getColorAt(i, a)
+    simple.getColorAt(total - 1 - i, b)
+    assert.ok(pose.equals(reflected) && a.equals(b))
+  }
+  for (const z of [958, 974.5, 991, 974.5, 958]) {
+    showIrises(z, true)
+    assert.deepEqual([close.count, simple.count], [0, total])
+    showIrises(z)
+    assert.equal(close.count, z === 958 ? 0 : z === 991 ? total : Math.round(total / 2))
+    assert.equal(close.count + simple.count, total)
   }
   let channels = 0,
     wet = false
