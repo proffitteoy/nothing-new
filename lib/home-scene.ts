@@ -38,7 +38,8 @@ export const HOME_ROOM = {
   image: "summer-window.webp",
   width: 1586,
   height: 992,
-  frame: [92, 38, 1402, 758],
+  // Include the projected sill lip at y=820 so the weather mark fits below it.
+  frame: [92, 38, 1402, 782],
   opening: [193, 119, 1200, 617],
   sillCenterY: 771,
 } as const

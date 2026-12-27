@@ -1016,12 +1016,13 @@ export async function buildCabinWorld(
       new THREE.Vector3(-2.22, 0, REAR_WINDOW_Z),
       new THREE.Vector3(2.22, 0, REAR_WINDOW_Z),
     ]
-    const [frameX, frameY, frameWidth] = HOME_ROOM.frame
+    const [frameX, frameY, frameWidth, frameHeight] = HOME_ROOM.frame
+    const sillY = frameY + frameHeight - 6
     const rim = (inset: number, depth: number, sill: number) => [
       photoPoint(frameX + inset, frameY + inset, REAR_WINDOW_Z + depth),
       photoPoint(frameX + frameWidth - inset, frameY + inset, REAR_WINDOW_Z + depth),
-      photoPoint(frameX + frameWidth - inset, 814 - inset, REAR_WINDOW_Z + sill),
-      photoPoint(frameX + inset, 814 - inset, REAR_WINDOW_Z + sill),
+      photoPoint(frameX + frameWidth - inset, sillY - inset, REAR_WINDOW_Z + sill),
+      photoPoint(frameX + inset, sillY - inset, REAR_WINDOW_Z + sill),
     ]
     const [left, top, span, rise] = HOME_ROOM.opening
     const opening = [
