@@ -19,7 +19,7 @@ import styles from "./PaperLibrary.module.css"
 import PaperFolderGraph from "./PaperFolderGraph"
 import PaperPreview, { Badges, type Preview } from "./PaperPreview"
 import { createHighlighter, focusNewResult } from "@/components/SearchMatch"
-import { focusListRow, useListHistory } from "@/components/useListHistory"
+import { focusListRow, revealListFilter, useListHistory } from "@/components/useListHistory"
 import { isCompositionKey } from "@/lib/search"
 
 export default function PaperLibrary({
@@ -43,8 +43,11 @@ export default function PaperLibrary({
   const [tab, setTab] = useState("weekly")
   const [query, setQuery] = useState("")
   const searchInput = useRef<HTMLInputElement>(null)
+  const pendingRow = useRef<"first" | "last" | null>(null)
   const [year, setYear] = useState("")
   const [folder, setFolder] = useState("")
+  const [showGraph, setShowGraph] = useState(false)
+  const [expanded, setExpanded] = useState(() => new Set<string>())
   const byYear = tab === "years"
   const [searchThisIssue, setSearchThisIssue] = useState(false)
   const [date, setDate] = useState(initialReports[0]?.date ?? "")
@@ -52,15 +55,19 @@ export default function PaperLibrary({
   // Freeze the preview and its report versions until it closes, even during a refresh.
   const [preview, setPreview] = useState<Preview | null>(null)
   const list = useRef<HTMLDivElement>(null)
+  const filters = useRef<HTMLElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
   const linkedId = useRef("")
   const [missingPaper, setMissingPaper] = useState(false)
   const chosenDate = useRef(false)
-  useListHistory({ query, year, folder, tab, date, searchThisIssue, limit }, (saved) => {
+  const listState = { query, year, folder, expanded, showGraph, tab, date, searchThisIssue, limit }
+  useListHistory(listState, (saved) => {
     chosenDate.current = true
     setQuery(saved.query)
     setYear(saved.year)
     setFolder(saved.folder)
+    setExpanded(saved.expanded)
+    setShowGraph(saved.showGraph)
     setTab(saved.tab)
     setDate(saved.date)
     setSearchThisIssue(saved.searchThisIssue)
@@ -91,9 +98,41 @@ export default function PaperLibrary({
   )
 
   const peak = Math.max(1, ...counts.values())
+  // Reserve the full result count's digit width before the next batch appears.
+  const numberWidth = Math.max(2, String(entries.length).length) + "ch"
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0
   }, [search, issueDate, year, tab])
+
+  useLayoutEffect(() => {
+    const pane = filters.current
+    if (!pane) return
+    const reveal = () => revealListFilter(pane)
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(pane)
+    return () => observer.disconnect()
+  }, [tab, issueDate, year, reports])
+
+  function focusResult(pane: Element, row: HTMLButtonElement | undefined, index: number) {
+    if (row) focusListRow(row, pane)
+    else {
+      setLimit(Math.ceil((index + 1) / 30) * 30)
+      focusNewResult(() => pane.querySelectorAll<HTMLButtonElement>("[data-paper-id]")[index])
+    }
+  }
+
+  // The latest issue can be searchable before the full archive is available.
+  useLayoutEffect(() => {
+    if (!pendingRow.current || (allIssues && status === "loading")) return
+    const edge = pendingRow.current
+    pendingRow.current = null
+    const pane = list.current
+    if (!pane || !allIssues || status !== "ready" || !entries.length) return
+    if (document.activeElement !== searchInput.current) return
+    const index = edge === "first" ? 0 : entries.length - 1
+    focusResult(pane, pane.querySelectorAll<HTMLButtonElement>("[data-paper-id]")[index], index)
+  }, [allIssues, status, entries.length])
 
   useEffect(() => {
     let subscribed = true
@@ -107,12 +146,22 @@ export default function PaperLibrary({
       )
     }
     const latest = loadPaperReports(initialReports, initialReportsUpdatedAt)
+    // A latest-only response says nothing about the issue the reader left.
+    // Keep cached back issues until the full archive can replace them.
+    const archive = getCachedPaperReports("all")
+    function applyLatest(reports: PaperReport[]) {
+      const day = reports[0].date
+      if (!archive) applyReports(reports)
+      else if (archive[0].date > day) applyReports(archive)
+      else applyReports([...reports, ...archive.filter((issue) => issue.date < day)])
+    }
     void (async () => {
       let latestAvailable = true
       try {
         const cached = getCachedPaperReports()
-        if (cached) applyReports(cached)
-        applyReports(await latest)
+        if (cached) applyLatest(cached)
+        else if (archive) applyReports(archive)
+        applyLatest(await latest)
       } catch {
         // The full archive also contains the latest issue and may still be available.
         latestAvailable = false
@@ -149,8 +198,12 @@ export default function PaperLibrary({
   }
 
   function changeTab(value: string) {
+    if (missingPaper) close()
     setTab(value)
-    if (value !== "read") setFolder("")
+    if (value !== "read") {
+      setFolder("")
+      setExpanded(new Set())
+    }
     setLimit(30)
   }
 
@@ -167,6 +220,7 @@ export default function PaperLibrary({
         {otherMatches > 0 && (
           <button
             className={styles.more}
+            data-list-field="other-papers"
             type="button"
             onClick={() => {
               setSearchThisIssue(false)
@@ -180,6 +234,7 @@ export default function PaperLibrary({
         <button
           type="button"
           className={styles.more}
+          data-list-field="relax-papers"
           onClick={() => {
             if (!total) setQuery("")
             setSearchThisIssue(false)
@@ -211,7 +266,15 @@ export default function PaperLibrary({
         paperSearchRef(location.href) ?? new URLSearchParams(location.hash.slice(1)).get("paper")
       const paper = id && library.find((p) => p.id === id || p.refs.includes(id))
       if (!paper || (paper.readingStatus !== "read" && !paper.reports.length)) {
-        if (event) setPreview(null)
+        if (event) {
+          setPreview(null)
+          // A same-page search can see a newer issue. Recheck through the
+          // shared cache once per navigation, never on a report render.
+          if (id) {
+            setStatus("loading")
+            setRetry((attempt) => attempt + 1)
+          }
+        }
         setMissingPaper(true)
         return
       }
@@ -256,8 +319,13 @@ export default function PaperLibrary({
     }
   }, [library, readPapers, reports])
   const close = () => {
-    if (location.hash.startsWith("#paper="))
-      history.replaceState(null, "", location.pathname + location.search)
+    if (location.hash.startsWith("#paper=")) {
+      // Closing the preview leaves two adjacent /papers entries. Keep the
+      // destination's list as well, so Forward can return to the linked paper.
+      const url = location.origin + location.pathname + location.search
+      const journalList = { url, filters: listState, paper: linkedId.current }
+      history.replaceState({ journalList }, "", url)
+    }
     setMissingPaper(false)
     setPreview(null)
   }
@@ -294,9 +362,14 @@ export default function PaperLibrary({
         aria-label="论文目录"
         onKeyDown={(event) => {
           const current = event.target
+          const field = current === searchInput.current
+          const filter = current instanceof HTMLButtonElement && filters.current?.contains(current)
+          pendingRow.current = null
+          const targets = `[data-paper-id], .${styles.empty} button`
           if (
-            !(current instanceof HTMLButtonElement) ||
-            !current.hasAttribute("data-paper-id") ||
+            (!field &&
+              !filter &&
+              (!(current instanceof HTMLButtonElement) || !current.matches(targets))) ||
             event.ctrlKey ||
             event.metaKey ||
             event.altKey ||
@@ -304,29 +377,56 @@ export default function PaperLibrary({
             isCompositionKey(event.nativeEvent)
           )
             return
-          if (event.key === "Escape") {
+          if (!field && event.key === "Escape") {
             event.preventDefault()
             searchInput.current?.focus({ preventScroll: true })
             searchInput.current?.scrollIntoView({ block: "center" })
             return
           }
-          if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
-          const pane = current.closest("[data-list-scroll]")
+          if (filter && filters.current) {
+            const key = event.key
+            const previous = key === "ArrowLeft" || key === "ArrowUp"
+            if (!previous && !["ArrowRight", "ArrowDown", "Home", "End"].includes(key)) return
+            event.preventDefault()
+            const options = Array.from(filters.current.querySelectorAll("button"))
+            const index = options.indexOf(current)
+            const next =
+              key === "Home"
+                ? options[0]
+                : key === "End"
+                  ? options.at(-1)
+                  : options[index + (previous ? -1 : 1)]
+            if (next) focusListRow(next, filters.current)
+            return
+          }
+          const enter = field && event.key === "Enter" && search
+          if (
+            !enter &&
+            event.key !== "ArrowDown" &&
+            event.key !== "ArrowUp" &&
+            (field || (event.key !== "Home" && event.key !== "End"))
+          )
+            return
+          const pane = event.currentTarget.querySelector("[data-list-scroll]")
           if (!pane) return
-          const rows = Array.from(pane.querySelectorAll<HTMLButtonElement>("[data-paper-id]"))
-          const total = tab === "read" ? rows.length : entries.length
-          const index = rows.indexOf(current)
-          let next = index
-          if (event.key === "Home") next = 0
+          const rows = Array.from(pane.querySelectorAll<HTMLButtonElement>(targets))
+          if (!rows.length) {
+            if (field && allIssues && status === "loading") {
+              event.preventDefault()
+              pendingRow.current = event.key === "ArrowUp" ? "last" : "first"
+            }
+            return
+          }
+          if (enter && !rows[0].hasAttribute("data-paper-id")) return
+          const total = entries.length || rows.length
+          let next = rows.findIndex((row) => row === current)
+          if (field) next = event.key === "ArrowUp" ? total - 1 : 0
+          else if (event.key === "Home") next = 0
           else if (event.key === "End") next = total - 1
           else next += event.key === "ArrowDown" ? 1 : -1
           event.preventDefault()
           if (next < 0 || next >= total) return
-          if (rows[next]) focusListRow(rows[next], pane)
-          else {
-            setLimit(Math.ceil((next + 1) / 30) * 30)
-            focusNewResult(() => pane.querySelectorAll<HTMLButtonElement>("[data-paper-id]")[next])
-          }
+          focusResult(pane, rows[next], next)
         }}
       >
         <header className={`journal-head ${styles.toolbar}`}>
@@ -343,6 +443,7 @@ export default function PaperLibrary({
               <button
                 type="button"
                 key={value}
+                data-list-field={`paper-view-${value}`}
                 aria-pressed={tab === value}
                 onClick={() => changeTab(value)}
               >
@@ -357,22 +458,26 @@ export default function PaperLibrary({
               type="search"
               aria-label="搜索论文"
               enterKeyHint="search"
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || isCompositionKey(event.nativeEvent) || !search) return
-                const first = event.currentTarget
-                  .closest("section")
-                  ?.querySelector<HTMLElement>("[data-paper-id]")
-                if (!first) return
-                event.preventDefault()
-                first.focus({ preventScroll: true })
-                first.scrollIntoView({ block: "center" })
+              onBlur={() => {
+                pendingRow.current = null
+              }}
+              onCompositionStart={() => {
+                if (missingPaper) close()
+                pendingRow.current = null
+              }}
+              onCompositionEnd={(event) => {
+                if (!event.currentTarget.value.trim()) setSearchThisIssue(false)
               }}
               placeholder="题名、作者、编号"
               title="按题名、作者、DOI 或 arXiv 编号搜索"
               value={query}
               onChange={(event) => {
+                // A late issue must not open over a new search.
+                if (missingPaper) close()
+                pendingRow.current = null
                 setQuery(event.target.value)
-                if (!event.target.value.trim()) setSearchThisIssue(false)
+                if (!event.target.value.trim() && !(event.nativeEvent as InputEvent).isComposing)
+                  setSearchThisIssue(false)
                 setLimit(30)
               }}
             />
@@ -394,7 +499,7 @@ export default function PaperLibrary({
         )}
         {tab === "weekly" && (status === "partial" || status === "error") && (
           <p className={styles.status} role="status">
-            {status === "partial"
+            {status === "partial" && reports.length === 1
               ? "往期周报暂不可用，正在展示最新一期。"
               : "周报更新暂不可用，正在展示已保存的内容。"}
             <button
@@ -415,6 +520,10 @@ export default function PaperLibrary({
             collections={collections}
             folder={folder}
             setFolder={setFolder}
+            expanded={expanded}
+            setExpanded={setExpanded}
+            showGraph={showGraph}
+            setShowGraph={setShowGraph}
             query={query}
             onOpen={openPaper}
             emptyActions={emptyActions}
@@ -422,7 +531,15 @@ export default function PaperLibrary({
         ) : (
           <div className={styles.weeklyWorkspace}>
             {byYear ? (
-              <nav className={styles.issues} aria-label="发表年份">
+              <nav
+                ref={filters}
+                className={styles.issues}
+                aria-label="发表年份"
+                onBlur={(event) => {
+                  if (!event.relatedTarget && event.target.isConnected && !event.target.offsetWidth)
+                    focusListRow(event.target, event.currentTarget)
+                }}
+              >
                 <h2>发表年份</h2>
                 <select
                   className={styles.yearSelect}
@@ -442,6 +559,7 @@ export default function PaperLibrary({
                 </select>
                 <button
                   type="button"
+                  data-list-field="years-all"
                   aria-pressed={!year}
                   onClick={() => {
                     setYear("")
@@ -455,6 +573,7 @@ export default function PaperLibrary({
                     className={styles.year}
                     key={key}
                     type="button"
+                    data-list-field={`year-${key}`}
                     aria-pressed={year === key}
                     onClick={() => {
                       setYear(year === key ? "" : key)
@@ -468,11 +587,12 @@ export default function PaperLibrary({
                 ))}
               </nav>
             ) : (
-              <nav className={styles.issues} aria-label="周报期数">
+              <nav ref={filters} className={styles.issues} aria-label="周报期数">
                 <h2>周报期数</h2>
                 {search && (
                   <button
                     type="button"
+                    data-list-field="issues-all"
                     aria-pressed={allIssues}
                     onClick={() => {
                       setSearchThisIssue(false)
@@ -486,6 +606,7 @@ export default function PaperLibrary({
                   <button
                     type="button"
                     key={report.date}
+                    data-list-field={`issue-${report.date}`}
                     aria-pressed={issueDate === report.date}
                     onClick={() => {
                       chosenDate.current = true
@@ -530,7 +651,7 @@ export default function PaperLibrary({
                         className={`${reading.overview} ${styles.reportOverview}`}
                         key={issue.date}
                       >
-                        <summary>
+                        <summary data-list-field={`overview-${issue.date}`}>
                           本期导读与综合判断 <ChevronDown size={18} aria-hidden="true" />
                         </summary>
                         <div className={reading.overviewBody}>
@@ -566,7 +687,9 @@ export default function PaperLibrary({
                       aria-controls="paper-library-preview"
                       onClick={(event) => openPaper(paper, event.currentTarget)}
                     >
-                      <span className={styles.number}>{String(index + 1).padStart(2, "0")}</span>
+                      <span className={styles.number} style={{ width: numberWidth }}>
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
                       <span className={styles.entryBody}>
                         {allIssues && (
                           <span className={styles.issueDate}>
@@ -604,6 +727,7 @@ export default function PaperLibrary({
                 <button
                   type="button"
                   className={styles.more}
+                  data-list-field="more-papers"
                   onClick={() => {
                     setLimit(limit + 30)
                     focusNewResult(

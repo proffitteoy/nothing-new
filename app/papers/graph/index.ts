@@ -1,6 +1,7 @@
 // Adapted from MmzMing/my-blog@524fd989bd332c7480033aef6983f8423ced63cc.
 // MIT; copyright and source details: docs/licenses/MmzMing-Graph-MIT.txt.
 import { type Quadtree, quadtree, select, zoom, zoomIdentity } from "d3"
+import { isCompositionKey } from "@/lib/search"
 import { clamp, easeOutCubic, type Point } from "./geometry"
 import { computeMindmapLayout, MINDMAP_LINE_PHASES } from "./mindmap"
 import { createPlayback } from "./playback"
@@ -423,6 +424,8 @@ export function mountKnowledgeGraph(
   }
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || isCompositionKey(event))
+      return
     if (event.key === "Escape") {
       setSelected(null)
       setHovered(null)

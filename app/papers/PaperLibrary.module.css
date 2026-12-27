@@ -176,7 +176,7 @@ main.page {
 }
 .entry {
   display: grid;
-  grid-template-columns: 26px minmax(0, 1fr) 18px;
+  grid-template-columns: max-content minmax(0, 1fr) 18px;
   gap: 10px;
   width: 100%;
   padding: 14px 4px;
@@ -189,6 +189,8 @@ main.page {
   background: color-mix(in srgb, var(--site-accent) 8%, transparent);
 }
 .number {
+  min-width: 1.3em;
+  text-align: end;
   padding-top: 2px;
   color: var(--journal-rust);
   font: italic 19px/1.4 var(--journal-display);
@@ -491,9 +493,9 @@ main.page {
   color: var(--site-muted);
 }
 .folderName > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .folderName small,
 .allFolders small {
@@ -841,12 +843,19 @@ main.page {
     font-size: 15px;
   }
   .entry {
-    grid-template-columns: 20px minmax(0, 1fr) 16px;
-    gap: 6px;
+    grid-template-columns: max-content minmax(0, 1fr) 16px;
+    gap: 9px;
     padding-inline: 0;
   }
   .paperTitle {
     font-size: 17px;
+  }
+}
+/* Keep focus until the media change handler transfers it to the canvas. */
+@media (min-width: 1024px), (min-width: 768px) and (min-height: 501px) {
+  .graphToggle:focus {
+    position: absolute;
+    display: block;
   }
 }
 @media (max-width: 767px), (max-width: 1023px) and (max-height: 500px) {
@@ -921,7 +930,8 @@ main.page {
   .folderPaperList > button > span {
     font-size: 16px;
   }
-  .folderPaperList > button > small {
+  /* A search may match authors at opposite ends of the same byline. */
+  .folderPaperList > button > small:not(:has(mark)) {
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
