@@ -15,8 +15,20 @@ describe("anime collection helpers", () => {
 
   test("combines title, original name, year and tags without losing voicing marks", () => {
     assert.deepStrictEqual(searchAnime(works, "みず 水之 冒险 CＡＦＥ ２０２４"), [works[0]])
+    assert.deepStrictEqual(searchAnime(works, "水之 #冒险 #cafe"), [works[0]])
+    assert.deepStrictEqual(searchAnime(works, "#冒"), [])
     assert.deepStrictEqual(searchAnime(works, "みす"), [works[1]])
     assert.deepStrictEqual(searchAnime(works, "  "), works)
+  })
+  test("each hashtag matches a complete tag even when one prefixes another", () => {
+    const shows = [
+      { id: 1, name: "A", tags: ["运动会"] },
+      { id: 2, name: "B", tags: ["运动会", "运动"] },
+    ]
+    assert.deepEqual(searchAnime(shows, "#运动 #运动会"), [shows[1]])
+    assert.deepEqual(searchAnime(shows, "#运动会 #运动"), [shows[1]])
+    assert.deepEqual(searchAnime(shows, "#运 #运动会"), [])
+    assert.deepEqual(searchAnime(shows, "运动 #运动会"), shows)
   })
   test("finds exact subject links and explicit IDs, leaving years searchable", () => {
     for (const query of [
@@ -26,13 +38,28 @@ describe("anime collection helpers", () => {
       "/anime#subject=42",
       "https://nothing-new.cn/anime#subject=42",
       "https://chii.in/subject/42#info",
+      "https://bgm.tv/subject/42/ep",
+      "bangumi.tv/subject/42/characters?sort=hot",
+      "https://chii.in/subject/42/persons/",
+      "[长评](https://bgm.tv/subject/42/reviews)",
+      "https://bgm.tv/subject/42/comments?page=3",
+      "<https://bgm.tv/subject/42/board#top>",
       "[水之空 第 1 季](https://bgm.tv/subject/42)",
       "<https://bangumi.tv/subject/42>",
       "[水之空](</anime#subject=42>)",
+      "[水之空](https://bangumi.tv/subject/42 (条目详情))",
     ]) {
       assert.deepStrictEqual(searchAnime(works, query), [works[0]])
     }
     assert.deepStrictEqual(searchAnime(works, "other.bgm.tv/subject/42"), [])
+    for (const invalid of [
+      "#42/ep",
+      "https://bgm.tv/ep/42",
+      "https://bgm.tv/subject/42/ep/420",
+      "https://other.bgm.tv/subject/42/ep",
+      "https://bgm.tv/subject/42/unknown",
+    ])
+      assert.deepStrictEqual(searchAnime(works, invalid), [])
     assert.deepStrictEqual(searchAnime(works, "[水之空](https://other.bgm.tv/subject/42)"), [])
     assert.deepStrictEqual(searchAnime(works, "https://other.example/anime#subject=42"), [])
     assert.deepStrictEqual(searchAnime(works, "2024"), [works[0]])

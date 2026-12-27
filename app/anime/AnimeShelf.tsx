@@ -11,17 +11,24 @@ import {
 import { useImageLoadingPolicy } from "../../lib/image-loading"
 import AnimeCoverImage from "./AnimeCoverImage"
 import AnimeLoading from "./loading"
-import { loadAnimeSnapshot } from "../../lib/anime/client"
+import { getCachedAnimeSnapshot, loadAnimeSnapshot } from "../../lib/anime/client"
 import { groupAnimeByScore, searchAnime, sortAnimeByScore } from "./collection"
 import {
   animeSubjectId,
   foldSearchText,
   isCompositionKey,
   matchingDetails,
+  searchTags,
   searchTerms,
 } from "@/lib/search"
 import { createHighlighter, focusNewResult } from "@/components/SearchMatch"
-import { focusListRow, listLink, useListHistory } from "@/components/useListHistory"
+import {
+  focusListRow,
+  listField,
+  listLink,
+  revealListFilter,
+  useListHistory,
+} from "@/components/useListHistory"
 import { scrollOffset, pageScroller, nextHistoryId } from "@/lib/page-scroll"
 
 function useProgressiveCount(total: number) {
@@ -38,7 +45,9 @@ function useProgressiveCount(total: number) {
 
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting) loadMore()
+        // Tabbing to the button also scrolls it into view. Keep it in place
+        // until activation so focus cannot jump over a batch or fall to body.
+        if (entry.isIntersecting && !element.contains(document.activeElement)) loadMore()
       },
       { rootMargin: "320px 0px" },
     )
@@ -63,6 +72,13 @@ export default function AnimeShelf() {
 
   useEffect(() => {
     let active = true
+    // A search in an already open shelf can resolve against a newer snapshot.
+    function followSearch() {
+      if (!location.hash.startsWith("#subject=")) return
+      const latest = getCachedAnimeSnapshot()
+      if (latest) setSnapshot(latest)
+    }
+    window.addEventListener("hashchange", followSearch)
 
     void loadAnimeSnapshot()
       .then((data) => {
@@ -79,16 +95,19 @@ export default function AnimeShelf() {
 
     return () => {
       active = false
+      window.removeEventListener("hashchange", followSearch)
     }
   }, [reloadKey])
 
   if (!snapshot) {
-    return error ? (
+    // Keep the retry control mounted while a new request is in flight so a
+    // second failure does not drop keyboard focus back to the document.
+    return error || reloadKey > 0 ? (
       <ShelfState
-        title="番剧数据暂时不可用"
+        title={error ? "番剧数据暂时不可用" : "正在重新加载番剧…"}
+        pending={!error}
         action={() => {
           setError(false)
-          setSnapshot(null)
           setReloadKey((key) => key + 1)
         }}
       />
@@ -149,12 +168,11 @@ function matchesFilter(item: AnimeItem, filter: string) {
   )
 }
 
-const shelfItems = ":is(#watching, #watched) :is(a, button)"
+const shelfItems = ":is(#watching, #watched) :is(a, button), .anime-empty button"
 
-function adjacentCover(shelf: HTMLElement, active: HTMLElement, key: string) {
+function adjacentItem(cards: HTMLElement[], active: HTMLElement, key: string) {
   // Score groups may end in short rows. Use the rendered row and column
   // rather than assuming a fixed number of covers at each breakpoint.
-  const cards = Array.from(shelf.querySelectorAll<HTMLElement>(shelfItems))
   const i = cards.indexOf(active)
   const step = ["ArrowLeft", "ArrowUp", "Home"].includes(key) ? -1 : 1
   let next: HTMLElement | undefined
@@ -190,13 +208,13 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
   const listKey = useRef("")
   const invalidSubject = viewKey.startsWith("#subject=") && !subjectQuery(viewKey)
   const input = useRef<HTMLInputElement>(null)
+  const scoreChart = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (retried && document.activeElement === document.body) input.current?.focus()
   }, [retried])
   const [query, setQuery] = useState(() => subjectQuery(viewKey))
-  const [filter, setFilter] = useState("all")
-  const [year, setYear] = useState("")
-  const filtering = invalidSubject || !!query.trim() || filter !== "all" || !!year
+  const [selectedFilter, setFilter] = useState("all")
+  const [selectedYear, setYear] = useState("")
   const years = useMemo(
     () =>
       [...new Set(snapshot.items.map(airYear))].sort((a, b) => (Number(b) || 0) - (Number(a) || 0)),
@@ -206,6 +224,15 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
     () => groupAnimeByScore(snapshot.items.filter((item) => item.status === "watched")),
     [snapshot.items],
   )
+  // A newer snapshot can remove a saved option. Match the native selects
+  // without clearing a valid score or year whose current result count is zero.
+  const year = years.includes(selectedYear) ? selectedYear : ""
+  const filter =
+    ["all", "watching", "watched"].includes(selectedFilter) ||
+    scores.some(({ score }) => String(score ?? "unrated") === selectedFilter)
+      ? selectedFilter
+      : "all"
+  const filtering = invalidSubject || !!query.trim() || filter !== "all" || !!year
   const results = useMemo(
     () => (invalidSubject ? [] : searchAnime(snapshot.items, query)),
     [snapshot.items, query, invalidSubject],
@@ -222,27 +249,62 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
     return new Map(groups.map(({ score, items }) => [score, items.length]))
   }, [aired, scores, snapshot.items])
   const peak = Math.max(1, ...counts.values())
+  // Each option counts the titles left by the other filters, across all batches.
+  const byStatus = useMemo(
+    () => (filter === "all" ? results : results.filter((item) => matchesFilter(item, filter))),
+    [results, filter],
+  )
+  const yearCounts = useMemo(() => {
+    const totals = new Map<string, number>()
+    for (const item of byStatus) {
+      const key = airYear(item)
+      totals.set(key, (totals.get(key) ?? 0) + 1)
+    }
+    return totals
+  }, [byStatus])
+  const watchedCount = Array.from(counts.values()).reduce((sum, count) => sum + count, 0)
+  useEffect(() => {
+    revealListFilter(scoreChart.current)
+  }, [filter])
   const matches = useMemo(
     () => (filter === "all" ? aired : aired.filter((item) => matchesFilter(item, filter))),
     [aired, filter],
   )
+  // Keep the closed control compact. The header already shows the selected count.
+  function option(label: string, value: string, count: number, selected: string) {
+    return (
+      <option key={value} value={value}>
+        {selected === value ? label : label + " · " + count + " 部"}
+      </option>
+    )
+  }
   // When two filters conflict, offer only changes that will return a result.
   const suggestions = []
   if (!matches.length && !invalidSubject && (year || filter !== "all")) {
-    if (!results.length && query.trim()) {
+    if (filter !== "all" && aired.length) {
+      const label = filter === "watching" || filter === "watched" ? "取消状态" : "取消评分"
+      suggestions.push({ label, count: aired.length, query, filter: "all", year })
+    }
+    if (year && byStatus.length)
+      suggestions.push({ label: "取消年份", count: byStatus.length, query, filter, year: "" })
+    if (!suggestions.length && results.length)
+      suggestions.push({ label: "取消筛选", count: results.length, query, filter: "all", year: "" })
+    if (query.trim()) {
       const count = snapshot.items.filter(
         (item) => (!year || airYear(item) === year) && matchesFilter(item, filter),
       ).length
       if (count) suggestions.push({ label: "清空关键词", count, query: "", filter, year })
-    } else if (year && filter !== "all") {
-      const label = filter === "watching" || filter === "watched" ? "取消状态" : "取消评分"
-      if (aired.length) suggestions.push({ label, count: aired.length, query, filter: "all", year })
-      const count = results.filter((item) => matchesFilter(item, filter)).length
-      if (count) suggestions.push({ label: "取消年份", count, query, filter, year: "" })
     }
-    if (!suggestions.length && results.length)
-      suggestions.push({ label: "取消筛选", count: results.length, query, filter: "all", year: "" })
   }
+  const showFullTitles = !!query.trim() || (filtering && matches.length === 1)
+  const titleCounts = useMemo(() => {
+    const totals = new Map<string, number>()
+    for (const item of matches) {
+      const title = getAnimeTitle(item)
+      totals.set(title, (totals.get(title) ?? 0) + 1)
+    }
+    return totals
+  }, [matches])
   const watching = matches.filter((item) => item.status === "watching")
   const watched = useMemo(
     () => sortAnimeByScore(matches.filter((item) => item.status === "watched")),
@@ -299,12 +361,15 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
     setViewKey(next)
     const fromSubject = viewKey.startsWith("#subject=")
     const toSubject = next.startsWith("#subject=")
-    if (!fromSubject && (toSubject || next.startsWith("list-") || viewKey.startsWith("list-"))) {
+    // A fresh visit has no viewKey yet, but its list already has a history id.
+    if (!fromSubject && listKey.current) {
       const active = document.activeElement
       savedLists.set(listKey.current, {
         watching: watchingBatch.count,
         watched: watchedBatch.count,
-        field: active?.closest(".anime-filters") ? active.getAttribute("aria-label") : undefined,
+        field:
+          active?.getAttribute("data-list-field") ??
+          (active?.closest(".anime-filters") ? active.getAttribute("aria-label") : null),
         selection:
           active instanceof HTMLInputElement && active === input.current
             ? [active.selectionStart, active.selectionEnd, active.selectionDirection]
@@ -354,12 +419,8 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
     if (previous) {
       savedLists.delete(listKey.current)
       pageScroller().scrollTo({ top: previous.top, behavior: "instant" })
-      const target = previous.field
-        ? document.querySelector<HTMLElement>(
-            `.anime-filters [aria-label="${CSS.escape(previous.field)}"]`,
-          )
-        : listLink(previous.href)
-      if (target) focusListRow(target, null, previous.selection)
+      const target = previous.field ? listField(previous.field) : listLink(previous.href)
+      if (target) focusListRow(target, target.closest("[data-list-filters]"), previous.selection)
       return
     }
     if (viewKey !== "#watched" && viewKey !== "#watching") return
@@ -378,7 +439,6 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
         const active = event.target
         if (
           !(active instanceof HTMLElement) ||
-          !active.matches(shelfItems) ||
           event.altKey ||
           event.metaKey ||
           event.ctrlKey ||
@@ -386,6 +446,8 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
           isCompositionKey(event.nativeEvent)
         )
           return
+        const chart = active.closest(".anime-scores")
+        if (!active.matches(chart ? "button:enabled" : shelfItems)) return
         if (event.key === "Escape") {
           event.preventDefault()
           input.current?.focus({ preventScroll: true })
@@ -394,10 +456,13 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
         }
         if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key))
           return
-        const next = adjacentCover(event.currentTarget, active, event.key)
+        const items = (chart ?? event.currentTarget).querySelectorAll<HTMLElement>(
+          chart ? "button:enabled" : shelfItems,
+        )
+        const next = adjacentItem(Array.from(items), active, event.key)
         if (!next && event.key !== "Home" && event.key !== "End") return
         event.preventDefault()
-        if (next) focusListRow(next)
+        if (next) focusListRow(next, chart)
       }}
     >
       <header className="journal-plate anime-masthead">
@@ -410,6 +475,7 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
             {watched.length > 0 && (
               <a
                 href="#watched"
+                data-list-field="watched-link"
                 onClick={() => {
                   if (viewKey === "#watched")
                     document.getElementById("watched-title")?.focus({ preventScroll: true })
@@ -421,7 +487,13 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
           </div>
         </div>
         {scores.length > 0 && (
-          <div className="anime-scores" role="group" aria-label="看过的番剧评分分布">
+          <div
+            className="anime-scores"
+            ref={scoreChart}
+            role="group"
+            data-list-filters
+            aria-label="看过的番剧评分分布"
+          >
             {scores.map(({ score }) => {
               const count = counts.get(score) ?? 0
               const value = String(score ?? "unrated")
@@ -430,6 +502,7 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
                 <button
                   key={value}
                   type="button"
+                  data-list-field={`score-${value}`}
                   title={label}
                   aria-label={label}
                   aria-pressed={filter === value}
@@ -466,16 +539,48 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
             value={query}
             onChange={(event) => update(event.target.value, filter)}
             onKeyDown={(event) => {
-              if (isCompositionKey(event.nativeEvent) || !filtering) return
-              if (event.key === "Enter") {
-                // Keep rating groups in order, but take an exact title to its
-                // own cover even when a higher-rated sequel also matches.
-                const phrase = searchTerms(query).join(" ")
-                const exact = (item: AnimeItem) =>
-                  foldSearchText(item.name) === phrase ||
-                  foldSearchText(getAnimeTitle(item)) === phrase
-                const item =
-                  watching.find(exact) ?? watched.find(exact) ?? watching[0] ?? watched[0]
+              const edge = event.key === "ArrowDown" || event.key === "ArrowUp"
+              if (
+                (!filtering && !edge) ||
+                isCompositionKey(event.nativeEvent) ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.altKey ||
+                event.shiftKey
+              )
+                return
+              if (suggestions.length && edge) {
+                const actions = event.currentTarget
+                  .closest("main")
+                  ?.querySelectorAll<HTMLButtonElement>(".anime-empty button")
+                if (!actions?.length) return
+                event.preventDefault()
+                focusListRow(actions[event.key === "ArrowDown" ? 0 : actions.length - 1])
+              } else if (edge || event.key === "Enter") {
+                // Arrows follow the shelf. Enter prefers an exact name, then
+                // title words in either language, before a tag or date match.
+                let item =
+                  event.key === "ArrowUp"
+                    ? (watched.at(-1) ?? watching.at(-1))
+                    : (watching[0] ?? watched[0])
+                if (!edge) {
+                  const terms = searchTerms(query)
+                  const phrase = terms.join(" ")
+                  const exact = (row: AnimeItem) =>
+                    foldSearchText(row.name) === phrase ||
+                    foldSearchText(getAnimeTitle(row)) === phrase
+                  const titleMatch = (row: AnimeItem) => {
+                    const title = foldSearchText(getAnimeTitle(row))
+                    const original = foldSearchText(row.name)
+                    return terms.every((word) => title.includes(word) || original.includes(word))
+                  }
+                  item =
+                    watching.find(exact) ??
+                    watched.find(exact) ??
+                    watching.find(titleMatch) ??
+                    watched.find(titleMatch) ??
+                    item
+                }
                 if (!item) return
                 event.preventDefault()
                 const find = () =>
@@ -495,7 +600,9 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
                 }
               } else if (event.key === "Escape") {
                 event.preventDefault()
-                reset()
+                // Match the native search clear button before resetting other choices.
+                if (query) update("", filter)
+                else reset()
               }
             }}
           />
@@ -506,15 +613,18 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
           onChange={(event) => update(query, event.target.value)}
           className="min-h-11 border-b border-[var(--site-line)] bg-transparent text-sm text-[var(--site-accent)]"
         >
-          <option value="all">全部番剧</option>
-          <option value="watching">正在看</option>
-          <option value="watched">全部看过</option>
+          {option("全部番剧", "all", aired.length, filter)}
+          {option("正在看", "watching", aired.length - watchedCount, filter)}
+          {option("全部看过", "watched", watchedCount, filter)}
           <optgroup label="看过的评分">
-            {scores.map(({ score }) => (
-              <option key={score ?? "unrated"} value={score ?? "unrated"}>
-                {score === null ? "未评分" : `${score} 分`}
-              </option>
-            ))}
+            {scores.map(({ score }) =>
+              option(
+                score === null ? "未评分" : `${score} 分`,
+                String(score ?? "unrated"),
+                counts.get(score) ?? 0,
+                filter,
+              ),
+            )}
           </optgroup>
         </select>
         <select
@@ -523,16 +633,13 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
           onChange={(event) => update(query, filter, event.target.value)}
           className="min-h-11 border-b border-[var(--site-line)] bg-transparent text-sm text-[var(--site-accent)]"
         >
-          <option value="">全部年份</option>
-          {years.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
+          {option("全部年份", "", byStatus.length, year)}
+          {years.map((value) => option(value, value, yearCounts.get(value) ?? 0, year))}
         </select>
         {filtering && (
           <button
             type="button"
+            data-list-field="reset-shelf"
             className="inline-flex min-h-11 items-center gap-1 text-sm text-[var(--site-accent)] hover:underline"
             onClick={reset}
           >
@@ -557,6 +664,7 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
                 <button
                   type="button"
                   key={option.label}
+                  data-list-field={option.label}
                   className="min-h-11 text-sm text-[var(--site-accent)] underline underline-offset-4"
                   onClick={() => {
                     update(option.query, option.filter, option.year)
@@ -580,7 +688,9 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
           {visibleWatching.length > 0 ? (
             <AnimeGrid
               items={visibleWatching}
+              titleCounts={titleCounts}
               query={query}
+              showFullTitles={showFullTitles}
               immediateCount={prioritizeWatched ? 0 : loadingPolicy.immediateBudget}
               nearViewportMarginPx={loadingPolicy.nearViewportMarginPx}
             />
@@ -588,6 +698,7 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
             <EmptyShelf message="这里暂时没有正在看的故事" />
           )}
           <LoadMoreControl
+            field="more-watching"
             containerRef={watchingBatch.sentinelRef}
             remaining={watchingBatch.remaining}
             onLoadMore={watchingBatch.loadMore}
@@ -617,7 +728,9 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
                     </div>
                     <AnimeGrid
                       items={group.items}
+                      titleCounts={titleCounts}
                       query={query}
+                      showFullTitles={showFullTitles}
                       immediateCount={
                         prioritizeWatched ? Math.max(0, loadingPolicy.immediateBudget - offset) : 0
                       }
@@ -631,6 +744,7 @@ function AnimeShelfContent({ snapshot, retried }: { snapshot: AnimeSnapshot; ret
             <EmptyShelf message="这里暂时没有已经看过的故事" />
           )}
           <LoadMoreControl
+            field="more-watched"
             containerRef={watchedBatch.sentinelRef}
             remaining={watchedBatch.remaining}
             onLoadMore={watchedBatch.loadMore}
@@ -646,6 +760,7 @@ function SectionHeading({ id, title, icon }: { id: string; title: string; icon: 
   return (
     <h2
       id={id}
+      data-list-field={id}
       tabIndex={-1}
       className="mb-5 flex items-center gap-2 text-[22px] font-semibold tracking-wide [font-family:var(--journal-display)]"
     >
@@ -657,12 +772,16 @@ function SectionHeading({ id, title, icon }: { id: string; title: string; icon: 
 
 function AnimeGrid({
   items,
+  titleCounts,
   query,
+  showFullTitles,
   immediateCount = 0,
   nearViewportMarginPx,
 }: {
   items: AnimeItem[]
+  titleCounts: Map<string, number>
   query: string
+  showFullTitles: boolean
   immediateCount?: number
   nearViewportMarginPx: number
 }) {
@@ -671,14 +790,25 @@ function AnimeGrid({
   const highlight = createHighlighter(subjectId === null ? query : "#" + subjectId)
   return (
     <div
-      className={`grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-4 sm:gap-5 md:grid-cols-5 lg:grid-cols-6 lg:gap-6 ${terms.length ? "anime-results" : ""}`}
+      className={`grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-4 sm:gap-5 md:grid-cols-5 lg:grid-cols-6 lg:gap-6 ${showFullTitles ? "anime-results" : "anime-posters"}`}
     >
       {items.map((anime, index) => {
         const title = getAnimeTitle(anime)
-        const detail =
+        let detail =
           subjectId === null
-            ? matchingDetails(terms, title, [anime.name, anime.airDate, ...(anime.tags ?? [])])
+            ? matchingDetails(terms, title, [
+                anime.name,
+                anime.airDate,
+                ...searchTags(anime.tags ?? [], terms),
+              ])
             : "#" + subjectId
+        if ((titleCounts.get(title) ?? 0) > 1) {
+          const original = anime.name === title ? "" : anime.name
+          const identity = anime.airDate || original || "#" + anime.id
+          detail = [...new Set([identity, original, ...detail.split(" · ")])]
+            .filter(Boolean)
+            .join(" · ")
+        }
         return (
           <a
             key={anime.id}
@@ -686,7 +816,7 @@ function AnimeGrid({
             href={`https://bgm.tv/subject/${anime.id}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="group min-w-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--site-accent)]"
+            className="group min-w-0 scroll-mt-14 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--site-accent)] md:scroll-mt-0"
           >
             <span className="relative block aspect-[3/4] overflow-hidden border-3 border-[var(--site-surface)] bg-[var(--site-recess)] shadow-[0_2px_8px_rgba(36,57,52,0.16)] transition-transform motion-safe:group-hover:-translate-y-1 sm:border-5">
               <AnimeCoverImage
@@ -705,7 +835,7 @@ function AnimeGrid({
             </span>
             <span
               title={title}
-              className={`mt-2.5 ${terms.length ? "block" : "line-clamp-2"} text-sm leading-5 font-semibold [overflow-wrap:anywhere] [font-family:var(--journal-display)] text-[var(--site-ink)] transition-colors group-hover:text-[var(--site-accent)] sm:text-[15px] sm:leading-6`}
+              className={`mt-2.5 ${showFullTitles ? "block" : "line-clamp-2"} text-sm leading-5 font-semibold [overflow-wrap:anywhere] [font-family:var(--journal-display)] text-[var(--site-ink)] transition-colors group-hover:text-[var(--site-accent)] sm:text-[15px] sm:leading-6`}
             >
               {highlight(title)}
             </span>
@@ -723,7 +853,7 @@ function AnimeGrid({
 
 function EmptyShelf({ message, children }: { message: string; children?: React.ReactNode }) {
   return (
-    <div className="rounded-md bg-[var(--site-surface)] px-6 py-3 text-center sm:py-9">
+    <div className="anime-empty rounded-md bg-[var(--site-surface)] px-6 py-3 text-center sm:py-9">
       <Clapperboard
         className="mx-auto mb-4 hidden h-8 w-8 text-[var(--site-accent)] sm:block"
         aria-hidden="true"
@@ -735,10 +865,12 @@ function EmptyShelf({ message, children }: { message: string; children?: React.R
 }
 
 function LoadMoreControl({
+  field,
   containerRef,
   remaining,
   onLoadMore,
 }: {
+  field: string
   containerRef: React.RefObject<HTMLDivElement | null>
   remaining: number
   onLoadMore: () => void
@@ -748,6 +880,7 @@ function LoadMoreControl({
     <div ref={containerRef} className="relative mt-8 flex flex-col items-center">
       <button
         type="button"
+        data-list-field={field}
         onClick={(event) => {
           const section = event.currentTarget.closest("section")
           const firstNew = section?.querySelectorAll("a").length ?? 0
@@ -763,7 +896,15 @@ function LoadMoreControl({
   )
 }
 
-function ShelfState({ title, action }: { title: string; action: () => void }) {
+function ShelfState({
+  title,
+  pending,
+  action,
+}: {
+  title: string
+  pending: boolean
+  action: () => void
+}) {
   return (
     <main data-page-palette="anime" className="journal-page">
       <header className="journal-plate">
@@ -777,7 +918,8 @@ function ShelfState({ title, action }: { title: string; action: () => void }) {
         </p>
         <button
           type="button"
-          onClick={action}
+          aria-disabled={pending}
+          onClick={pending ? undefined : action}
           className="inline-flex min-h-11 items-center gap-2 rounded-md bg-[var(--site-accent)] px-5 text-sm text-white hover:bg-[var(--core-hover)]"
         >
           <RotateCcw size={16} aria-hidden="true" />

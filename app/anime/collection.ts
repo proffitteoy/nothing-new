@@ -1,6 +1,6 @@
 import type { AnimeItem } from "../../lib/anime/schema"
 import { normalizeAnimeScore } from "../../lib/anime/normalize"
-import { animeSubjectId, foldSearchText, searchTerms } from "../../lib/search"
+import { animeSubjectId, foldSearchText, matchesTag, searchTerms } from "../../lib/search"
 
 const searchIndex = new WeakMap<object[], { source: string; text: string }[]>()
 
@@ -16,14 +16,16 @@ export function searchAnime<
   index.length = items.length
   searchIndex.set(items, index)
   return items.filter((item, i) => {
-    const source = [item.name, item.nameCn, item.airDate, ...(item.tags ?? [])].join("\n")
+    const tags = item.tags ?? []
+    const source = [item.name, item.nameCn, item.airDate, ...tags].join("\n")
     let cached = index[i]
     if (!cached || cached.source !== source) {
       cached = { source, text: foldSearchText(source) }
       index[i] = cached
     }
     const { text } = cached
-    return terms.every((term) => text.includes(term))
+    // A longer tag prefixed for display must not satisfy a shorter hashtag.
+    return terms.every((term) => text.includes(term) || matchesTag(tags, term))
   })
 }
 
