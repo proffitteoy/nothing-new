@@ -1,9 +1,9 @@
 "use client"
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { List, Search, Text, X } from "lucide-react"
-import { foldSearchText, isCompositionKey, searchTerms } from "../../lib/search"
-import { useListHistory } from "../useListHistory"
+import { foldSearchText, isCompositionKey, matchesTag, searchTerms } from "../../lib/search"
+import { focusListRow, useListHistory } from "../useListHistory"
 
 // The server owns the excerpts, including MathML. Only send the short fields
 // used by these filters to the client, never the underlying article bodies.
@@ -18,19 +18,35 @@ export default function CollectionList({
   const [tag, setTag] = useState("")
   const [compact, setCompact] = useState(false)
   const input = useRef<HTMLInputElement>(null)
-  const counts = new Map<string, number>()
-  for (const entry of entries) {
-    for (const label of new Set(entry.tags)) counts.set(label, (counts.get(label) ?? 0) + 1)
-  }
-  const tags = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh-CN"))
+  const list = useRef<HTMLUListElement>(null)
+  const empty = useRef<HTMLParagraphElement>(null)
+  const counts = new Map<string, { total: number; matches: number }>()
   const terms = searchTerms(query)
-  const results = children.filter((_, index) => {
+  const phrase = terms.join(" ")
+  const exact: ReactNode[] = []
+  const others: ReactNode[] = []
+  let available = 0
+  children.forEach((child, index) => {
     const entry = entries[index]
-    if (tag && !entry.tags.includes(tag)) return false
-    if (!terms.length) return true
-    const text = foldSearchText([entry.title, ...entry.tags].join("\n"))
-    return terms.every((term) => text.includes(term))
+    const text = terms.length ? foldSearchText([entry.title, ...entry.tags].join("\n")) : ""
+    const matches = terms.every((term) => text.includes(term) || matchesTag(entry.tags, term))
+    if (matches) available++
+    for (const label of new Set(entry.tags)) {
+      const count = counts.get(label) ?? { total: 0, matches: 0 }
+      count.total++
+      if (matches) count.matches++
+      counts.set(label, count)
+    }
+    if (!matches || (tag && !entry.tags.includes(tag))) return
+    if (phrase && foldSearchText(entry.title) === phrase) exact.push(child)
+    else others.push(child)
   })
+  // Enter opens the first card. Keep the directory order within each group.
+  const results = exact.concat(others)
+  // Keep tag order steady while typing, but show the count after switching.
+  const tags = [...counts].sort(
+    (a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0], "zh-CN"),
+  )
 
   useListHistory({ query, compact }, (saved) => {
     setQuery(saved.query)
@@ -55,6 +71,42 @@ export default function CollectionList({
     history.replaceState(null, "", url)
   }
 
+  function navigate(event: KeyboardEvent<HTMLElement>) {
+    if (
+      isCompositionKey(event.nativeEvent) ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return
+    const field = event.target === input.current
+    if (event.key === "Escape") {
+      if (field) setQuery("")
+      else if (input.current) focusListRow(input.current)
+      return
+    }
+    if (field && event.key === "Enter" && terms.length && results.length) {
+      event.preventDefault()
+      list.current?.querySelector<HTMLAnchorElement>(":scope > li > a")?.click()
+      return
+    }
+    const down = event.key === "ArrowDown"
+    const edge = !field && (event.key === "Home" || event.key === "End")
+    const container = results.length ? list.current : empty.current
+    if (!container || (!down && event.key !== "ArrowUp" && !edge)) return
+    const rows = Array.from(container.querySelectorAll<HTMLElement>(":scope > li > a, button"))
+    const next =
+      field || edge
+        ? down || event.key === "Home"
+          ? rows[0]
+          : rows.at(-1)
+        : rows[rows.indexOf(event.target as HTMLElement) + (down ? 1 : -1)]
+    if (!next) return
+    event.preventDefault()
+    focusListRow(next)
+  }
+
   return (
     <>
       {(entries.length > 1 || tags.length > 0) && (
@@ -68,17 +120,17 @@ export default function CollectionList({
               ref={input}
               aria-label="搜索本目录"
               placeholder="搜索标题或标签"
+              enterKeyHint="go"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && !isCompositionKey(event.nativeEvent)) setQuery("")
-              }}
+              onKeyDown={navigate}
             />
             {query && (
               <button
                 type="button"
                 className="grid size-11 shrink-0 cursor-pointer place-items-center"
                 aria-label="清除搜索"
+                data-list-field="clear-collection"
                 onClick={() => {
                   setQuery("")
                   input.current?.focus()
@@ -95,16 +147,17 @@ export default function CollectionList({
               value={tag}
               onChange={(event) => choose(event.target.value)}
             >
-              <option value="">全部标签</option>
+              <option value="">{terms.length ? `全部标签（${available}）` : "全部标签"}</option>
               {tags.map(([name, count]) => (
                 <option key={name} value={name}>
-                  {name}（{count}）
+                  {name}（{count.matches}）
                 </option>
               ))}
             </select>
           )}
           <button
             type="button"
+            data-list-field="collection-display"
             className="flex min-h-11 cursor-pointer items-center gap-1.5 text-sm"
             onClick={() => setCompact(!compact)}
           >
@@ -117,24 +170,39 @@ export default function CollectionList({
         </div>
       )}
       <ul
+        ref={list}
+        onKeyDown={navigate}
         data-compact={compact}
         className="note-collection divide-y divide-dashed divide-[var(--site-line)]"
       >
         {results}
       </ul>
       {!results.length && (
-        <p className="py-8 text-[var(--site-muted)]">
+        <p ref={empty} onKeyDown={navigate} className="py-8 text-[var(--site-muted)]">
           本目录中没有符合条件的文章。
+          {tag && available > 0 && (
+            <button
+              type="button"
+              data-list-field="remove-tag"
+              className="mr-4 min-h-11 cursor-pointer text-[var(--site-accent)] underline"
+              onClick={() => {
+                choose("")
+                input.current?.focus()
+              }}
+            >
+              取消标签，查看 {available} 篇
+            </button>
+          )}
           <button
             type="button"
+            data-list-field="clear-keywords"
             className="min-h-11 cursor-pointer text-[var(--site-accent)] underline"
             onClick={() => {
               setQuery("")
-              choose("")
               input.current?.focus()
             }}
           >
-            清除筛选
+            {tag ? `清空关键词，查看 ${counts.get(tag)?.total} 篇` : "清除筛选"}
           </button>
         </p>
       )}

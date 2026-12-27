@@ -45,7 +45,9 @@ test("collections link to their parent and direct children, with stable machine-
     }),
   )
   assert.ok(html.includes('href="/chatter/专题"'))
+  assert.ok(html.includes('data-list-field="parent-folder"'))
   assert.ok(html.includes('href="/chatter/专题/研究/进展"'))
+  assert.ok(html.includes('data-list-field="/chatter/专题/研究/进展"'))
   assert.doesNotMatch(html, /详情|研究其他/)
   assert.match(html, /dateTime="2026-12-01T23:43:00.000Z"/i)
 })

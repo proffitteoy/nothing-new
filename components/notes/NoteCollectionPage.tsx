@@ -30,20 +30,20 @@ export default function NoteCollectionPage({
       {/* eslint-disable-next-line @next/next/no-css-tags */}
       <link rel="stylesheet" href="/quartz-assets/note.css" precedence="default" />
       <PageTransition>
-        <main className="journal-page max-w-5xl">
+        <main className="journal-page note-directory max-w-5xl">
           <header className="journal-plate mb-0!">
             <div className="min-w-0">
               <h1 className="journal-title text-balance [overflow-wrap:anywhere]">{title}</h1>
               <div className="journal-heading">
                 <span>{notes.length} 篇</span>
                 {parent && parent !== `/${section}` && (
-                  <Link href={parent} prefetch={false}>
+                  <Link href={parent} data-list-field="parent-folder" prefetch={false}>
                     <FolderOpen size={16} aria-hidden />
                     返回上级
                   </Link>
                 )}
                 {folderRoute && (
-                  <Link href={`/${section}`} prefetch={false}>
+                  <Link href={`/${section}`} data-list-field="root-folder" prefetch={false}>
                     <FolderOpen size={16} aria-hidden="true" />
                     {section === "blog" ? "笔记首页" : "返回杂谈根目录"}
                   </Link>
@@ -61,6 +61,7 @@ export default function NoteCollectionPage({
                 <Link
                   key={route}
                   href={route}
+                  data-list-field={route}
                   prefetch={false}
                   className="inline-flex min-h-11 min-w-0 items-center gap-2 text-sm text-[var(--site-accent)] hover:underline [overflow-wrap:anywhere]"
                 >
@@ -113,7 +114,7 @@ export default function NoteCollectionPage({
                           className="mt-3 flex flex-wrap gap-1.5"
                           aria-label={`${note.title} 标签`}
                         >
-                          {note.tags.slice(0, 3).map((tag) => (
+                          {note.tags.map((tag) => (
                             <li
                               key={tag}
                               className="inline-flex items-center gap-1 text-xs text-[var(--site-muted)]"

@@ -10,7 +10,7 @@ import {
 } from "@/lib/page-scroll"
 
 // Live ranges belong to the mounted article. History stores only a term and ordinal.
-type ArticleMatch = { term: string; ranges: Range[]; index: number }
+type ArticleMatch = { term: string; ranges: Range[]; index: number; resumeHorizontal?: boolean }
 let activeMatch: ArticleMatch | null = null
 
 function subscribeMatch(refresh: () => void) {
@@ -32,7 +32,12 @@ export function useArticleMatch() {
     const pane = parent?.closest<HTMLElement>(".table-container, pre > code")
     if (!range || !parent || !pane) return
     const hit = parent?.closest(".katex") ?? range
+    // The first ResizeObserver delivery after Back is not a resize. Respect
+    // the column the reader moved to after finding the highlighted cell.
+    let restoredWidth = match?.resumeHorizontal ? pane.clientWidth : 0
     const observer = new ResizeObserver(() => {
+      if (restoredWidth && pane.clientWidth === restoredWidth) return
+      restoredWidth = 0
       if (pane.scrollWidth <= pane.clientWidth) return
       const rect = hit.getBoundingClientRect()
       const bounds = pane.getBoundingClientRect()
@@ -250,9 +255,11 @@ export function restoreArticleMatch(entry?: PagePosition) {
   const article = document.getElementById("main-content")
   if (!article || !entry?.match) return
   const { term, index, top } = entry.match
+  const resumeHorizontal =
+    !!entry.horizontal && (!entry.reading || entry.reading.width === article.clientWidth)
   // A reader may have continued scrolling after finding the passage.
   showMatch(
-    { term, index, ranges: matchRanges(article, term) },
+    { term, index, ranges: matchRanges(article, term), resumeHorizontal },
     Math.abs(entry.top - top) < 3 ? "open" : "restore",
   )
 }

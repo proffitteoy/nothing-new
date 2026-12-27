@@ -17,13 +17,18 @@ function containsPath(node: NoteTreeNode, currentPath: string) {
 }
 
 function ExplorerFolder({ node, currentPath }: { node: NoteTreeNode; currentPath: string }) {
-  const containsCurrent = containsPath(node, currentPath)
-  const [open, setOpen] = useState(containsCurrent)
+  const [open, setOpen] = useState(() => {
+    const saved = typeof window !== "undefined" ? savedPosition()?.explorer : undefined
+    return saved?.path === currentPath && saved.folders
+      ? saved.folders.includes(node.path)
+      : containsPath(node, currentPath)
+  })
 
   return (
     <li>
       <details
         open={open}
+        data-folder-path={node.path}
         onToggle={(event) => setOpen(event.currentTarget.open)}
         className="group/folder"
       >
@@ -84,11 +89,18 @@ function ExplorerNode({ node, currentPath }: { node: NoteTreeNode; currentPath: 
 }
 
 const wideExplorer = "(min-width: 64rem)"
-const explorerActions = "a, summary, button"
+const explorerActions = ":is(a, summary, button):not([hidden] *)"
 
 function forgetExplorerReturn() {
   const entry = savedPosition()
   if (entry) delete entry.explorer
+}
+
+function openFolders(pane: HTMLElement) {
+  return Array.from(
+    pane.querySelectorAll<HTMLDetailsElement>("details[data-folder-path][open]"),
+    (folder) => folder.dataset.folderPath!,
+  )
 }
 
 function ExplorerPanel({
@@ -111,36 +123,47 @@ function ExplorerPanel({
   const input = useRef<HTMLInputElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const search = query.trim()
+  const treeTop = useRef(0)
+  const searching = !!search && !loadError
+  useLayoutEffect(() => {
+    if (!searching && menu.current) menu.current.scrollTop = treeTop.current
+  }, [searching])
   const highlight = useMemo(() => createHighlighter(query), [query])
   const results = useMemo(
     () => (searchData ? searchNotes(searchData, search) : []),
     [search, searchData],
   )
 
-  // Preserve a single arrow key while the search index is loading. A later edit or blur cancels it.
-  const pendingDirection = useRef<"ArrowUp" | "ArrowDown" | null>(null)
-  function focusMenu(key: "ArrowUp" | "ArrowDown") {
+  // Keep one action while the index loads. A later edit, key or blur cancels it.
+  const pendingKey = useRef<"ArrowUp" | "ArrowDown" | "Enter" | null>(null)
+  function navigateMenu(key: "ArrowUp" | "ArrowDown" | "Enter") {
+    if (key === "Enter") {
+      menu.current?.querySelector("a")?.click()
+      return
+    }
     const actions = menu.current?.querySelectorAll<HTMLElement>(explorerActions)
     actions?.[key === "ArrowUp" ? actions.length - 1 : 0]?.focus()
   }
   useLayoutEffect(() => {
-    if (loading || !pendingDirection.current) return
-    const key = pendingDirection.current
-    pendingDirection.current = null
-    focusMenu(key)
-  }, [loading])
+    if (loading || !pendingKey.current) return
+    const key = pendingKey.current
+    pendingKey.current = null
+    // On failure the menu contains the ordinary directory tree instead.
+    if (key === "Enter" && (loadError || !results.length)) return
+    if (document.activeElement === input.current) navigateMenu(key)
+  }, [loading, loadError, results.length])
 
-  // Only remember a search when it actually opened another article. The index
-  // is already cached in this tab, so Back needs just the query and clicked link.
+  // A return to the ordinary tree needs the open branches, not a search index.
   useLayoutEffect(() => {
     const saved = savedPosition()?.explorer
     if (!saved || saved.path !== currentPath) return
     const pane = menu.current!
     let disposed = false
     let frame = 0
-    void loadNoteSearch(section)
+    void (saved.query ? loadNoteSearch(section) : Promise.resolve(null))
       .then((data) => {
         if (disposed || savedPosition()?.explorer !== saved) return
+        treeTop.current = saved.treeTop ?? saved.top
         setSearchData(data)
         setQuery(saved.query)
         setLimit(saved.limit)
@@ -188,7 +211,8 @@ function ExplorerPanel({
 
   function handleQuery(value: string) {
     forgetExplorerReturn()
-    pendingDirection.current = null
+    pendingKey.current = null
+    if (!searching && menu.current) treeTop.current = menu.current.scrollTop
     setQuery(value)
     setLimit(10)
     if (menu.current) menu.current.scrollTop = 0
@@ -220,13 +244,16 @@ function ExplorerPanel({
           value={query}
           ref={input}
           onBlur={() => {
-            pendingDirection.current = null
+            pendingKey.current = null
+          }}
+          onCompositionStart={() => {
+            pendingKey.current = null
           }}
           onFocus={() => {
             if (!loadError) void ensureSearch()
           }}
           onKeyDown={(event) => {
-            pendingDirection.current = null
+            pendingKey.current = null
             if (
               isCompositionKey(event.nativeEvent) ||
               event.altKey ||
@@ -250,13 +277,14 @@ function ExplorerPanel({
               }
               return
             }
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            if (
+              event.key === "ArrowDown" ||
+              event.key === "ArrowUp" ||
+              (event.key === "Enter" && search && (loading || results.length))
+            ) {
               event.preventDefault()
-              if (loading && search) pendingDirection.current = event.key
-              else focusMenu(event.key)
-            } else if (event.key === "Enter" && search && results.length) {
-              event.preventDefault()
-              menu.current?.querySelector("a")?.click()
+              if (loading && search) pendingKey.current = event.key
+              else navigateMenu(event.key)
             }
           }}
           onChange={(event) => handleQuery(event.target.value)}
@@ -327,8 +355,8 @@ function ExplorerPanel({
             </button>
           </p>
         )}
-        {search && !loadError ? (
-          loading ? (
+        {searching &&
+          (loading ? (
             <p role="status" className="px-2 py-2 text-xs text-[var(--site-muted)]">
               正在搜索…
             </p>
@@ -348,6 +376,8 @@ function ExplorerPanel({
                           limit,
                           href: result.route + result.hash,
                           top: menu.current.scrollTop,
+                          folders: openFolders(menu.current),
+                          treeTop: treeTop.current,
                         }
                       }
                       if (panel && !matchMedia(wideExplorer).matches) panel.open = false
@@ -369,7 +399,7 @@ function ExplorerPanel({
                       </span>
                     )}
                     {result.tags.length > 0 && (
-                      <span className="mt-1 block truncate text-[13px] text-[var(--site-muted)] lg:text-xs">
+                      <span className="mt-1 block truncate text-[13px] text-[var(--site-muted)] [overflow-wrap:anywhere] has-[mark]:whitespace-normal lg:text-xs">
                         {highlight(result.tags.join(" · "))}
                       </span>
                     )}
@@ -405,18 +435,35 @@ function ExplorerPanel({
                 清空搜索，浏览目录
               </button>
             </div>
-          )
-        ) : (
-          <ul className="space-y-0.5" aria-label={`${sectionTitle}目录树`}>
-            {tree.map((node) => (
-              <ExplorerNode
-                key={`${node.type}-${node.path}-${currentPath}`}
-                node={node}
-                currentPath={currentPath}
-              />
-            ))}
-          </ul>
-        )}
+          ))}
+        {/* Keep the reader's expanded folders while search temporarily replaces the tree. */}
+        <ul
+          hidden={searching}
+          className="space-y-0.5"
+          aria-label={`${sectionTitle}目录树`}
+          onClickCapture={(event) => {
+            if (event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+              return
+            const href = (event.target as Element).closest("a")?.getAttribute("href")
+            if (!href || href === currentPath || !menu.current) return
+            rememberOffset(scrollOffset()).explorer = {
+              path: currentPath,
+              href,
+              top: menu.current.scrollTop,
+              query: "",
+              limit,
+              folders: openFolders(event.currentTarget),
+            }
+          }}
+        >
+          {tree.map((node) => (
+            <ExplorerNode
+              key={`${node.type}-${node.path}-${currentPath}`}
+              node={node}
+              currentPath={currentPath}
+            />
+          ))}
+        </ul>
       </div>
     </div>
   )
