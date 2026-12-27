@@ -19,7 +19,9 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
   const inFolder = manifest.folders[note.section].includes(parent)
   const { previous, next } = noteNeighbors(manifest.trees[note.section], note.route)
 
-  const toc = note.toc.length > 0 && <NoteOutline key={note.route} entries={note.toc} />
+  const toc = note.toc.length > 0 && (
+    <NoteOutline key={note.route} route={note.route} title={note.title} entries={note.toc} />
+  )
   const backlinks = note.backlinks.length > 0 && (
     <section className="border-t border-[var(--site-line)] pt-5">
       <h2 className="mb-3 flex items-center gap-2 font-semibold">

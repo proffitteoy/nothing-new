@@ -1,9 +1,17 @@
 import { getAnimeTitle, type AnimeItem } from "./anime/schema"
 import { matchNotes, type NoteSearch } from "./notes/search"
 import type { ReadingPosition } from "./notes/reading"
-import { citationQuery, paperSearchRef } from "./paper-library"
+import { citationQuery, paperSearchRef, paperTerms } from "./paper-library"
 import { requestTimeout } from "./request-timeout"
-import { animeSubjectId, foldSearchText, searchTerms, siteSearchLink } from "./search"
+import {
+  animeSubjectId,
+  foldSearchText,
+  matchesTag,
+  matchingDetails,
+  searchTags,
+  searchTerms,
+  siteSearchLink,
+} from "./search"
 
 // The public endpoint owns these four groups. Notes and anime are loaded
 // independently, so a failed directory refresh cannot hide their results.
@@ -75,6 +83,8 @@ export function prepareDirectory(library: DirectoryItem[], anime: AnimeItem[], m
       href: "/anime#subject=" + item.id,
       title,
       originalName: item.name,
+      tags: item.tags ?? [],
+      airDate: item.airDate,
       info: [item.name !== title && item.name, item.airDate, ...(item.tags ?? [])]
         .filter(Boolean)
         .join(" · "),
@@ -85,7 +95,9 @@ export function prepareDirectory(library: DirectoryItem[], anime: AnimeItem[], m
     .map((row) => ({
       row,
       name: foldSearchText(row.title),
-      info: foldSearchText(row.info),
+      // NFKC turns the separator into an ordinary space. A quoted phrase
+      // should stay within a single bibliographic field, as in the catalogue.
+      info: foldSearchText(row.label === "论文" ? row.info.replaceAll("　", "\n") : row.info),
       names:
         row.label === "论文"
           ? row.info.split("　", 1)[0].split(" · ").map(foldSearchText)
@@ -102,14 +114,24 @@ export function searchSite(
   query: string,
 ) {
   const words = searchTerms(query)
+  const paperWords = paperTerms(words)
   const phrase = words.join(" ")
   const link = siteSearchLink(query)
   const ref = paperSearchRef(query, link)
   const citation = citationQuery(query)
   const subject = animeSubjectId(words)
+  const hasTag = subject === null && words.some((word) => word.startsWith("#"))
   const matches: (SearchHit & { rank: number })[] = []
   if (words.length) {
     for (const { row, name, info, names } of directory) {
+      const tagged =
+        row.label === "番剧" && hasTag
+          ? matchingDetails(words, row.title, [
+              row.originalName,
+              row.airDate,
+              ...searchTags(row.tags, words),
+            ])
+          : ""
       if (row.label === "论文" && ref) {
         if (row.refs.includes(ref)) matches.push({ ...row, rank: 0 })
       } else if (
@@ -123,11 +145,25 @@ export function searchSite(
         if (row.href === "/anime#subject=" + subject) matches.push({ ...row, rank: 0 })
       } else if (link) {
         if (row.href === link.route + link.hash) matches.push({ ...row, rank: 0 })
-      } else if (words.every((word) => name.includes(word) || info.includes(word))) {
+      } else if (
+        (row.label === "论文" ? paperWords : words).every(
+          (word) =>
+            name.includes(word) ||
+            info.includes(word) ||
+            (row.label === "番剧" && matchesTag(row.tags, word)),
+        )
+      ) {
         const matchedName = name !== phrase && names.includes(phrase)
-        const rank =
-          name === phrase || matchedName ? 0 : words.every((word) => name.includes(word)) ? 1 : 2
-        matches.push({ ...row, rank, matchedName })
+        const inTitle = words.every(
+          (word) => name.includes(word) || (row.label === "番剧" && names[0].includes(word)),
+        )
+        const rank = name === phrase || matchedName ? 0 : inTitle ? 1 : 2
+        // Distant coauthors can be several lines apart in the full byline.
+        const detail =
+          row.label === "论文" && words.length > 1 && !matchedName
+            ? matchingDetails(words, row.title, row.info.split(/ · |　/))
+            : ""
+        matches.push({ ...row, info: detail || tagged || row.info, rank, matchedName })
       }
     }
     for (const [label, rows] of [

@@ -3,6 +3,7 @@ export type NoteSection = "blog" | "chatter"
 export type NoteTocEntry = {
   depth: number
   text: string
+  parent?: string
   mathHtml?: string
   slug: string
 }
@@ -52,6 +53,7 @@ export type NoteSearchRecord = {
   text: string
   tags: string[]
   chapters?: Record<string, string>
+  chapterParents?: Record<string, string>
 }
 
 export type NoteTreeNode = {

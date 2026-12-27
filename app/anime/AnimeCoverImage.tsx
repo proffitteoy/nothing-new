@@ -60,7 +60,7 @@ export default function AnimeCoverImage({
         <Image
           src={src}
           unoptimized={unoptimized}
-          alt={`${title}封面`}
+          alt=""
           fill
           sizes="(max-width: 639px) 31vw, (max-width: 767px) 23vw, (max-width: 1023px) 19vw, 188px"
           loading={immediate ? "eager" : "lazy"}

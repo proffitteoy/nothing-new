@@ -15,9 +15,19 @@ import {
   type PagePosition,
 } from "@/lib/page-scroll"
 import { clearMatch, restoreArticleMatch, revealMatch } from "./notes/article-match"
-import { readingPanes } from "./notes/article"
+import { readingPanes, restoreCodeWrapping } from "./notes/article"
 
 let pendingMatch: { path: string; target: string | ReadingPosition } | null = null
+
+// Following a result or chapter keeps the current layout. Later edits belong
+// only to the new history entry, even though both entries share one article.
+function pushNoteHistory(href: string) {
+  const previous = rememberOffset(scrollOffset())
+  history.pushState({ journalNote: nextHistoryId() }, "", href)
+  const next = rememberOffset(previous.top)
+  if (previous.wrappedCode?.size) next.wrappedCode = new Set(previous.wrappedCode)
+  if (previous.horizontal?.size) next.horizontal = new Map(previous.horizontal)
+}
 
 // Carry a body hit or saved position only through this client navigation.
 // The link itself remains shareable and contains no search query.
@@ -28,11 +38,14 @@ export function followNoteMatch(href: string, target: string | ReadingPosition) 
     pendingMatch = target ? { path, target } : null
     return false
   }
-  const top = scrollOffset()
-  if (location.href !== destination.href || (typeof target === "string" && (top > 0 || target))) {
-    rememberOffset(top)
-    history.pushState({ journalNote: nextHistoryId() }, "", href)
-  }
+  if (
+    location.href !== destination.href ||
+    // Resuming an unheaded note dismisses the hit at the same URL.
+    // Back should still be able to return to the highlighted passage.
+    (typeof target !== "string" && savedPosition()?.match) ||
+    (typeof target === "string" && (scrollOffset() > 0 || target))
+  )
+    pushNoteHistory(href)
   requestAnimationFrame(() => {
     if (location.href !== destination.href) return
     if (!revealMatch(target)) fragmentTarget(location.hash)?.scrollIntoView()
@@ -56,14 +69,18 @@ function focusChapter(target: HTMLElement) {
   return true
 }
 
-function restorePosition(root: Window | HTMLElement, entry?: PagePosition) {
+function restorePosition(root: Window | HTMLElement, entry?: PagePosition, sameArticle = false) {
   const previous = entry?.top
   const article = document.getElementById("main-content")
-  if (article && entry?.horizontal?.size) {
+  if (article && (sameArticle || entry?.horizontal?.size)) {
+    if (sameArticle) restoreCodeWrapping(article)
     const panes = article.querySelectorAll<HTMLElement>(readingPanes)
-    for (const [index, left] of entry.horizontal) {
-      if (panes[index]) panes[index].scrollLeft = left
-    }
+    // Same-page history reuses the live table. A missing offset means the
+    // reader was at the first column before following the search result.
+    panes.forEach((pane, index) => {
+      const left = entry?.horizontal?.get(index) ?? 0
+      if (pane.scrollLeft !== left) pane.scrollLeft = left
+    })
   }
   if (article && entry?.reading) {
     const { position, width, font } = entry.reading
@@ -90,11 +107,8 @@ export function followFragment(hash: string) {
   clearMatch()
   if (location.hash !== hash) {
     const oldURL = location.href
-    history.pushState(
-      document.getElementById("main-content") ? { journalNote: nextHistoryId() } : null,
-      "",
-      hash,
-    )
+    if (document.getElementById("main-content")) pushNoteHistory(hash)
+    else history.pushState(null, "", hash)
     window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: location.href }))
   }
   const target = fragmentTarget(hash)
@@ -147,7 +161,7 @@ export default function ScrollRootManager() {
       clearMatch()
       const key = positionKey()
       const entry = savedPosition()
-      restorePosition(desktop.matches ? scrollRoot : window, entry)
+      restorePosition(desktop.matches ? scrollRoot : window, entry, true)
       requestAnimationFrame(() => {
         if (key !== positionKey()) return
         const article = document.getElementById("main-content")

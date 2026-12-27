@@ -22,6 +22,11 @@ import { followFragment, followNoteMatch } from "./ScrollRootManager"
 import styles from "./Navbar.module.css"
 
 const pageSize = 24
+const sources = ["笔记", "杂谈", "番剧", "栏目索引"]
+
+function sourceFor(group: string) {
+  return sources.includes(group) ? group : "栏目索引"
+}
 
 function fitCompactSearch(dialog: HTMLDialogElement) {
   for (const title of dialog.querySelectorAll("[data-cut]")) title.removeAttribute("data-cut")
@@ -45,10 +50,12 @@ function fitCompactSearch(dialog: HTMLDialogElement) {
 export default function SiteSearch({ close, mobile }: { close: () => void; mobile: boolean }) {
   const box = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  const pendingEnter = useRef(false)
   const [query, setQuery] = useState("")
   const [scope, setScope] = useState("全部")
   const [active, setActive] = useState("")
   const [limit, setLimit] = useState(pageSize)
+  const [nextHref, setNextHref] = useState("")
   const [recent, setRecent] = useState(readingTrail)
   const previousFocus = useRef<HTMLElement | null>(null)
   const [blog, setBlog] = useState<NoteSearch>([])
@@ -56,8 +63,9 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
   const [library, setLibrary] = useState<DirectoryItem[]>([])
   const [anime, setAnime] = useState<AnimeItem[]>([])
   const [errors, setErrors] = useState<string[]>([])
-  const [waiting, setWaiting] = useState(true)
-  const [attempt, setAttempt] = useState(0)
+  const [pending, setPending] = useState(sources)
+  const waiting = scope === "全部" ? pending.length > 0 : pending.includes(sourceFor(scope))
+  const [requested, setRequested] = useState(sources)
   useEffect(() => {
     const el = box.current!
     previousFocus.current =
@@ -89,38 +97,26 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
   }, [])
   useEffect(() => {
     let current = true
-    const fail = (name: string) => {
-      if (current) setErrors((old) => [...old, name])
+    // A scoped lookup only needs its own index. All-scope ranking needs all four.
+    async function load<T>(name: string, request: Promise<T>, accept: (value: T) => void) {
+      try {
+        const data = await request
+        if (current) accept(data)
+      } catch {
+        if (current) setErrors((old) => [...old, name])
+      } finally {
+        if (current) setPending((old) => old.filter((source) => source !== name))
+      }
     }
-    const sources = [
-      loadNoteSearch("blog")
-        .then((rows) => {
-          if (current) setBlog(rows)
-        })
-        .catch(() => fail("笔记")),
-      loadNoteSearch("chatter")
-        .then((rows) => {
-          if (current) setChatter(rows)
-        })
-        .catch(() => fail("杂谈")),
-      loadDirectory()
-        .then((rows) => {
-          if (current) setLibrary(rows)
-        })
-        .catch(() => fail("栏目索引")),
-      loadAnimeSnapshot()
-        .then(({ items }) => {
-          if (current) setAnime(items)
-        })
-        .catch(() => fail("番剧")),
-    ]
-    void Promise.all(sources).then(() => {
-      if (current) setWaiting(false)
-    })
+    if (requested.includes("笔记")) void load("笔记", loadNoteSearch("blog"), setBlog)
+    if (requested.includes("杂谈")) void load("杂谈", loadNoteSearch("chatter"), setChatter)
+    if (requested.includes("栏目索引")) void load("栏目索引", loadDirectory(), setLibrary)
+    if (requested.includes("番剧"))
+      void load("番剧", loadAnimeSnapshot(), ({ items }) => setAnime(items))
     return () => {
       current = false
     }
-  }, [attempt])
+  }, [requested])
   const directory = useMemo(
     () => prepareDirectory(library, anime, mobile),
     [library, anime, mobile],
@@ -134,10 +130,11 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
     return recent.flatMap((item) => {
       const hit = notes.find((note) => note.route === item.route)
       if (!hit) return []
+      const section = hit.chapters.find((chapter) => chapter.slug === item.anchor)
       return [
         {
           title: hit.title,
-          info: [item.position && item.position.percent + "%", item.heading]
+          info: [item.position && item.position.percent + "%", section?.name || item.heading]
             .filter(Boolean)
             .join(" · "),
           position: item.position,
@@ -158,9 +155,7 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
     !typed || scope === "全部" ? matches : matches.filter((hit) => hit.label === scope)
   const results = typed ? filtered : trail
   const unavailable = (group: string) =>
-    group === "全部"
-      ? errors.length === 4
-      : errors.includes(["笔记", "杂谈", "番剧"].includes(group) ? group : "栏目索引")
+    group === "全部" ? errors.length === sources.length : errors.includes(sourceFor(group))
   const failed = unavailable(scope)
   // Late responses can insert higher-ranked hits above the keyboard selection.
   const selected = results.length
@@ -172,9 +167,36 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
   // Keep the selected page and at most one neighbour. Wrapping from the first
   // result to the last shouldn't render every intervening article and cover.
   const selectedEnd = Math.ceil((selected + 1) / pageSize) * pageSize
-  const end = Math.max(selectedEnd, Math.min(limit, selectedEnd + pageSize))
+  // While the reader is on “再看”, a late, higher-ranked result can push
+  // the selection onto the next page. Keep the same first unseen link.
+  const boundary = nextHref ? results.findIndex((hit) => hit.href === nextHref) : -1
+  const end =
+    boundary > 0 ? boundary : Math.max(selectedEnd, Math.min(limit, selectedEnd + pageSize))
   const start = Math.max(0, end - 2 * pageSize)
   const displayed = results.slice(start, end)
+  const current = results[selected]
+  const titles = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const { label, title } of results) {
+    const key = label + "/" + title
+    if (titles.has(key)) duplicates.add(key)
+    titles.add(key)
+  }
+  const announceInfo =
+    current?.info && (!typed || duplicates.has(current.label + "/" + current.title))
+  // A compact author match can leave two editions indistinguishable.
+  const paperYears = useMemo(() => {
+    const years = new Map<string, string>()
+    for (const row of library) {
+      if (row.label !== "论文") continue
+      const year = row.info.split("　").find((field) => /^\d{4}$/.test(field))
+      if (year) years.set(row.href, year)
+    }
+    return years
+  }, [library])
+  function edition(title: string, href: string) {
+    return duplicates.has("论文/" + title) ? paperYears.get(href) : undefined
+  }
   useLayoutEffect(() => {
     if (box.current) fitCompactSearch(box.current)
   }, [matches, scope, start, end])
@@ -187,10 +209,20 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
       focusNewResult(() => box.current?.querySelector<HTMLAnchorElement>('a[data-current="true"]'))
   }
   useEffect(() => {
-    if (active)
+    if (active && !nextHref)
       box.current?.querySelector('[data-current="true"]')?.scrollIntoView({ block: "nearest" })
-  }, [selected, active])
+  }, [selected, active, nextHref])
+  // With no visible choice, wait for the final ranking. An edit or focus
+  // change cancels the submission, including a switch to another scope.
+  useEffect(() => {
+    if (waiting || !pendingEnter.current) return
+    pendingEnter.current = false
+    if (document.activeElement === input.current)
+      box.current?.querySelector<HTMLAnchorElement>('a[data-current="true"]')?.click()
+  }, [waiting])
   function reset() {
+    pendingEnter.current = false
+    setNextHref("")
     setActive("")
     setLimit(pageSize)
     box.current?.querySelector("ol")?.scrollTo(0, 0)
@@ -202,6 +234,7 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
     input.current?.focus()
   }
   function navigate(e: React.KeyboardEvent<HTMLDialogElement>) {
+    pendingEnter.current = false
     if (isCompositionKey(e.nativeEvent) || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
     const target = e.target as HTMLElement
     const group = target.closest("nav, [role=group]")
@@ -245,12 +278,13 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
       close()
       return
     }
-    if (selected < 0) return
     if (field && e.key === "Enter") {
       e.preventDefault()
-      box.current?.querySelector<HTMLAnchorElement>('a[data-current="true"]')?.click()
+      if (selected < 0) pendingEnter.current = typed && waiting
+      else box.current?.querySelector<HTMLAnchorElement>('a[data-current="true"]')?.click()
       return
     }
+    if (selected < 0) return
     let next: number
     // Keep text editing keys in the field. After loading another batch the
     // reader is on a real link and can jump to either end of the whole list.
@@ -298,9 +332,20 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
             value={query}
             autoComplete="off"
             spellCheck={false}
+            onBlur={() => {
+              pendingEnter.current = false
+            }}
+            onCompositionStart={() => {
+              pendingEnter.current = false
+            }}
+            onCompositionEnd={(e) => {
+              if (!e.currentTarget.value.trim()) setScope("全部")
+            }}
             onChange={(e) => {
               setQuery(e.target.value)
-              if (!e.target.value.trim()) setScope("全部")
+              // Replacing selected text with an IME may briefly empty the field.
+              if (!e.target.value.trim() && !(e.nativeEvent as InputEvent).isComposing)
+                setScope("全部")
               reset()
             }}
           />
@@ -325,6 +370,8 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
                       <span aria-label="未加载">—</span>
                     ) : g === "全部" ? (
                       matches.length
+                    ) : pending.includes(sourceFor(g)) ? (
+                      <span aria-label="正在查找">…</span>
                     ) : (
                       matches.filter((row) => row.label === g).length
                     )}
@@ -358,9 +405,11 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
             </button>
           </div>
         )}
-        {selected >= 0 && (
+        {current && (
           <span className="sr-only" aria-live="polite" id="finder-selection">
-            {selected + 1} / {results.length}，{results[selected].label}，{results[selected].title}
+            {selected + 1} / {results.length}，{current.label}，{current.title}
+            {edition(current.title, current.href) && "，" + edition(current.title, current.href)}
+            {announceInfo && "，" + Array.from(current.info).slice(0, 100).join("")}
           </span>
         )}
         <ol aria-label={typed ? "站内搜索结果" : "最近阅读"}>
@@ -411,7 +460,9 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
                   close()
                 }}
               >
-                <small>{label}</small>
+                <small>
+                  {label} {edition(title, href)}
+                </small>
                 <div>
                   <strong title={title}>{matchedName ? title : highlighted(title, "title")}</strong>
                   {label === "论文" && paperRef ? (
@@ -423,7 +474,10 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
                       {highlightId("#" + subjectId)} · {info}
                     </span>
                   ) : info ? (
-                    <span title={info}>
+                    <span
+                      title={info}
+                      data-duplicate={duplicates.has(label + "/" + title) || undefined}
+                    >
                       {(matchedName ? highlightName : highlighted)(info, "excerpt")}
                     </span>
                   ) : null}
@@ -434,7 +488,15 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
           ))}
           {typed && filtered.length > end && (
             <li>
-              <button type="button" onClick={() => selectResult(end, true)}>
+              <button
+                type="button"
+                onFocus={() => setNextHref(results[end].href)}
+                onBlur={() => setNextHref("")}
+                onClick={() => {
+                  setNextHref("")
+                  selectResult(end, true)
+                }}
+              >
                 再看 {Math.min(filtered.length - end, pageSize)} 条
               </button>
             </li>
@@ -487,9 +549,11 @@ export default function SiteSearch({ close, mobile }: { close: () => void; mobil
               aria-label={"重新加载" + errors.join("、")}
               onClick={() => {
                 input.current?.focus()
+                // Rejoin outstanding requests without reloading successful sources.
+                const retry = [...pending, ...errors]
                 setErrors([])
-                setWaiting(true)
-                setAttempt((n) => n + 1)
+                setPending(retry)
+                setRequested(retry)
               }}
             >
               <span>重新加载{errors.join("、")}</span>

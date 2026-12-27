@@ -20,14 +20,29 @@ import { buildPaperFolderData, papersByFolder } from "./graph/data"
 import type { GraphController } from "./graph/types"
 import styles from "./PaperLibrary.module.css"
 import { createHighlighter } from "@/components/SearchMatch"
+import { focusListRow, revealListFilter } from "@/components/useListHistory"
+import { isCompositionKey } from "@/lib/search"
 
 const wideGraph = "(min-width: 1024px), (min-width: 768px) and (min-height: 501px)"
+
+function folderPath(folder: string, collections: ZoteroPaper["collections"]) {
+  const path = new Set<string>()
+  while (folder && !path.has(folder)) {
+    path.add(folder)
+    folder = collections.find((item) => item.id === folder)?.parentId ?? ""
+  }
+  return path
+}
 
 export default function PaperFolderGraph({
   papers,
   collections,
   folder,
   setFolder,
+  expanded,
+  setExpanded,
+  showGraph,
+  setShowGraph,
   query,
   onOpen,
   emptyActions,
@@ -36,6 +51,10 @@ export default function PaperFolderGraph({
   collections: ZoteroPaper["collections"]
   folder: string
   setFolder: (id: string) => void
+  expanded: Set<string>
+  setExpanded: React.Dispatch<React.SetStateAction<Set<string>>>
+  showGraph: boolean
+  setShowGraph: React.Dispatch<React.SetStateAction<boolean>>
   query: string
   emptyActions: () => React.ReactNode
   onOpen: (paper: LibraryPaper, trigger: HTMLElement, items: LibraryPaper[]) => void
@@ -44,8 +63,7 @@ export default function PaperFolderGraph({
   const list = useRef<HTMLDivElement>(null)
   const controller = useRef<GraphController | null>(null)
   const directory = useRef<HTMLDetailsElement>(null)
-  const [showGraph, setShowGraph] = useState(false)
-  const [expanded, setExpanded] = useState(new Set<string>())
+  const tree = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
   const data = useMemo(() => buildPaperFolderData(papers, collections), [papers, collections])
   const results = useMemo(() => searchReadPapers(papers, query), [papers, query])
@@ -61,18 +79,42 @@ export default function PaperFolderGraph({
   // its slot before history restoration measures the selected paper.
   useLayoutEffect(() => {
     const wide = window.matchMedia(wideGraph)
-    function layout() {
-      setShowGraph(wide.matches)
-      if (directory.current) directory.current.open = wide.matches
+    let frame = 0
+    function layout(event?: MediaQueryListEvent) {
+      // Never collapse the control being used when the layout changes.
+      const active = document.activeElement
+      const inGraph = !!root.current?.contains(active)
+      const inTree = !!tree.current?.contains(active)
+      const fromToggle =
+        wide.matches && active?.getAttribute("aria-controls") === "paper-folder-graph"
+      // Preserve a restored open graph on mount, but still adapt on rotation.
+      setShowGraph((open) => wide.matches || inGraph || (!event && open))
+      if (directory.current) directory.current.open = wide.matches || inTree
+      cancelAnimationFrame(frame)
+      if (!inGraph && !inTree && !fromToggle) return
+      frame = requestAnimationFrame(() => {
+        if (document.activeElement !== active && document.activeElement !== document.body) return
+        const target = fromToggle ? root.current?.querySelector("canvas") : active
+        if (!(target instanceof HTMLElement)) return
+        if (fromToggle) target.focus({ preventScroll: true })
+        target.scrollIntoView({ block: "center", behavior: "instant" })
+      })
     }
     layout()
     wide.addEventListener("change", layout)
-    return () => wide.removeEventListener("change", layout)
-  }, [])
+    return () => {
+      cancelAnimationFrame(frame)
+      wide.removeEventListener("change", layout)
+    }
+  }, [setShowGraph])
 
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0
   }, [query, folder])
+
+  useLayoutEffect(() => {
+    revealListFilter(tree.current)
+  }, [folder])
 
   const open = useEffectEvent((paper: LibraryPaper, target: HTMLElement) =>
     onOpen(paper, target, filtered),
@@ -102,7 +144,10 @@ export default function PaperFolderGraph({
           },
           (node, canvas) => {
             if (node?.tier !== "post") {
-              setFolder(node?.id.slice(2) ?? "")
+              const id = node?.id.slice(2) ?? ""
+              setFolder(id)
+              if (id)
+                setExpanded((previous) => new Set([...previous, ...folderPath(id, collections)]))
               return
             }
             const paper = papers.find((item) => item.id === node.postId)
@@ -119,20 +164,20 @@ export default function PaperFolderGraph({
       controller.current?.destroy()
       controller.current = null
     }
-  }, [data, papers, showGraph, setFolder])
+  }, [data, papers, collections, showGraph, setFolder, setExpanded])
 
   useEffect(() => {
     controller.current?.patchFilters({ query })
   }, [query])
 
-  // A paper link can leave the current folder while keeping this tab mounted.
+  // Same-page history changes the folder without clicking the tree again.
   useEffect(() => {
-    if (!folder) controller.current?.select(null)
+    controller.current?.select(folder ? `c:${folder}` : null)
   }, [folder])
 
   function selectFolder(id: string) {
     setFolder(id)
-    if (id) controller.current?.select(`c:${id}`)
+    if (id === folder) controller.current?.select(id ? `c:${id}` : null)
     if (id) setExpanded((previous) => new Set(previous).add(id))
     if (directory.current && !window.matchMedia(wideGraph).matches) {
       directory.current.open = false
@@ -153,6 +198,7 @@ export default function PaperFolderGraph({
             <button
               type="button"
               className={styles.expandFolder}
+              data-list-field={`branch-${collection.id}`}
               aria-label={`${expanded.has(collection.id) ? "收起" : "展开"}${collection.name}`}
               aria-expanded={expanded.has(collection.id)}
               onClick={() =>
@@ -176,6 +222,7 @@ export default function PaperFolderGraph({
           <button
             type="button"
             className={styles.folderName}
+            data-list-field={`folder-${collection.id}`}
             aria-pressed={folder === collection.id}
             onClick={() => selectFolder(collection.id)}
           >
@@ -200,6 +247,7 @@ export default function PaperFolderGraph({
       <button
         type="button"
         className={styles.graphToggle}
+        data-list-field="graph-toggle"
         aria-expanded={showGraph}
         aria-controls="paper-folder-graph"
         onClick={() => setShowGraph(!showGraph)}
@@ -210,6 +258,7 @@ export default function PaperFolderGraph({
         <div data-kg-surface className={styles.graphSurface}>
           <canvas
             data-kg-canvas
+            data-list-field="graph-canvas"
             tabIndex={0}
             role="application"
             aria-label="读过的论文文件夹关系图"
@@ -223,7 +272,11 @@ export default function PaperFolderGraph({
           </div>
         </div>
         <div className={styles.graphControls}>
-          <button type="button" onClick={() => controller.current?.resetView()}>
+          <button
+            type="button"
+            data-list-field="graph-reset"
+            onClick={() => controller.current?.resetView()}
+          >
             <RotateCcw size={15} aria-hidden />
             重置视图
           </button>
@@ -234,14 +287,69 @@ export default function PaperFolderGraph({
         </div>
       </div>
       <aside className={styles.folderPanel} aria-label="按文件夹浏览已读论文">
-        <details ref={directory} className={styles.folderDirectory}>
-          <summary>
+        <details
+          ref={directory}
+          className={styles.folderDirectory}
+          onToggle={() => revealListFilter(tree.current)}
+        >
+          <summary data-list-field="folders">
             文件夹 <span>{collections.length}</span>
           </summary>
-          <div className={styles.folderTree}>
+          <div
+            ref={tree}
+            data-list-filters
+            className={styles.folderTree}
+            onKeyDown={(event) => {
+              const target = event.target
+              if (
+                !(target instanceof HTMLButtonElement) ||
+                event.altKey ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                isCompositionKey(event.nativeEvent)
+              )
+                return
+              const key = event.key
+              if (key === "Escape" && directory.current) {
+                event.preventDefault()
+                directory.current.open = false
+                directory.current.querySelector("summary")?.focus()
+                return
+              }
+              if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(key))
+                return
+              event.preventDefault()
+              const item = target.closest("li")
+              const name = "button[aria-pressed]"
+              const row = item?.querySelector<HTMLButtonElement>(name) ?? target
+              let next: HTMLButtonElement | undefined | null
+              if (key === "ArrowLeft" || key === "ArrowRight") {
+                const toggle = item?.querySelector<HTMLButtonElement>(
+                  ":scope > div [aria-expanded]",
+                )
+                const open = key === "ArrowRight"
+                if (toggle && toggle.getAttribute("aria-expanded") !== String(open)) {
+                  toggle.click()
+                  return
+                }
+                const branch = open ? item?.querySelector("ul") : item?.parentElement?.closest("li")
+                next = branch?.querySelector(name)
+              } else {
+                const rows = Array.from(
+                  event.currentTarget.querySelectorAll<HTMLButtonElement>(name),
+                )
+                if (key === "Home") next = rows[0]
+                else if (key === "End") next = rows.at(-1)
+                else next = rows[rows.indexOf(row) + (key === "ArrowDown" ? 1 : -1)]
+              }
+              if (next) focusListRow(next, event.currentTarget)
+            }}
+          >
             <button
               type="button"
               className={styles.allFolders}
+              data-list-field="all-folders"
               aria-pressed={!folder}
               onClick={() => selectFolder("")}
             >
@@ -287,6 +395,7 @@ export default function PaperFolderGraph({
                 {folder && results.length > 0 && (
                   <button
                     className={styles.copy}
+                    data-list-field="all-folder-results"
                     type="button"
                     onClick={() => {
                       selectFolder("")

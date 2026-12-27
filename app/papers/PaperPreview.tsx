@@ -14,7 +14,7 @@ import { paperCitation, paperLinks, type LibraryPaper } from "@/lib/paper-librar
 import type { PaperReport } from "@/lib/papers"
 import { observeReadingOverflow, readingPanes } from "@/components/notes/article"
 import { isCompositionKey } from "@/lib/search"
-import { SCROLL_ROOT_ID } from "@/lib/page-scroll"
+import { SCROLL_ROOT_ID, scrollPreview } from "@/lib/page-scroll"
 import reading from "./PaperReports.module.css"
 import styles from "./PaperLibrary.module.css"
 
@@ -64,8 +64,17 @@ function CopyPaperText({ paper }: { paper: LibraryPaper }) {
       await navigator.clipboard.writeText(content)
       setAction((current) => (current === pending ? { ...pending, status: "copied" } : current))
     } catch {
+      // Scrolling into the report can leave keyboard focus on the copy button.
+      // A delayed denial must not pull the reader back to an offscreen field.
+      const pane = button.closest("article")?.getBoundingClientRect()
+      const rect = button.getBoundingClientRect()
       const fallback =
-        document.activeElement === focused ? { ...pending, status: "manual" as const } : null
+        document.activeElement === focused &&
+        pane &&
+        rect.bottom > pane.top &&
+        rect.top < pane.bottom
+          ? { ...pending, status: "manual" as const }
+          : null
       setAction((current) => (current === pending ? fallback : current))
     }
   }
@@ -109,8 +118,27 @@ function CopyPaperText({ paper }: { paper: LibraryPaper }) {
               if (event.key !== "Escape" || isCompositionKey(event.nativeEvent)) return
               event.preventDefault()
               event.stopPropagation()
+              const pane = action.button.closest("article")
+              const close = pane
+                ?.closest("dialog")
+                ?.querySelector<HTMLButtonElement>('button[aria-label="关闭论文预览"]')
               setAction(null)
-              action.button.focus()
+              if (
+                !pane ||
+                !close ||
+                event.currentTarget.getBoundingClientRect().bottom >=
+                  pane.getBoundingClientRect().top
+              ) {
+                action.button.focus()
+                return
+              }
+              // The dismissed field was above the current paragraph.
+              const remaining = pane.scrollHeight - pane.scrollTop
+              close.focus({ preventScroll: true })
+              requestAnimationFrame(() => {
+                if (pane.isConnected && document.activeElement === close)
+                  pane.scrollTop = pane.scrollHeight - remaining
+              })
             }}
           />
         </label>
@@ -142,6 +170,7 @@ export default function PaperPreview({
       {
         top: number
         width: number
+        height: number
         block: number
         fraction: number
         expanded: boolean[]
@@ -207,8 +236,8 @@ export default function PaperPreview({
       if (left && panes[i]) panes[i].scrollLeft = left
     })
 
-    // A different column width invalidates pixel offsets. Follow the same
-    // paragraph in both the active article and previously visited issues.
+    // A rotation or the disappearance of a manual copy field can move a
+    // paragraph. Reuse pixel offsets only while the layout is unchanged.
     let width = saved?.width ?? article.clientWidth
     const remember = () => {
       if (!width || width !== article.clientWidth) return
@@ -218,15 +247,18 @@ export default function PaperPreview({
       positions.set(id, {
         top: article.scrollTop,
         width,
+        height: article.scrollHeight,
         block,
         fraction: rect?.height ? Math.max(0, (line - rect.top) / rect.height) : 0,
         expanded: sections.map((entry) => entry.open),
       })
     }
     const reflow = () => {
-      if (!article.clientWidth || article.clientWidth === width) return
-      width = article.clientWidth
       const position = positions.get(id)
+      if (!article.clientWidth) return
+      if (article.clientWidth === width && (!position || article.scrollHeight === position.height))
+        return
+      width = article.clientWidth
       if (position?.top) {
         const rect = blocks[position.block]?.getBoundingClientRect()
         if (rect?.height)
@@ -294,18 +326,7 @@ export default function PaperPreview({
         // article. Leave native keys alone once focus has entered the text.
         if (!(event.target as HTMLElement).closest("header")) return
         const article = event.currentTarget.querySelector("article")
-        if (!article) return
-        const page = Math.max(40, article.clientHeight - 48)
-        let top = article.scrollTop
-        if (event.key === "Home") top = 0
-        else if (event.key === "End") top = article.scrollHeight
-        else if (event.key === "ArrowUp") top -= 40
-        else if (event.key === "ArrowDown") top += 40
-        else if (event.key === "PageUp") top -= page
-        else if (event.key === "PageDown") top += page
-        else return
-        event.preventDefault()
-        article.scrollTo({ top, behavior: "instant" })
+        if (article && scrollPreview(article, event.key)) event.preventDefault()
       }}
       onClick={(event) => {
         if (event.target === event.currentTarget) close()

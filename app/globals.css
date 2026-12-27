@@ -576,6 +576,10 @@ input[type="range"]::-webkit-slider-thumb {
   font-size: 18px;
 }
 @media (max-width: 570px) {
+  /* Leave room for a four-character folder name and its seal on small phones. */
+  .note-directory .journal-sketch {
+    max-width: max(76px, 100% - 12rem);
+  }
   .note-collection[data-compact="false"] > li {
     contain-intrinsic-block-size: auto 240px;
   }
@@ -584,6 +588,44 @@ input[type="range"]::-webkit-slider-thumb {
   }
   .note-collection[data-compact="true"] time {
     margin-bottom: 4px;
+  }
+}
+/* Keep a directory match or its recovery actions above the landscape fold. */
+@media (min-width: 550px) and (max-height: 500px) {
+  .note-directory {
+    padding-top: max(8px, var(--journal-start) - 30px);
+  }
+  .note-directory .journal-plate {
+    margin-top: 0;
+    padding-bottom: 4px;
+  }
+  .note-directory .journal-plate > div {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: 20px;
+  }
+  .note-directory .journal-heading {
+    margin-top: 0;
+  }
+  .note-directory .journal-title {
+    font-size: 30px;
+  }
+  .note-directory .journal-sketch {
+    width: 72px;
+    margin-right: 0;
+  }
+  .note-directory > nav {
+    margin-top: 0;
+    padding-bottom: 0;
+  }
+  [data-collection-filters] {
+    margin-block: 8px;
+    column-gap: 12px;
+  }
+  .note-collection > li > a,
+  .note-collection:empty + p {
+    padding-block: 8px;
   }
 }
 .note-native-shell [data-note-match] {
@@ -697,6 +739,9 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 @media (max-width: 359px) {
+  .reading-tools .reader-chapter {
+    gap: 4px;
+  }
   .reading-tools:has(.reader-matches[data-single]) [data-percent] {
     display: none;
   }
@@ -710,7 +755,7 @@ input[type="range"]::-webkit-slider-thumb {
   transform: translateY(-50%);
   margin-inline: auto;
   width: min(460px, 100% - 24px);
-  max-height: min(100dvh - 36px, 680px);
+  max-height: min(var(--outline-height, 100dvh) - 36px, 680px);
   padding: 0 12px 12px;
   scroll-padding-top: 52px;
   overscroll-behavior: contain;
@@ -772,6 +817,30 @@ input[type="range"]::-webkit-slider-thumb {
 #reader-outline:has(.outline-search) {
   scroll-padding-top: 104px;
 }
+#reader-outline[data-compact] {
+  max-height: calc(var(--outline-height) - 12px);
+  scroll-padding-top: 52px;
+}
+#reader-outline[data-compact] .reader-outline-head {
+  z-index: 2;
+  height: 0;
+  margin: 0;
+  border: 0;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+#reader-outline[data-compact] .reader-outline-head strong {
+  display: none;
+}
+#reader-outline[data-compact] .outline-search {
+  top: 0;
+  padding-right: 48px;
+  margin-bottom: 4px;
+}
+.note-native-shell aside > div:has(.outline-search) {
+  /* Allow for the sidebar inset and sticky search field. */
+  scroll-padding-top: 64px;
+}
 #reader-outline [data-outline] a {
   padding: 10px 8px;
   min-height: 44px;
@@ -782,7 +851,7 @@ input[type="range"]::-webkit-slider-thumb {
   background: var(--core-selected);
   color: var(--journal-rust);
 }
-.reading-tools button:disabled {
+.reading-tools button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.4;
   cursor: default;
 }
@@ -1306,6 +1375,15 @@ html:has(.reading-tools dialog[open]),
   .anime-filters label {
     min-width: 160px;
   }
+  .anime-filters select {
+    width: 104px;
+  }
+  .anime-filters + .anime-empty {
+    padding: 6px 10px;
+  }
+  .anime-filters + .anime-empty > svg {
+    display: none;
+  }
   #watched section > div:has(h3) {
     margin-bottom: 6px;
   }
@@ -1340,6 +1418,9 @@ html:has(.reading-tools dialog[open]),
   }
 }
 @media (min-width: 550px) and (max-width: 639px) and (max-height: 500px) {
+  .anime-posters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
   .anime-masthead .journal-sketch {
     display: none;
   }
@@ -1380,6 +1461,18 @@ html:has(.reading-tools dialog[open]),
   font:
     italic 12px Georgia,
     serif;
+}
+/* Leave room for the rating ribbon. Compact results already show the full
+   title next to the print, so the smallest covers only need a date or id. */
+@container (max-width: 82px) {
+  #watched .anime-print strong {
+    -webkit-line-clamp: 2;
+  }
+}
+@container (max-width: 68px) {
+  #watched .anime-print strong {
+    display: none;
+  }
 }
 .anime-print svg {
   position: absolute;

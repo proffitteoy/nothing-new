@@ -1,4 +1,4 @@
-import { rememberOffset, scrollOffset } from "@/lib/page-scroll"
+import { rememberOffset, savedPosition, scrollOffset } from "@/lib/page-scroll"
 
 // Work on a copy. Changing the live Range would move the reader's selection.
 function copyMath(event: ClipboardEvent, article: HTMLElement) {
@@ -50,6 +50,8 @@ function copyMath(event: ClipboardEvent, article: HTMLElement) {
     else br.replaceWith("\n")
   }
   for (const cell of copy.querySelectorAll("td + td, th + th")) cell.before("\t")
+  // Quartz emits adjacent rows without whitespace, including at the header boundary.
+  for (const row of copy.querySelectorAll("tr")) row.after("\n")
   event.clipboardData.setData("text/plain", copy.textContent.replace(/^\n+|\n+$/g, ""))
   event.preventDefault()
 }
@@ -99,6 +101,16 @@ export function observeReadingOverflow(article: HTMLElement) {
   return { panes, disconnect: () => observer.disconnect() }
 }
 
+export function restoreCodeWrapping(article: HTMLElement) {
+  const wrapped = savedPosition()?.wrappedCode
+  article.querySelectorAll("pre > code").forEach((code, index) => {
+    const enabled = wrapped?.has(index) ?? false
+    code.toggleAttribute("data-wrap", enabled)
+    const button = code.previousElementSibling?.querySelector("[aria-pressed]")
+    button?.setAttribute("aria-pressed", String(enabled))
+  })
+}
+
 // Keep controls inside each pre so the block positions used by reading history
 // remain stable for both plain and syntax-highlighted Markdown fences.
 export function enhanceArticle(article: HTMLElement) {
@@ -108,17 +120,33 @@ export function enhanceArticle(article: HTMLElement) {
   // Keep only the ordinal and offset, never a DOM node from a previous page.
   const rememberPane = (event: Event) => {
     const pane = event.target
-    if (!(pane instanceof HTMLElement)) return
+    // Wrapping forces scrollLeft to zero without a deliberate move to the first column.
+    if (!(pane instanceof HTMLElement) || pane.hasAttribute("data-wrap")) return
     const index = observer.panes.indexOf(pane)
     if (index < 0) return
+    // A wider layout can force the browser to clamp the offset to the new end.
+    const end = pane.scrollWidth - pane.clientWidth
+    if (pane.scrollLeft >= end - 1 && (savedPosition()?.horizontal?.get(index) ?? 0) > end) return
     const entry = rememberOffset(scrollOffset())
     if (pane.scrollLeft) {
       entry.horizontal ??= new Map()
       entry.horizontal.set(index, pane.scrollLeft)
     } else entry.horizontal?.delete(index)
   }
+  const restoreColumns = () => {
+    savedPosition()?.horizontal?.forEach((left, index) => {
+      const pane = observer.panes[index]
+      if (pane && !pane.hasAttribute("data-wrap") && pane.scrollLeft < left) pane.scrollLeft = left
+    })
+  }
   article.addEventListener("scroll", rememberPane, true)
-  const bars = Array.from(article.querySelectorAll<HTMLElement>("pre > code")).map((code) => {
+  window.addEventListener("resize", restoreColumns)
+  // All code blocks on the page share a single clipboard.
+  let request = 0
+  let timer = 0
+  let lastButton: HTMLButtonElement | undefined
+  const codes = article.querySelectorAll<HTMLElement>("pre > code")
+  const bars = Array.from(codes, (code, index) => {
     const bar = document.createElement("span")
     bar.dataset.codeTools = code.dataset.language || "text"
     const wrap = document.createElement("button")
@@ -128,19 +156,33 @@ export function enhanceArticle(article: HTMLElement) {
     wrap.onclick = () => {
       const active = code.toggleAttribute("data-wrap")
       wrap.setAttribute("aria-pressed", String(active))
+      const entry = rememberOffset(scrollOffset())
+      if (active) {
+        entry.wrappedCode ??= new Set()
+        entry.wrappedCode.add(index)
+      } else {
+        entry.wrappedCode?.delete(index)
+        code.scrollLeft = entry.horizontal?.get(observer.panes.indexOf(code)) ?? 0
+      }
     }
     const button = document.createElement("button")
     button.type = "button"
     button.textContent = "复制"
     button.setAttribute("aria-live", "polite")
-    let timer = 0
     button.onclick = async () => {
+      const attempt = ++request
+      const focused = document.activeElement
+      window.clearTimeout(timer)
+      if (lastButton && lastButton !== button) lastButton.textContent = "复制"
+      lastButton = button
+      button.textContent = "复制"
       try {
         await navigator.clipboard.writeText(code.textContent ?? "")
-        if (!button.isConnected) return
+        if (!button.isConnected || attempt !== request) return
         button.textContent = "已复制"
       } catch {
-        if (!button.isConnected) return
+        // Permission can resolve after another copy or while editing a search.
+        if (!button.isConnected || attempt !== request || document.activeElement !== focused) return
         const range = document.createRange()
         range.selectNodeContents(code)
         const selection = window.getSelection()
@@ -148,7 +190,6 @@ export function enhanceArticle(article: HTMLElement) {
         selection?.addRange(range)
         button.textContent = "请手动复制"
       }
-      window.clearTimeout(timer)
       timer = window.setTimeout(() => {
         button.textContent = "复制"
       }, 2400)
@@ -156,14 +197,16 @@ export function enhanceArticle(article: HTMLElement) {
     bar.append(wrap, button)
     code.before(bar)
     return () => {
-      window.clearTimeout(timer)
       code.removeAttribute("data-wrap")
       bar.remove()
     }
   })
+  if (savedPosition()?.wrappedCode?.size) restoreCodeWrapping(article)
   return () => {
+    window.clearTimeout(timer)
     document.removeEventListener("copy", copy)
     article.removeEventListener("scroll", rememberPane, true)
+    window.removeEventListener("resize", restoreColumns)
     observer.disconnect()
     bars.forEach((remove) => remove())
   }

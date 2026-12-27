@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import {
   BookOpen,
   Columns2,
@@ -25,23 +25,70 @@ import { pageScroller, rememberReadingBlock, SCROLL_ROOT_ID } from "@/lib/page-s
 import NoteViewer from "./NoteViewer"
 import { enhanceArticle } from "./article"
 import { readingBounds, readingMarker, saveTrail } from "@/lib/notes/reading"
-import { foldSearchText, isCompositionKey, searchTerms } from "@/lib/search"
+import {
+  foldSearchText,
+  isCompositionKey,
+  searchTerms,
+  siteSearchLink,
+  wikiLink,
+} from "@/lib/search"
 import type { NoteTocEntry } from "@/lib/notes/types"
 
-export function NoteOutline({ entries }: { entries: NoteTocEntry[] }) {
+function showCurrentChapter(pane: HTMLElement) {
+  const link = pane.querySelector<HTMLElement>('[data-outline] a[aria-current="location"]')
+  const top = parseFloat(getComputedStyle(pane).scrollPaddingTop) || 0
+  pane.scrollTop = link ? link.offsetTop - Math.max(top, pane.clientHeight / 3) : 0
+}
+
+export function NoteOutline({
+  entries,
+  route,
+  title,
+}: {
+  entries: NoteTocEntry[]
+  route: string
+  title: string
+}) {
   const field = useRef<HTMLInputElement>(null)
+  const outline = useRef<HTMLOListElement>(null)
+  const [overflow, setOverflow] = useState(false)
   const [query, setQuery] = useState("")
   const terms = searchTerms(query)
+  const phrase = terms.join(" ")
+  const wiki = wikiLink(phrase)
+  const sameNote =
+    !wiki?.note ||
+    foldSearchText(title) === wiki.note ||
+    foldSearchText(route).endsWith(wiki.suffix)
+  const link = siteSearchLink(query)
+  const hash = link?.route === route ? link.hash : query.trim().startsWith("#") ? query.trim() : ""
+  let chapter = ""
+  if (hash) {
+    try {
+      chapter = decodeURIComponent(hash.slice(1))
+    } catch {
+      // A partial escape during typing is still a text query.
+    }
+  }
   const parents: string[] = []
   // Repeated headings such as “工程应用” are distinct under different chapters.
   // A parent term can narrow a match, but should not return the entire subtree.
   const paths = terms.length
-    ? entries.map(({ text, depth }) => {
+    ? entries.map(({ text, depth, slug }) => {
         parents.length = depth
         const path = parents.filter(Boolean).join(" / ")
         parents.push(text)
+        if (chapter) return slug === chapter ? path : null
         const label = foldSearchText(text)
         const group = foldSearchText(path)
+        if (wiki)
+          return sameNote &&
+            (wiki.path === label ||
+              wiki.path === group + " / " + label ||
+              wiki.heading === foldSearchText(slug))
+            ? path
+            : null
+        if (group && phrase === group + " / " + label) return path
         return terms.some((t) => label.includes(t)) &&
           terms.every((t) => label.includes(t) || group.includes(t))
           ? path
@@ -49,19 +96,59 @@ export function NoteOutline({ entries }: { entries: NoteTocEntry[] }) {
       })
     : []
   const count = paths.filter((path) => path !== null).length
+  useLayoutEffect(() => {
+    // Clearing the filter unhides the current chapter in this render.
+    if (!field.current || document.activeElement !== field.current) return
+    const pane = field.current.closest<HTMLElement>("#reader-outline,aside > div")
+    if (!pane) return
+    if (query) pane.scrollTop = 0
+    else showCurrentChapter(pane)
+  }, [query])
   useEffect(() => {
-    const menu = field.current?.closest("[popover]")
-    if (!menu) return
-    const reset = () => {
-      if (!menu.matches(":popover-open")) setQuery("")
+    const menu = outline.current?.closest<HTMLElement>("[popover]")
+    if (!menu || entries.length <= 5) return
+    const viewport = window.visualViewport
+    // Phone keyboards can pan the visual viewport without resizing the page.
+    const fit = () => {
+      if (!viewport || viewport.scale !== 1) return
+      menu.style.top = viewport.offsetTop + viewport.height / 2 + "px"
+      menu.style.setProperty("--outline-height", viewport.height + "px")
+      menu.toggleAttribute("data-compact", viewport.height < 260)
+      const active = document.activeElement
+      if (active instanceof HTMLAnchorElement && menu.contains(active))
+        active.scrollIntoView({ block: "nearest", behavior: "instant" })
+      // Wrapping and short screens can make even a medium outline scroll.
+      // Keep the field until close, including when a filter leaves one link.
+      if (entries.length <= 14 && menu.scrollHeight > menu.clientHeight + 1) setOverflow(true)
     }
-    menu.addEventListener("toggle", reset)
-    return () => menu.removeEventListener("toggle", reset)
-  }, [])
+    const release = () => {
+      viewport?.removeEventListener("resize", fit)
+      viewport?.removeEventListener("scroll", fit)
+      menu.style.removeProperty("top")
+      menu.style.removeProperty("--outline-height")
+      menu.removeAttribute("data-compact")
+    }
+    const toggle = () => {
+      if (menu.matches(":popover-open")) {
+        fit()
+        viewport?.addEventListener("resize", fit)
+        viewport?.addEventListener("scroll", fit)
+      } else {
+        release()
+        setQuery("")
+        setOverflow(false)
+      }
+    }
+    menu.addEventListener("toggle", toggle)
+    return () => {
+      release()
+      menu.removeEventListener("toggle", toggle)
+    }
+  }, [entries.length])
   return (
     <>
       {/* Fourteen 46px links fit in the largest outline. */}
-      {entries.length > 14 && (
+      {(entries.length > 14 || overflow) && (
         <div className="outline-search">
           <Search size={16} aria-hidden />
           <input
@@ -71,10 +158,7 @@ export function NoteOutline({ entries }: { entries: NoteTocEntry[] }) {
             autoComplete="off"
             placeholder="查找章节"
             value={query}
-            onChange={(event) => {
-              setQuery(event.target.value)
-              event.target.closest("#reader-outline,aside > div")?.scrollTo(0, 0)
-            }}
+            onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               if (
                 isCompositionKey(event.nativeEvent) ||
@@ -105,8 +189,39 @@ export function NoteOutline({ entries }: { entries: NoteTocEntry[] }) {
         </div>
       )}
       <ol
+        ref={outline}
         data-outline
         className="space-y-2 text-sm leading-6 text-[var(--site-muted)] [overflow-wrap:anywhere]"
+        onKeyDown={(event) => {
+          if (
+            !(event.target instanceof HTMLAnchorElement) ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            isCompositionKey(event.nativeEvent)
+          )
+            return
+          if (event.key === "Escape" && field.current) {
+            event.preventDefault()
+            field.current.focus({ preventScroll: true })
+            return
+          }
+          if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
+          const links = Array.from(
+            event.currentTarget.querySelectorAll<HTMLAnchorElement>("li:not([hidden]) a"),
+          )
+          const index = links.indexOf(event.target)
+          let next = index + (event.key === "ArrowDown" ? 1 : -1)
+          if (event.key === "Home") next = 0
+          if (event.key === "End") next = links.length - 1
+          event.preventDefault()
+          const link = links[next]
+          if (link) {
+            link.focus({ preventScroll: true })
+            link.scrollIntoView({ block: "nearest", behavior: "instant" })
+          } else field.current?.focus({ preventScroll: true })
+        }}
       >
         {entries.map((entry, i) => (
           <li
@@ -117,7 +232,13 @@ export function NoteOutline({ entries }: { entries: NoteTocEntry[] }) {
             <a
               className="hover:text-[var(--site-accent)] hover:underline"
               href={`#${entry.slug}`}
-              aria-label={entry.mathHtml ? entry.text : undefined}
+              aria-label={
+                entry.parent
+                  ? entry.parent + " / " + entry.text
+                  : entry.mathHtml
+                    ? entry.text
+                    : undefined
+              }
             >
               {paths[i] && <small className="outline-parent">{paths[i]}</small>}
               {entry.mathHtml ? (
@@ -164,9 +285,11 @@ export default function ReadingTools({ route, children }: { route: string; child
   const [size, setSize] = useState(0)
   const [copied, setCopied] = useState(false)
   const [manual, setManual] = useState("")
+  const copyRequest = useRef(0)
   const anchor = useRef("")
   const line = useRef<{ element: Element; fraction: number } | undefined>(undefined)
   const timer = useRef(0)
+  const copyButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const article = tools.current
       ?.closest(".note-native-shell")
@@ -176,15 +299,38 @@ export default function ReadingTools({ route, children }: { route: string; child
   function change(next: boolean, step: number) {
     const shell = tools.current?.closest<HTMLElement>(".note-native-shell")
     if (!shell) return
+    const leavingFocus = !next && shell.hasAttribute("data-reading")
     shell.toggleAttribute("data-reading", next)
     shell.style.setProperty("--reader-size", step + "px")
     alignLine(line.current)
+    if (leavingFocus) {
+      // A chapter may have changed while the sidebar had no layout.
+      const pane = shell.querySelector("aside [data-outline]")?.closest<HTMLElement>("aside>div")
+      if (
+        pane?.clientHeight &&
+        !pane.querySelector(".outline-search input:not(:placeholder-shown)")
+      )
+        showCurrentChapter(pane)
+    }
     setFocus(next)
     setSize(step)
     try {
       sessionStorage.setItem("journal-type", String(step))
     } catch {}
   }
+  // Restore the type size before the scroll manager aligns a deep link.
+  // A late reflow can otherwise move the chapter several screens away.
+  useLayoutEffect(() => {
+    const shell = tools.current!.closest<HTMLElement>(".note-native-shell")!
+    try {
+      const step = Number(sessionStorage.getItem("journal-type"))
+      if ([-2, 2, 4, 6].includes(step)) {
+        shell.style.setProperty("--reader-size", step + "px")
+        const frame = requestAnimationFrame(() => setSize(step))
+        return () => cancelAnimationFrame(frame)
+      }
+    } catch {}
+  }, [route])
   useEffect(() => {
     const shell = tools.current!.closest<HTMLElement>(".note-native-shell")!
     const article = shell.querySelector<HTMLElement>("#main-content")!
@@ -251,10 +397,23 @@ export default function ReadingTools({ route, children }: { route: string; child
       anchor.current = heading?.id ?? ""
       if (active !== anchor.current) {
         active = anchor.current
-        const name = tools.current?.querySelector("[data-section]")
+        // A pending permission or a selected fallback URL belongs to the
+        // previous chapter, even if the reader scrolls back to it later.
+        copyRequest.current++
+        if (tools.current?.querySelector(":scope > input:focus"))
+          copyButton.current?.focus({ preventScroll: true })
+        if (timer.current) {
+          window.clearTimeout(timer.current)
+          timer.current = 0
+          setCopied(false)
+        }
+        const name = tools.current?.querySelector<HTMLElement>("[data-section]")
         const outline = heading && links.find((link) => link.getAttribute("href") === "#" + active)
         label = outline?.getAttribute("aria-label") ?? (heading ? chapterLabel(heading) : "")
-        if (name) name.textContent = label || (children ? "本页目录" : "")
+        if (name) {
+          name.textContent = label || (children ? "本页目录" : "")
+          name.title = label
+        }
         for (const link of links) {
           if (link.getAttribute("href") === "#" + active) {
             link.setAttribute("aria-current", "location")
@@ -265,8 +424,9 @@ export default function ReadingTools({ route, children }: { route: string; child
               !pane.querySelector(".outline-search input:not(:placeholder-shown)")
             ) {
               const delta = link.getBoundingClientRect().top - pane.getBoundingClientRect().top
-              if (delta < 0 || delta > pane.clientHeight - link.offsetHeight)
-                pane.scrollTop += delta - 32
+              const top = parseFloat(getComputedStyle(pane).scrollPaddingTop) || 0
+              if (delta < top || delta > pane.clientHeight - link.offsetHeight)
+                pane.scrollTop += delta - Math.max(top, pane.clientHeight / 3)
             }
           } else link.removeAttribute("aria-current")
         }
@@ -277,7 +437,9 @@ export default function ReadingTools({ route, children }: { route: string; child
       const settled = movement !== "scroll"
       movement = ""
       window.clearTimeout(saveTimer)
-      if (rect.top < 0 && !document.querySelector("dialog[open]")) {
+      // A leaving route can report a zero-size article. Only save when the
+      // reading line is actually inside this article, including its first block.
+      if (rect.top < marker && rect.bottom > marker && !document.querySelector("dialog[open]")) {
         const current = anchor.current
         // Long sections can span many screens. Keep only a block-relative
         // position when scrolling settles, never paragraph text.
@@ -305,13 +467,6 @@ export default function ReadingTools({ route, children }: { route: string; child
       movement = event.type
       refresh()
     }
-    try {
-      const step = Number(sessionStorage.getItem("journal-type"))
-      if ([-2, 2, 4, 6].includes(step)) {
-        shell.style.setProperty("--reader-size", step + "px")
-        requestAnimationFrame(() => setSize(step))
-      }
-    } catch {}
     const observer = new ResizeObserver(refresh)
     observer.observe(article)
     root.addEventListener("scroll", track, { passive: true })
@@ -364,19 +519,28 @@ export default function ReadingTools({ route, children }: { route: string; child
     return () => window.removeEventListener("keydown", navigate)
   }, [focus, size, match])
   async function copy() {
+    const request = ++copyRequest.current
     const focused = document.activeElement
     const chapter = anchor.current
     const url = new URL(location.href)
     url.hash = chapter
     try {
       await navigator.clipboard.writeText(url.href)
-      if (!tools.current || chapter !== anchor.current) return
+      if (request !== copyRequest.current || !tools.current || chapter !== anchor.current) return
       setCopied(true)
       window.clearTimeout(timer.current)
-      timer.current = window.setTimeout(() => setCopied(false), 1800)
+      timer.current = window.setTimeout(() => {
+        timer.current = 0
+        setCopied(false)
+      }, 1800)
     } catch {
       // Clipboard permission can settle after the reader opens another tool.
-      if (focused !== document.activeElement || chapter !== anchor.current) return
+      if (
+        request !== copyRequest.current ||
+        focused !== document.activeElement ||
+        chapter !== anchor.current
+      )
+        return
       setCopied(false)
       setManual(url.href)
     }
@@ -391,21 +555,20 @@ export default function ReadingTools({ route, children }: { route: string; child
             className="reader-chapter"
             popoverTarget="reader-outline"
             aria-label="本页目录"
+            aria-describedby="reading-section"
             title="本页目录"
           >
             <List size={17} aria-hidden />
-            <span data-section>本页目录</span>
+            <span id="reading-section" data-section>
+              本页目录
+            </span>
           </button>
           <nav
             id="reader-outline"
             aria-label="本页目录"
             popover="auto"
             onToggle={(event) => {
-              if (event.newState !== "open") return
-              const pane = event.currentTarget
-              const link = pane.querySelector<HTMLElement>('[aria-current="location"]')
-              const top = pane.querySelector(".outline-search") ? 104 : 52
-              pane.scrollTop = link ? link.offsetTop - Math.max(top, pane.clientHeight / 3) : 0
+              if (event.newState === "open") showCurrentChapter(event.currentTarget)
             }}
             onClick={(event) => {
               if ((event.target as Element).closest("a")) event.currentTarget.hidePopover()
@@ -447,9 +610,9 @@ export default function ReadingTools({ route, children }: { route: string; child
       <div id="reader-type" popover="auto">
         <button
           type="button"
-          disabled={size <= -2}
+          aria-disabled={size <= -2}
           aria-label="减小字号"
-          onClick={() => change(focus, size - 2)}
+          onClick={() => size > -2 && change(focus, size - 2)}
         >
           <Minus size={15} />
         </button>
@@ -458,14 +621,15 @@ export default function ReadingTools({ route, children }: { route: string; child
         </button>
         <button
           type="button"
-          disabled={size >= 6}
+          aria-disabled={size >= 6}
           aria-label="放大字号"
-          onClick={() => change(focus, size + 2)}
+          onClick={() => size < 6 && change(focus, size + 2)}
         >
           <Plus size={15} />
         </button>
       </div>
       <button
+        ref={copyButton}
         type="button"
         aria-label={copied ? "已复制" : "复制当前章节链接"}
         title="复制当前章节链接"
@@ -523,7 +687,7 @@ export default function ReadingTools({ route, children }: { route: string; child
             if (event.key !== "Escape" || isCompositionKey(event.nativeEvent)) return
             event.preventDefault()
             event.stopPropagation()
-            tools.current?.querySelector<HTMLButtonElement>('[title="复制当前章节链接"]')?.focus()
+            copyButton.current?.focus({ preventScroll: true })
           }}
           ref={(node) => node?.select()}
           onBlur={() => setManual("")}

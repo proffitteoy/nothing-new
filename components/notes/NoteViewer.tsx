@@ -3,9 +3,25 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight, Crosshair, Minus, Plus, Sigma, X } from "lucide-react"
 import { isCompositionKey } from "@/lib/search"
+import { scrollPreview } from "@/lib/page-scroll"
 import styles from "./NoteViewer.module.css"
 
 type Preview = { items: HTMLElement[]; index: number }
+
+// Keep this ref stable. Zooming must not reselect the link or steal focus.
+function selectLink(field: HTMLTextAreaElement | null) {
+  field?.select()
+}
+
+function previewCenter(frame: HTMLElement) {
+  const { clientWidth: width, clientHeight: height } = frame
+  return {
+    width,
+    height,
+    x: (frame.scrollLeft + width / 2) / frame.scrollWidth,
+    y: (frame.scrollTop + height / 2) / frame.scrollHeight,
+  }
+}
 
 // All formulas share one keyboard entry point. A long note can contain hundreds
 // of inline symbols, so tabbing through them individually would trap the reader.
@@ -42,10 +58,22 @@ export default function NoteViewer() {
   const dialog = useRef<HTMLDialogElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const source = useRef<HTMLTextAreaElement>(null)
+  const copyLink = useRef<HTMLButtonElement>(null)
+  const copyTex = useRef<HTMLButtonElement>(null)
+  const retry = useRef<HTMLButtonElement>(null)
+  const [failed, setFailed] = useState(false)
+  const [thumbnail, setThumbnail] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [zoom, setZoom] = useState(0)
+  const [fittedZoom, setFittedZoom] = useState(1)
+  // A tall board can already fit at less than 10% in landscape.
+  const minimum = Math.min(0.1, fittedZoom)
+  const atMinimum = (zoom || fittedZoom) <= minimum
+  const views = useRef(new Map<number, { zoom: number; x: number; y: number }>())
   const [status, setStatus] = useState("")
   const [manual, setManual] = useState("")
+  const copyRequest = useRef(0)
   const item = preview?.items[preview.index]
   const original = item?.dataset.original
   const anchor = original ? item.id : item?.closest(".katex-display")?.id
@@ -111,38 +139,61 @@ export default function NoteViewer() {
     const panel = dialog.current!
     if (!panel.open) panel.showModal()
     const frame = stage.current!
-    const content = item.cloneNode(true) as HTMLElement
+    // A cloned responsive image can retain the previous srcset density even
+    // after removing srcset, so the same original changes size on rotation.
+    const content = original ? new Image() : (item.cloneNode(true) as HTMLElement)
     for (const attr of ["id", "role", "tabindex", "aria-haspopup", "aria-label", "data-note-match"])
       content.removeAttribute(attr)
     if (content instanceof HTMLImageElement && original) {
-      content.removeAttribute("srcset")
-      content.removeAttribute("sizes")
-      content.loading = "eager"
+      content.alt = (item as HTMLImageElement).alt
+      content.decoding = "async"
       content.draggable = false
+      const image = item as HTMLImageElement
+      let usingFallback = false
       content.onerror = () => {
-        content.onerror = null
-        content.src = (item as HTMLImageElement).currentSrc
-        setStatus("原图加载失败，已切回正文图片")
+        // A lazy thumbnail can still be waiting for its first request on open.
+        const fallback = image.currentSrc || image.src
+        if (!usingFallback && fallback && fallback !== content.src) {
+          usingFallback = true
+          content.src = fallback
+          return
+        }
+        content.hidden = true
+        setFailed(true)
+      }
+      content.onload = () => {
+        setThumbnail(usingFallback)
+        if (retry.current && document.activeElement === retry.current) frame.focus()
+        setFailed(false)
       }
       content.src = original
     }
     frame.replaceChildren(content)
     frame.scrollTo({ left: 0, top: 0, behavior: "instant" })
     return () => {
-      if (content instanceof HTMLImageElement) content.onerror = null
+      if (content instanceof HTMLImageElement) content.onload = content.onerror = null
       content.remove()
     }
-  }, [item, original])
+  }, [item, original, attempt])
 
   useLayoutEffect(() => {
     const frame = stage.current
     const content = frame?.firstElementChild as HTMLElement | undefined
-    if (!frame || !content || !item) return
+    if (!frame || !content || !item || !preview) return
+    const index = preview.index
+    const trackPan = zoom && content instanceof HTMLImageElement
+    let center = previewCenter(frame)
+    const pan = () => {
+      // A rotation can clamp the scroll offset before ResizeObserver runs.
+      if (center.width === frame.clientWidth && center.height === frame.clientHeight)
+        center = previewCenter(frame)
+    }
     const resize = () => {
       // Wrap at TeX breakpoints before scaling. Keep this width independent
       // of zoom, so enlarging the formula doesn't rearrange its lines.
       if (!(content instanceof HTMLImageElement))
         frame.style.setProperty("--formula-width", frame.clientWidth - 24 + "px")
+      if (content instanceof HTMLImageElement && !content.naturalWidth) return
       const width = content.offsetWidth
       if (!width) return
       const fit = Math.min(
@@ -150,36 +201,66 @@ export default function NoteViewer() {
         (frame.clientWidth - 24) / width,
         (frame.clientHeight - 24) / content.offsetHeight,
       )
+      setFittedZoom(fit)
       const next = zoom || fit
-      if (Number(content.style.zoom) === next) return
-      // Keep the same part of a board in view while zooming, even after a pan.
-      const x = (frame.scrollLeft + frame.clientWidth / 2) / frame.scrollWidth
-      const y = (frame.scrollTop + frame.clientHeight / 2) / frame.scrollHeight
+      const saved = views.current.get(index)
+      if (!saved && !trackPan && Number(content.style.zoom) === next) return
       content.style.setProperty("zoom", String(next))
-      if (zoom && content instanceof HTMLImageElement) {
+      if (saved || trackPan) {
+        const { x, y } = saved ?? center
         frame.scrollTo({
           left: x * frame.scrollWidth - frame.clientWidth / 2,
           top: y * frame.scrollHeight - frame.clientHeight / 2,
           behavior: "instant",
         })
+        center = previewCenter(frame)
+        views.current.delete(index)
       }
     }
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(frame)
     observer.observe(content)
-    return () => observer.disconnect()
-  }, [zoom, item])
+    if (trackPan) frame.addEventListener("scroll", pan)
+    return () => {
+      observer.disconnect()
+      frame.removeEventListener("scroll", pan)
+    }
+  }, [zoom, item, preview, attempt])
 
+  // The native close event is queued and can arrive after a rapid reopen.
+  function close() {
+    dialog.current?.close()
+    views.current.clear()
+    setThumbnail(false)
+    setFailed(false)
+    setPreview(null)
+    setZoom(0)
+    setStatus("")
+    setManual("")
+  }
   function scale(factor: number) {
-    const current = Number((stage.current?.firstElementChild as HTMLElement)?.style.zoom) || 1
-    setZoom(Math.min(4, Math.max(0.1, current * factor)))
+    if (factor < 1 && atMinimum) return
+    setZoom(Math.min(4, Math.max(minimum, (zoom || fittedZoom) * factor)))
   }
   function move(step: number) {
     if (!preview || !preview.items[preview.index + step]) return
+    // Inline formulas have no link button. Keep the next key press in the dialog.
+    if (
+      document.activeElement === copyLink.current &&
+      !preview.items[preview.index + step].closest(".katex-display")?.id
+    )
+      copyTex.current?.focus({ preventScroll: true })
+    // Remember each enlarged detail only while comparing items in this dialog.
+    const frame = stage.current
+    if (zoom && frame && !views.current.has(preview.index)) {
+      views.current.set(preview.index, { zoom, ...previewCenter(frame) })
+    }
     setStatus("")
     setManual("")
-    setZoom(0)
+    setZoom(views.current.get(preview.index + step)?.zoom ?? 0)
+    setThumbnail(false)
+    setFailed(false)
     setPreview({ items: preview.items, index: preview.index + step })
   }
   async function copy(link: boolean) {
@@ -189,13 +270,17 @@ export default function NoteViewer() {
     url.hash = anchor ?? ""
     const value = link ? url.href : tex
     if (!value) return
+    // The link and TeX buttons share a status, even for overlapping requests.
+    const request = ++copyRequest.current
+    const current = () =>
+      request === copyRequest.current && stage.current?.firstElementChild === content
     setManual("")
     setStatus("")
     try {
       await navigator.clipboard.writeText(value)
-      if (stage.current?.firstElementChild === content) setStatus(link ? "链接已复制" : "已复制")
+      if (current()) setStatus(link ? "链接已复制" : "已复制")
     } catch {
-      if (stage.current?.firstElementChild !== content || document.activeElement !== focused) return
+      if (!current() || document.activeElement !== focused) return
       if (link) setManual(value)
       else {
         source.current?.focus()
@@ -222,13 +307,11 @@ export default function NoteViewer() {
         ref={dialog}
         aria-label={original ? "查看插图" : "查看公式"}
         onClick={(event) => {
-          if (event.target === event.currentTarget) event.currentTarget.close()
+          if (event.target === event.currentTarget) close()
         }}
-        onClose={() => {
-          setPreview(null)
-          setZoom(0)
-          setStatus("")
-          setManual("")
+        onCancel={(event) => {
+          event.preventDefault()
+          close()
         }}
         onKeyDown={(event) => {
           if (
@@ -238,12 +321,15 @@ export default function NoteViewer() {
               stage.current.scrollWidth > stage.current.clientWidth) ||
             event.altKey ||
             event.metaKey ||
+            event.shiftKey ||
             event.ctrlKey
           )
             return
           if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
             event.preventDefault()
             move(event.key === "ArrowLeft" ? -1 : 1)
+          } else if (stage.current && event.target !== stage.current && zoom) {
+            if (scrollPreview(stage.current, event.key)) event.preventDefault()
           }
         }}
       >
@@ -251,7 +337,8 @@ export default function NoteViewer() {
           <div className={styles.sheet}>
             <div className={styles.bar}>
               <strong aria-live="polite">
-                {original ? "插图" : "公式"}　{preview.index + 1} / {preview.items.length}
+                {original ? (thumbnail ? "正文图片" : "插图") : "公式"}　{preview.index + 1} /{" "}
+                {preview.items.length}
               </strong>
               <button
                 type="button"
@@ -269,7 +356,7 @@ export default function NoteViewer() {
               >
                 <ChevronRight size={19} />
               </button>
-              <button type="button" aria-label="关闭预览" onClick={() => dialog.current?.close()}>
+              <button type="button" aria-label="关闭预览" onClick={close}>
                 <X size={19} />
               </button>
             </div>
@@ -294,35 +381,46 @@ export default function NoteViewer() {
               }}
             />
             <div className={styles.bar}>
-              <button
-                type="button"
-                aria-label="缩小"
-                aria-disabled={zoom > 0 && zoom <= 0.1}
-                onClick={() => scale(0.8)}
-              >
-                <Minus size={17} />
-              </button>
-              <button
-                type="button"
-                title={zoom ? "适应窗口" : "原始大小"}
-                onClick={() => setZoom(zoom ? 0 : 1)}
-              >
-                {zoom ? "适应" : "1:1"}
-              </button>
-              <button
-                type="button"
-                aria-label="放大"
-                aria-disabled={zoom >= 4}
-                onClick={() => scale(1.25)}
-              >
-                <Plus size={17} />
-              </button>
-              <span aria-live="polite">{zoom ? Math.round(zoom * 100) + "%" : ""}</span>
+              {failed ? (
+                <>
+                  <span role="alert">插图加载失败</span>
+                  <button type="button" ref={retry} onClick={() => setAttempt((n) => n + 1)}>
+                    重试加载
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    aria-label="缩小"
+                    aria-disabled={atMinimum}
+                    onClick={() => scale(0.8)}
+                  >
+                    <Minus size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    title={zoom ? "适应窗口" : "原始大小"}
+                    onClick={() => setZoom(zoom ? 0 : 1)}
+                  >
+                    {zoom ? "适应" : "1:1"}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="放大"
+                    aria-disabled={zoom >= 4}
+                    onClick={() => scale(1.25)}
+                  >
+                    <Plus size={17} />
+                  </button>
+                  <span aria-live="polite">{zoom ? Math.round(zoom * 100) + "%" : ""}</span>
+                </>
+              )}
               <button
                 type="button"
                 className={styles.locate}
                 onClick={() => {
-                  dialog.current?.close()
+                  close()
                   item.scrollIntoView({ block: "center", inline: "nearest" })
                   if (!item.hasAttribute("tabindex")) item.setAttribute("tabindex", "-1")
                   item.focus({ preventScroll: true })
@@ -344,18 +442,13 @@ export default function NoteViewer() {
                 />
               )}
               {manual && (
-                <textarea
-                  aria-label="定位链接"
-                  readOnly
-                  value={manual}
-                  ref={(node) => node?.select()}
-                />
+                <textarea aria-label="定位链接" readOnly value={manual} ref={selectLink} />
               )}
             </div>
             <div className={styles.bar + " " + styles.actions}>
               <span role="status">{status}</span>
               {anchor && (
-                <button type="button" onClick={() => copy(true)}>
+                <button ref={copyLink} type="button" onClick={() => copy(true)}>
                   复制链接
                 </button>
               )}
@@ -364,7 +457,7 @@ export default function NoteViewer() {
                   打开原图 ↗
                 </a>
               ) : (
-                <button type="button" onClick={() => copy(false)}>
+                <button ref={copyTex} type="button" onClick={() => copy(false)}>
                   复制 LaTeX
                 </button>
               )}

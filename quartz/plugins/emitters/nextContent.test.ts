@@ -59,7 +59,12 @@ it("emits one public search index and resolves aliases, backlinks and paper link
       children: [],
     })
     target[1].data.aliases = ["旧名" as FullSlug]
-    target[1].data.toc = [{ depth: 0, text: "标题", slug: "标题" }]
+    target[1].data.toc = [
+      { depth: 0, text: "标题", slug: "标题" },
+      { depth: 1, text: "例子", slug: "例子" },
+      { depth: 0, text: "补充", slug: "补充" },
+      { depth: 1, text: "例子", slug: "例子-1" },
+    ]
     const source = note("misc/随想")
     source[1].data.links = ["旧名", "math/原文"] as SimpleSlug[]
     source[0].children.push({
@@ -121,7 +126,13 @@ it("emits one public search index and resolves aliases, backlinks and paper link
     const edited = await read(path.join(".quartz-cache/next", article.file))
     assert.deepEqual(ids(edited.html).slice(1), [first, second])
     assert.equal(body.textLength, 4)
-    const { backlinks }: NoteArtifact = await read(path.join(".quartz-cache/next", original.file))
+    const { backlinks, toc }: NoteArtifact = await read(
+      path.join(".quartz-cache/next", original.file),
+    )
+    assert.deepEqual(
+      toc.map((entry) => entry.parent),
+      [undefined, "标题", undefined, "补充"],
+    )
     assert.deepEqual(
       backlinks.map((ref) => ref.route),
       ["/chatter/随想"],
@@ -129,7 +140,13 @@ it("emits one public search index and resolves aliases, backlinks and paper link
     assert.ok(paths.includes(path.join("public", "quartz-assets", "search", "blog.json")))
     const [record] = await read("public/quartz-assets/search/blog.json")
     assert.equal(record.text, " 搜索正文 ")
-    assert.deepEqual(record.chapters, { 标题: "标题" })
+    assert.deepEqual(record.chapters, {
+      标题: "标题",
+      例子: "例子",
+      补充: "补充",
+      "例子-1": "例子",
+    })
+    assert.deepEqual(record.chapterParents, { 例子: "标题", "例子-1": "补充" })
     await assert.rejects(read(".quartz-cache/next/search/blog.json"), { code: "ENOENT" })
     source[1].data.aliases = ["旧名" as FullSlug]
     await assert.rejects(emit(), /Ambiguous note alias/)

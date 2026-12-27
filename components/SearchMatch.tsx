@@ -26,6 +26,11 @@ export function createHighlighter(query: string | string[]) {
         const dot = text.lastIndexOf(" · ", start - 3)
         offset = Math.max(start - 7, dot < 0 ? 0 : dot + 3, text.lastIndexOf("　", start - 1) + 1)
         if (/[\uDC00-\uDFFF]/.test(text.charAt(offset))) offset--
+        // Skip a clipped word in a byline, but never trim into the match itself.
+        const leading = /[\p{Script=Latin}\p{M}]/u.test(text.charAt(offset - 1))
+          ? /^[\p{Script=Latin}\p{M}]*[,\s]+/u
+          : /^[,\s]+/u
+        offset += text.slice(offset, start).match(leading)?.[0].length ?? 0
         parts.push("…")
       }
       parts.push(

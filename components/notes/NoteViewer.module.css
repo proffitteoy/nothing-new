@@ -100,8 +100,13 @@
   display: block;
   position: relative;
 }
+.sheet:has(.photo) {
+  display: grid;
+  grid-template-rows: auto minmax(64px, 1fr) repeat(3, auto);
+  height: calc(100dvh - 28px);
+}
 .viewer .photo {
-  height: max(160px, 100dvh - 188px);
+  height: auto;
 }
 .photo img {
   height: auto;
@@ -141,14 +146,14 @@
     font-size: 16px;
   }
 }
-/* Keep the equation, selection and both copy controls on the same screen. */
+/* Keep the preview, selected text and copy controls on the same screen. */
 @media (max-height: 650px) and (max-width: 519px) {
   .sources:has(textarea + textarea) textarea {
     height: max(48px, 12dvh);
   }
 }
 @media (min-width: 520px) and (max-height: 450px) {
-  .sheet:has(.stage:not(.photo)) {
+  .sheet:has(.sources textarea) {
     display: grid;
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
     grid-template-rows: 44px minmax(0, 1fr) 44px 44px;
@@ -163,7 +168,7 @@
   .viewer .stage:not(.photo) {
     height: auto;
   }
-  .stage:not(.photo) ~ .sources {
+  .sources:has(textarea) {
     grid-area: 2 / 2 / 4 / 3;
     display: grid;
     grid-auto-rows: minmax(0, 1fr);
