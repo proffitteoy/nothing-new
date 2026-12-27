@@ -4,6 +4,9 @@ Metres, Z-up. Editable geometry and procedural materials remain in study.blend.
 Documented CC0 furniture and walnut sources live in design/projects-room/polyhaven.
 Cycles transfers the authored base colour, surface normals, roughness, metalness
 and local occlusion into PBR atlases. Lighting and reflections remain live in WebGL.
+Finish with node scripts/encode-project-room.mjs --model. It replaces placement
+proxies with the detailed headset, stationery, cup, mouse and keycaps, and adds
+fittings to their owners. Keep the proxies for placement, bake and occlusion.
 """
 import bpy
 import math

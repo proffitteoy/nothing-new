@@ -13,6 +13,8 @@ Retrieved on 2026-11-28 from the official asset API. The model files were conver
 
 The scene builder freezes the shipped furniture pose, scales each model uniformly, places it in the study, and reduces the cabinet and lamp meshes for web delivery. Furniture keeps its original texture coordinates and PBR materials; the photographed floor uses repeating UVs at its documented scale. Authored props use PBR atlases with local occlusion. Delivery textures are resized for their screen coverage, with lossless WebP encoding for normal and roughness data. These source GLBs and images are build inputs; the browser downloads only the self-contained `study.glb`.
 
+The final `node scripts/encode-project-room.mjs --model` pass simplifies the cabinet and chair frame with locked mesh borders and a 0.3 mm absolute error setting. It fits a brass rim, collar and switch to the original lamp shade. These parts and the other small desk props are modelled in [study-props.mjs](../../../scripts/study-props.mjs). The pass can also run directly on the shipped GLB after editing those parts.
+
 Local source checksums are recorded below so the editable sources can be audited independently of future upstream changes.
 
 | Local source                          | SHA-256                                                            |
