@@ -58,6 +58,48 @@ test("pasted citations resolve to the catalogue entry and never to the pasted UR
   assert.deepEqual(find("Wrong author. A survey. https://example.org/abstract"), [])
 })
 
+test("a single author's copied byline matches the same year in site search", () => {
+  const directory = prepareDirectory([{ ...paper, info: "Ulrich Bauer　2021" }], [], false)
+  const count = (query: string) => searchSite(directory, [], [], query).matches.length
+  assert.equal(count("Ulrich Bauer · 2021"), 1)
+  assert.equal(count("“Bauer 2021”"), 0)
+  assert.equal(count("“Ulrich Bauer” 2021"), 1)
+  assert.equal(count("Ulrich Bauer · 2020"), 0)
+  assert.equal(count("Ulrich ·"), 0)
+})
+
+test("a multi-author search shows both matches even with a long intervening byline", () => {
+  const info = "Henry Adams · Tegan Emerson · Michael Kirby · Lori Ziegelmeier　2017"
+  const directory = prepareDirectory([{ ...paper, info }], [], false)
+  const find = (query: string) => searchSite(directory, [], [], query).matches[0]?.info
+  assert.equal(find("Henry Adams Ziegelmeier"), "Henry Adams · Lori Ziegelmeier")
+  assert.equal(
+    find("“Henry Adams” “Lori Ziegelmeier” 2017"),
+    "Henry Adams · Lori Ziegelmeier · 2017",
+  )
+  assert.equal(find("Henry Adams"), info)
+  assert.equal(find("Linear systems"), info)
+})
+
+test("anime names in either language rank above tag-only matches", () => {
+  const common = { status: "watched" as const, cover: null }
+  const directory = prepareDirectory(
+    [],
+    [
+      { ...common, id: 1, name: "Sunny", tags: ["冬日", "Galaxy"] },
+      { ...common, id: 2, name: "Galaxy Journey", nameCn: "冬日旅行" },
+      { ...common, id: 3, name: "Galaxy", nameCn: "银河" },
+    ],
+    false,
+  )
+  const find = (term: string) => searchSite(directory, [], [], term).matches.map((row) => row.title)
+  assert.deepEqual(find("Galaxy"), ["银河", "冬日旅行", "Sunny"])
+  assert.deepEqual(find("冬日"), ["冬日旅行", "Sunny"])
+  assert.deepEqual(find("Galaxy 冬日"), ["冬日旅行", "Sunny"])
+  assert.deepEqual(find("#Galaxy #冬日"), ["Sunny"])
+  assert.deepEqual(find("#Gal"), [])
+})
+
 test("search ranks exact names before substrings and only accepts indexed destinations", () => {
   const project: DirectoryItem = {
     label: "项目",

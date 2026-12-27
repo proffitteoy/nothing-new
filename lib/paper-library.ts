@@ -128,6 +128,12 @@ export function paperSearchRef(query: string, link = siteSearchLink(query)) {
     return ref?.startsWith("arxiv:") || ref?.startsWith("doi:") ? ref : null
   }
   const value = pastedLink(query).normalize("NFKC")
+  // A PDF margin can include the subject class and submission date.
+  // Require the entire line so a reference list cannot pick one paper.
+  const header = value.match(
+    /^arxiv(?::\s*|\s+)(\S+)\s+\[[a-z-]+(?:\.[a-z]+)?\](?:\s+(?:0?[1-9]|[12]\d|3[01])\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+\d{4})?$/i,
+  )
+  if (header) return normalizePaperRef("arxiv:" + header[1])
   // Only a standalone, final DOI/arXiv URL can identify a pasted citation.
   // Never follow URLs in the pasted text or extract IDs from foreign query strings.
   const cited = value.match(/[.!?。！？]\s+(https?:\/\/\S+)$/i)
@@ -139,10 +145,16 @@ export function paperSearchRef(query: string, link = siteSearchLink(query)) {
   }
   const input = value
     .replace(/^(?=(?:(?:www\.)?arxiv\.org|(?:dx\.)?doi\.org)\/)/i, "https://")
-    .replace(/^arxiv:\s*/i, "arxiv:")
+    .replace(/^(arxiv|doi)(?:\s*:\s*|\s+)/i, "$1:")
     .replace(/[?#].*$/, "")
     .replace(/[.,;。]+$/, "")
   return normalizePaperRef(input) ?? normalizePaperRef(`arxiv:${input}`)
+}
+
+// A copied byline separates authors and the year with a standalone dot.
+// Keep dots inside a name or a quoted phrase literal.
+export function paperTerms(words: string[]) {
+  return words.filter((word, i) => word !== "·" || i === 0 || i === words.length - 1)
 }
 
 export function createPaperSearch(query: string) {
@@ -158,7 +170,7 @@ export function createPaperSearch(query: string) {
   if (ref)
     return (item: LibraryPaper | string) =>
       typeof item !== "string" && publicPaperRefs(item).includes(ref)
-  const terms = searchTerms(query)
+  const terms = paperTerms(searchTerms(query))
   if (!terms.length) return () => true
   const citation = citationQuery(query)
   return (item: LibraryPaper | string) => {
@@ -272,6 +284,11 @@ export function buildPaperLibrary(
     ]
     const target: LibraryPaper = matches[0] ?? {
       ...source,
+      // Match the whitespace readers see when copying a typeset title.
+      title: source.title.replace(/\s+/g, " ").trim(),
+      // Some imported affiliations still carry an escaped ampersand. Keep
+      // the snapshot intact and use one plain byline for search and citation.
+      authors: source.authors.map((author) => author.replaceAll("&amp;", "&")),
       collections: [],
       refs: [],
       notes: [],

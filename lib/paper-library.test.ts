@@ -33,9 +33,34 @@ const zotero = (overrides: Partial<ZoteroPaper> = {}): ZoteroPaper => ({
   updatedAt: "2026-01-01",
   ...overrides,
 })
+test("quoted titles use visible whitespace without changing the imported record", () => {
+  const record = zotero({ title: "  Kleinian groups  and\nhyperbolic geometry" })
+  const papers = buildPaperLibrary([record], [])
+  assert.equal(papers[0].title, "Kleinian groups and hyperbolic geometry")
+  assert.deepEqual(searchReadPapers(papers, "“groups and hyperbolic”"), papers)
+  assert.match(paperCitation(papers[0]), /groups and hyperbolic geometry/)
+  assert.equal(record.title, "  Kleinian groups  and\nhyperbolic geometry")
+})
+
+test("escaped bylines use the same text for phrase lookup, preview and citation", () => {
+  const record = zotero({ authors: ["Biostatistics &amp; Bioinformatics", "A &amp;amp; B"] })
+  const papers = buildPaperLibrary([record], [])
+  const phrase = "Biostatistics & Bioinformatics"
+  assert.deepEqual(papers[0].authors, [phrase, "A &amp; B"])
+  assert.equal(searchReadPapers(papers, '"' + phrase + '"').length, 1)
+  assert.ok(paperByline(papers[0], "").startsWith(phrase))
+  assert.ok(paperCitation(papers[0]).startsWith(phrase))
+  assert.equal(record.authors[0], "Biostatistics &amp; Bioinformatics")
+})
+
 test("paper results expose the matched public identifier or folder ahead of a long byline", () => {
   const [paper] = buildPaperLibrary([zotero({ collections: [{ id: "priv", name: "拓扑" }] })], [])
   assert.equal(paperByline(paper, ""), "A. Author · 2024")
+  assert.deepEqual(searchReadPapers([paper], paperByline(paper, "")), [paper])
+  assert.deepEqual(searchReadPapers([paper], "A. Author · 2023"), [])
+  assert.deepEqual(searchReadPapers([paper], "A. Author·2024"), [])
+  assert.deepEqual(searchReadPapers([paper], '"A. Author · 2024"'), [])
+  assert.deepEqual(searchReadPapers([paper], "·"), [])
   assert.equal(paperByline(paper, "拓扑"), "拓扑　A. Author · 2024")
   assert.match(paperByline(paper, "arxiv.org/pdf/2401.12345v3.pdf"), /^arXiv 2401\.12345/)
   assert.match(paperByline(paper, "doi:10.1234/paper"), /^DOI 10\.1234\/paper/)
@@ -128,9 +153,15 @@ test("public search keeps exact DOI and arXiv aliases without exporting library 
   for (const query of [
     "2401.12345v2",
     "arXiv: 2401.12345",
+    "arXiv 2401.12345v2",
+    "arXiv:2401.12345v2 [math.AT]",
+    "arXiv: 2401.12345v2 [math.AT]  4 Jan 2024",
     "arXiv： ２４０１．１２３４５v2",
     "arxiv.org/pdf/2401.12345v2.pdf。",
     "doi.org/10.1234/Another",
+    "DOI 10.1234/Another",
+    "doi : 10.1234/Another",
+    "DOI　10.1234/Another",
     "2401.12345v2.",
     "https://arxiv.org/abs/2401.12345/",
     "https://arxiv.org/pdf/2401.12345v2.pdf#page=3",
@@ -146,8 +177,22 @@ test("public search keeps exact DOI and arXiv aliases without exporting library 
     assert.equal(weeklyPapers([paper], query).total, 1)
   }
   assert.ok(!refs.includes(paperSearchRef("arxiv:2401.1234")!))
+  assert.ok(!refs.includes(paperSearchRef("DOI 10.1234/Anothe")!))
+  assert.equal(paperSearchRef("arXiv:math/0609021v3 [math.GT]"), "arxiv:math/0609021")
+  for (const query of [
+    "arXiv:2401.12345v2 [math.AT] arXiv:2401.12346",
+    "arXiv:2401.12345v2 [math.AT] 42 Dec 2024",
+    "arXiv:2401.12345bad [math.AT]",
+    "https://other.example/?q=arXiv:2401.12345v2 [math.AT]",
+  ])
+    assert.equal(paperSearchRef(query), null)
   assert.equal(paperSearchRef("other.arxiv.org/abs/2401.12345"), null)
   assert.equal(paperSearchRef("[Paper](https://doi.org/10.1234/a(b))"), "doi:10.1234/a(b)")
+  assert.equal(paperSearchRef('[Paper](https://doi.org/10.1234/a(b) "全文")'), "doi:10.1234/a(b)")
+  assert.equal(
+    paperSearchRef('[Paper](https://other.example "https://arxiv.org/abs/2401.12345")'),
+    null,
+  )
   assert.equal(paperSearchRef("[Paper](https://other.arxiv.org/abs/2401.12345)"), null)
 })
 

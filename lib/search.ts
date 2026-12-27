@@ -4,7 +4,10 @@ export function foldSearchText(text: string) {
   const folded = /\p{M}/u.test(decomposed)
     ? decomposed.replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
     : decomposed
-  return folded.normalize("NFC").replace(/[‐‑‒–—]/g, "-")
+  return folded
+    .normalize("NFC")
+    .replace(/[‐‑‒–—]/g, "-")
+    .replace(/(\p{Script=Latin})’(?=\p{Script=Latin})/gu, "$1'")
 }
 
 // Accept one Markdown link or autolink as a pasted lookup key. Preserve
@@ -13,22 +16,55 @@ export function foldSearchText(text: string) {
 export function pastedLink(query: string) {
   const input = query.trim()
   if (!input.startsWith("[") && !input.startsWith("<")) return input
-  const target = input.match(/^\[[^\][\r\n]*\]\((.+)\)$/)?.[1] ?? input
+  // A Markdown title belongs to the link, never to its lookup key. Only
+  // unwrap a single destination and a complete optional title on one line.
+  const target =
+    input.match(
+      /^\[[^\][\r\n]*\]\([ \t]*(\S+?)(?:[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'|\([^()\r\n]*\)))?[ \t]*\)$/,
+    )?.[1] ?? input
   const url = target.replace(/^<([^<>]+)>$/, "$1")
   return /^(?:https?:\/\/|\/(?!\/))[^\s<>[\]]+$/i.test(url) ? url : input
 }
 
 export function searchTerms(query: string) {
   const text = foldSearchText(pastedLink(query))
-  if (!/["“]/u.test(text)) return text.match(/\S+/g) ?? []
-  // Group multiword phrases and Chinese quotations. A single ASCII-quoted
+  if (!/["“《]/u.test(text)) return text.match(/\S+/g) ?? []
+  // Group phrases, Chinese quotations and titles. A single ASCII-quoted
   // token such as "hello" stays literal for searches in source code.
   const terms = []
-  for (const match of text.matchAll(/(?:^|\s)(?:"([^"]+)"(?=\s|$)|“([^”]+)”(?=\s|$)|(\S+))/gu)) {
-    const phrase = (match[1] ?? match[2])?.trim().replace(/\s+/g, " ")
-    terms.push(phrase && (match[2] || phrase.includes(" ")) ? phrase : match[0].trim())
+  const pattern = /(?:^|\s)(?:(?:"([^"]+)"|“([^”]+)”|《([^《》]+)》)(?=\s|$)|\S+)/gu
+  for (const match of text.matchAll(pattern)) {
+    const phrase = (match[1] ?? match[2] ?? match[3])?.trim().replace(/\s+/g, " ")
+    terms.push(phrase && (!match[1] || phrase.includes(" ")) ? phrase : match[0].trim())
   }
   return terms
+}
+
+// Match against original labels. A hash added for display on a longer tag
+// must never satisfy another, shorter search term.
+export function matchesTag(tags: string[], term: string) {
+  return term.startsWith("#") && tags.some((tag) => "#" + foldSearchText(tag) === term)
+}
+
+// Only add the hashtag spelling for a complete tag requested by the reader.
+// A bare # or a partial tag should keep its ordinary literal meaning.
+export function searchTags(tags: string[], terms: string[]) {
+  return tags.map((tag) => (terms.includes("#" + foldSearchText(tag)) ? "#" + tag : tag))
+}
+
+// A note-less [[#heading]] is meaningful only inside the current outline.
+export function wikiLink(phrase: string) {
+  const match = phrase.match(
+    /^\[\[([^#|[\]]*?)(?:\.md)?(?:#([^#|[\]]+(?:#[^#|[\]]+)*))?(?:\|[^|[\]]+)?\]\]$/,
+  )
+  if (!match || (!match[1] && !match[2])) return
+  return {
+    note: match[1],
+    // Quartz replaces spaces in each file and folder name with hyphens.
+    suffix: "/" + match[1].replaceAll(" ", "-"),
+    heading: match[2],
+    path: match[2]?.replaceAll("#", " / "),
+  }
 }
 
 // Some browsers send compositionend before the Enter that accepts a candidate.
@@ -70,9 +106,13 @@ export function animeSubjectId(terms: string[]) {
     const id = link.hash.match(/^#subject=(\d+)$/)
     return id ? Number(id[1]) : null
   }
-  const subject = terms[0].match(
-    /^(?:#|(?:https?:\/\/)?(?:bgm\.tv|bangumi\.tv|chii\.in)\/subject\/)(\d+)\/?(?:[?#].*)?$/,
-  )
+  // A subject tab keeps the same series ID. A standalone /ep/ link
+  // identifies one episode and cannot be resolved from the local shelf.
+  const subject =
+    terms[0].match(/^#(\d+)\/?(?:[?#].*)?$/) ??
+    terms[0].match(
+      /^(?:https?:\/\/)?(?:bgm\.tv|bangumi\.tv|chii\.in)\/subject\/(\d+)(?:\/(?:ep|characters|persons|reviews|comments|board))?\/?(?:[?#].*)?$/,
+    )
   return subject ? Number(subject[1]) : null
 }
 
@@ -132,7 +172,9 @@ export function highlightRanges(text: string, matcher: RegExp) {
       end = offsets[end] ?? text.length
     }
     const last = ranges.at(-1)
-    if (last && last[1] >= start) last[1] = Math.max(last[1], end)
+    // Only overlapping source spans (e.g. two letters in one ligature)
+    // are the same hit. Neighbouring words remain individually navigable.
+    if (last && last[1] > start) last[1] = Math.max(last[1], end)
     else ranges.push([start, end])
   }
   return ranges

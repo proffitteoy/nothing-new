@@ -32,6 +32,14 @@ test("highlights preserve source spelling across expansions, accents and emoji",
     ["Café", "Cafe\u0301", "oﬃce", "ＣＡＦＥ"],
   )
   assert.deepEqual(highlightRanges("ﬃ", /f/gu), [[0, 1]])
+  assert.deepEqual(highlightRanges("我们考虑我们考虑", /我们考虑/gu), [
+    [0, 4],
+    [4, 8],
+  ])
+  assert.deepEqual(highlightRanges("ﬃﬃ", /f/gu), [
+    [0, 1],
+    [1, 2],
+  ])
   assert.deepEqual(highlightRanges("みず", /す/gu), [])
   for (const text of ["ｶﾞｰﾃﾞﾝ！abc", "한글 abc"]) {
     assert.deepEqual(highlightRanges(text, /abc/gu), [[text.length - 3, text.length]])
@@ -42,6 +50,10 @@ test("result and article highlighting agree on phrase whitespace and literal pun
   const text = "A+B  \nC"
   assert.deepEqual(highlightRanges(text, searchPattern(["a+b c"])!), [[0, text.length]])
   assert.equal(searchPattern([""]), null)
+  assert.deepEqual(highlightRanges("User's Guide", searchPattern(searchTerms("“User’s Guide”"))!), [
+    [0, 12],
+  ])
+  assert.deepEqual(searchTerms("‘quote’"), ["‘quote’"])
 })
 
 test("matching details show only otherwise hidden fields", () => {
@@ -53,6 +65,27 @@ test("matching details show only otherwise hidden fields", () => {
 function note(title: string, text = "", tags: string[] = []): NoteSearchRecord {
   return { slug: title, route: "/blog/" + title, section: "blog", title, text, tags }
 }
+
+test("a hashtag can narrow a title without matching a longer tag by prefix", () => {
+  const records = prepareNoteSearch([
+    note("Fubini", "", ["分析", "积分"]),
+    note("Fubini 练习", "", ["分析学"]),
+    note("代码", "a #define example"),
+  ])
+  const hits = searchNotes(records, "Fubini #分析")
+  assert.deepEqual(
+    hits.map((hit) => hit.title),
+    ["Fubini"],
+  )
+  assert.deepEqual(hits[0].tags, ["#分析", "积分"])
+  assert.deepEqual(searchNotes(records, "#分析 #分析学"), [])
+  assert.equal(searchNotes(records, "#分析 #积分").length, 1)
+  assert.deepEqual(
+    searchNotes(records, "#define").map((hit) => hit.title),
+    ["代码"],
+  )
+  assert.deepEqual(searchNotes(records, "分析")[0].tags, ["分析", "积分"])
+})
 
 test("note search finds internal Chinese phrases and ranks exact title, title, tag, body", () => {
   const notes = prepareNoteSearch([
@@ -93,6 +126,16 @@ test("quoted phrases stay together alongside ordinary terms, code and unmatched 
   assert.equal(found[0].bodyTerm, "persistent homology")
 })
 
+test("paired title marks keep a pasted title together and leave adjacent symbols literal", () => {
+  assert.deepEqual(searchTerms("《行列式》 代数"), ["行列式", "代数"])
+  assert.deepEqual(searchTerms("2025 《Story   1》"), ["2025", "story 1"])
+  for (const literal of ["《未完", "《》", "标题《词》", "《甲》《乙》", '"hello"']) {
+    assert.deepEqual(searchTerms(literal), [literal])
+  }
+  const notes = prepareNoteSearch([note("雅可比行列式"), note("行列式")])
+  assert.equal(searchNotes(notes, "《行列式》")[0].title, "行列式")
+})
+
 test("terms can span title, tags and body without losing diacritics in the result", () => {
   const notes = prepareNoteSearch([note("Calderón–Zygmund 定理", "卷积算子", ["分析"])])
   assert.equal(
@@ -121,6 +164,62 @@ test("search decodes Quartz quotes once and preserves literal source entities", 
   assert.equal(searchNotes(records, "x'")[0].excerpt, `print("hello") x' &quot;`)
 })
 
+test("wiki links distinguish folders and resolve only unique published headings", () => {
+  const records = prepareNoteSearch([
+    { ...note("总目标"), route: "/blog/阶段一/总目标", chapters: { key: "第一步" } },
+    { ...note("总目标"), route: "/blog/阶段二/总目标", chapters: { a: "小结", b: "小结" } },
+    note("代码", "data[[k]]"),
+  ])
+  assert.deepEqual(
+    searchNotes(records, "[[总目标]]").map((row) => row.excerpt),
+    ["阶段一", "阶段二"],
+  )
+  const [hit] = searchNotes(records, "[[阶段一/总目标.md#第一步|阅读计划]]")
+  assert.equal(hit.route, "/blog/阶段一/总目标")
+  assert.equal(hit.hash, "#key")
+  assert.equal(searchNotes(records, "[[阶段二/总目标#小结]]")[0].hash, "")
+  // A heading without an article is local to the outline.
+  assert.deepEqual(searchNotes(records, "[[#第一步]]"), [])
+  assert.equal(searchNotes(records, "[[k]]")[0].bodyTerm, "[[k]]")
+  for (const value of ["[[../总目标]]", "[[总目标]] [[代码]]", "![[总目标]]", "[[私有|总目标]]"])
+    assert.deepEqual(searchNotes(records, value), [])
+})
+
+test("wiki links accept spaces in published folder and file names", () => {
+  const records = prepareNoteSearch([
+    {
+      ...note("Harness Engineering"),
+      route: "/blog/Project-A/Harness-Engineering",
+      chapters: { demo: "例子" },
+    },
+  ])
+  const [hit] = searchNotes(records, "[[Project A/Harness Engineering.md#例子|工程]]")
+  assert.equal(hit.hash, "#demo")
+  assert.equal(searchNotes(records, "[[Project-A/Harness-Engineering]]").length, 1)
+  assert.deepEqual(searchNotes(records, "[[Project B/Harness Engineering]]"), [])
+  assert.deepEqual(searchNotes(records, "[[../Harness Engineering]]"), [])
+})
+
+test("old blog links open only migrated chatter notes and retain the chapter", () => {
+  const rows = prepareNoteSearch([
+    {
+      ...note("聚类"),
+      slug: "数学建模/聚类",
+      section: "chatter",
+      route: "/chatter/数学建模/聚类",
+      chapters: { 算法: "算法" },
+    },
+    { ...note("随想"), slug: "misc/随想", section: "chatter", route: "/chatter/随想" },
+  ])
+  const [hit] = searchNotes(rows, "https://nothing-new.cn/blog/数学建模/聚类#算法")
+  assert.equal(hit.route, "/chatter/数学建模/聚类")
+  assert.equal(decodeURIComponent(hit.hash), "#算法")
+  assert.equal(hit.excerpt, "算法")
+  for (const path of ["/blog/随想", "/blog/misc/随想", "/blog/数学建模"]) {
+    assert.deepEqual(searchNotes(rows, path), [])
+  }
+})
+
 test("copied chapter links resolve only to an indexed route and keep the fragment", () => {
   const notes = prepareNoteSearch([
     { ...note("定理"), chapters: { 第三节: "第三节 · 一致收敛", "第三节-1": "第三节 · 证明" } },
@@ -133,6 +232,8 @@ test("copied chapter links resolve only to an indexed route and keep the fragmen
     "[第三节](" + path + ")",
     "<https://nothing-new.cn" + path + ">",
     "[原文](<" + path + ">)",
+    "[原文](<" + path + '> "跳到本节")',
+    "[原文]( " + path + " '跳到本节' )",
   ]) {
     const hits = searchNotes(notes, query)
     assert.equal(hits.length, 1)
@@ -160,9 +261,43 @@ test("copied chapter links resolve only to an indexed route and keep the fragmen
     "[第一篇](" + path + ")[第二篇](" + path + ")",
     "见 [第三节](" + path + ")",
     "![插图](" + path + ")",
+    "[原文](" + path + ' "未闭合)',
+    '[原文](https://other.example/ "' + path + '")',
     "/blog/%zz",
   ])
     assert.equal(siteSearchLink(query), null)
+})
+
+test("parent terms identify a single repeated heading without hijacking ordinary text", () => {
+  const records = prepareNoteSearch([
+    {
+      ...note("矩阵分解", "广义特征值分解、奇异值分解。工程应用和例子"),
+      chapters: { first: "工程应用", second: "工程应用" },
+      chapterParents: { first: "奇异值分解", second: "广义特征值分解" },
+    },
+  ])
+  for (const query of [
+    "矩阵分解 广义特征值 工程应用",
+    "工程应用 广义特征值",
+    "广义特征值分解 / 工程应用",
+    "“广义特征值分解 / 工程应用”",
+    "[[矩阵分解.md#广义特征值分解#工程应用|例子]]",
+    "[[矩阵分解#广义特征值分解 / 工程应用]]",
+    "/blog/矩阵分解#second",
+  ]) {
+    const [hit] = searchNotes(records, query)
+    assert.equal(hit.hash, "#second")
+    assert.equal(hit.excerpt, "广义特征值分解 / 工程应用")
+    assert.equal(hit.bodyTerm, "")
+  }
+  for (const query of ["[[矩阵分解#工程应用]]", "[[矩阵分解#错误#工程应用]]"]) {
+    assert.equal(searchNotes(records, query)[0].hash, "")
+  }
+  for (const query of ["工程应用", "分解 工程应用", "广义特征值 工程应用 例子"]) {
+    const [hit] = searchNotes(records, query)
+    assert.equal(hit.hash, "")
+    assert.ok(hit.bodyTerm)
+  }
 })
 
 test("readable math labels jump to the original heading without changing text or TeX hits", () => {
@@ -200,6 +335,19 @@ test("plain-text matches expose a short readable context and all results beyond 
   assert.ok(results[0].excerpt.length < 110)
   assert.equal(results[0].bodyTerm, "有界")
   assert.equal(searchNotes(prepareNoteSearch([note("有界", "有界算子")]), "有界")[0].bodyTerm, "")
+})
+
+test("note excerpts finish nearby words but stay small around long identifiers", () => {
+  const context =
+    "output parsed output schema validation result artifact files render command render stdout"
+  const notes = prepareNoteSearch([
+    note("记录", "model " + context + "/stderr duration token usage"),
+    note("代码", "x".repeat(400) + " validation result " + "y".repeat(400)),
+  ])
+  const [log, code] = searchNotes(notes, '"validation result"')
+  assert.equal(log.excerpt, "…" + context + "…")
+  assert.ok(code.excerpt.length < 110)
+  assert.ok(code.excerpt.includes("validation result"))
 })
 
 test("excerpts keep the match and both halves of characters at the slice boundaries", () => {

@@ -461,6 +461,8 @@ export const NextContentArtifacts: QuartzEmitterPlugin = () => ({
       }
       collectFolders(artifact.route, folderSets[artifact.section])
       insertTreeNode(trees[artifact.section], artifact)
+      const chapterParents: Record<string, string> = Object.create(null)
+      for (const { slug, parent } of artifact.toc) if (parent) chapterParents[slug] = parent
       searchRecords[artifact.section].push({
         slug: artifact.slug,
         route: artifact.route,
@@ -472,6 +474,7 @@ export const NextContentArtifacts: QuartzEmitterPlugin = () => ({
         chapters: artifact.toc.length
           ? Object.fromEntries(artifact.toc.map(({ slug, text }) => [slug, text]))
           : undefined,
+        chapterParents: Object.keys(chapterParents).length ? chapterParents : undefined,
       })
       for (const [legacyRoute, targetRoute] of getLegacyBlogAliases(artifact.slug)) {
         manifest.aliases[legacyRoute] = targetRoute
@@ -624,7 +627,21 @@ export function getNoteToc(tree: Root, toc: NoteTocEntry[]) {
     )
     headings.set(id, complete ? { text, mathHtml } : { mathHtml })
   }
-  return toc.map((entry) => ({ ...entry, ...headings.get(entry.slug) }))
+  // Use the same readable path in copied links, the outline and recent reading.
+  // Unique section names need no extra context in either artifact.
+  const entries = toc.map((entry) => ({ ...entry, ...headings.get(entry.slug) }))
+  const counts = new Map<string, number>()
+  for (const { text } of entries) counts.set(text, (counts.get(text) ?? 0) + 1)
+  const parents: string[] = []
+  for (const entry of entries) {
+    parents.length = entry.depth
+    if (entry.depth && counts.get(entry.text)! > 1) {
+      const path = parents.filter(Boolean).join(" / ")
+      if (path) entry.parent = path
+    }
+    parents.push(entry.text)
+  }
+  return entries
 }
 
 function collectFolders(route: string, folders: Set<string>) {
