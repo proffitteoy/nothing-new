@@ -12,6 +12,8 @@ export function dampWorldProgress(current: number, target: number, seconds: numb
 
 // One native scroll axis: room (-1), window (0), landscape (+1).
 export const LAKE_SCREENS = 6
+// Finish fading and release the controls before the open lake fills the view.
+export const HOME_UI_END = 0.14
 // Even the shortest supported approach stays on open water at this point.
 export const LAKE_LOADING_LIMIT = 0.32
 export function homeProjectProgress(top: number, height: number) {
@@ -38,7 +40,8 @@ export const HOME_ROOM = {
   image: "summer-window.webp",
   width: 1586,
   height: 992,
-  frame: [92, 38, 1402, 758],
+  // Include the projected sill lip at y=820 so the weather mark fits below it.
+  frame: [92, 38, 1402, 782],
   opening: [193, 119, 1200, 617],
   sillCenterY: 771,
 } as const

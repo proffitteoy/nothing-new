@@ -2,6 +2,7 @@ import * as THREE from "three"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { riverLevel } from "./river-shore"
 import { lakeMaterial } from "./valley"
+import type { OutdoorLight } from "./cabin-weather"
 import { sampleSpectralFamily, spectralParameterAt, SPECTRAL_PLAYBACK_RATE } from "./spectral-field"
 
 const gravity = 9.81
@@ -2048,12 +2049,13 @@ function monarchs(time: { value: number }) {
   return mesh
 }
 
-export function flights(world: THREE.Group, time: { value: number }) {
+export function flights(world: THREE.Group, time: { value: number }, light?: OutdoorLight) {
   const flock = flyingBirds(time, false)
   const swallows = flyingBirds(time, true)
   const butterflies = monarchs(time)
   const groups = [flock, swallows, butterflies]
   for (const mesh of groups) {
+    Object.assign(mesh.material.uniforms, light)
     mesh.count = 0
     mesh.frustumCulled = false
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -2160,12 +2162,15 @@ export function flights(world: THREE.Group, time: { value: number }) {
     fly(swallows, 0.265 + 0.025 * Math.cos(phase))
   }
   function flutter(x: number, y: number, z: number, r: number, phase: number, size: number) {
+    // Monarchs settle below the sill and among the reeds before dark.
+    const rest = THREE.MathUtils.smoothstep(light?.uTwilight.value.y ?? 0, 0.05, 0.68)
+    if (rest === 1) return
     const cycle = 1.43 * time.value + phase
     const a = 1.74 * time.value + phase + 0.61 * Math.sin(cycle)
     const rate = 1.74 + 0.61 * 1.43 * Math.cos(cycle)
     const accel = -0.61 * 1.43 ** 2 * Math.sin(cycle)
     const high = Math.sqrt(5)
-    origin(x, y, z)
+    origin(x, y - rest * (1.2 + r), z)
     wave("x", r, a, rate, accel)
     wave("y", 0.36 * r, 2 * a + 0.6, 2 * rate, 2 * accel)
     wave("y", 0.044, high * a + quarter, high * rate, high * accel)

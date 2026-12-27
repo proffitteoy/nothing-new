@@ -5,6 +5,7 @@ import type { Reflector } from "three/addons/objects/Reflector.js"
 import { LAKE_SCALE } from "./world-camera"
 import { buildShore, RIVER_COLUMNS, riverLevel, spreadBank, updateInstances } from "./river-shore"
 import { lakeWaves } from "./lake-islands"
+import { outdoorLight, type OutdoorLight } from "./cabin-weather"
 import { buildIrises } from "./river-irises"
 import { woodland, valleySite, canopyShader, stoneShader, rockBelt, depositAt } from "./valley"
 import { spectralParameterAt } from "./spectral-field"
@@ -19,13 +20,13 @@ export async function streamBanks(
   ground: THREE.BufferGeometry,
   time: { value: number },
   foliage: { value: THREE.Texture | null },
-  weather: { value: THREE.Vector3 },
+  light: OutdoorLight,
   cast: (x: number, z: number, radius: number, shade: number) => void,
   pause?: () => Promise<void>,
 ) {
   const grid = ground.getAttribute("position"),
     faces = ground.index!
-  const plots = woodland(time, foliage, weather)
+  const plots = woodland(time, foliage, light)
   const a = new THREE.Vector3(),
     ab = new THREE.Vector3(),
     ac = new THREE.Vector3(),
@@ -57,11 +58,26 @@ export async function streamBanks(
       Math.cos(0.27 * x + 0.19 * z) +
       0.71 * Math.sin(0.32 * z - 0.22 * x) +
       0.47 * Math.cos(0.8 * x + 0.46 * z)
-    const population = site.cover * (0.52 + 0.46 * patch)
     const tree = site.plant === "pine" || site.plant === "aspen"
+    const grove = THREE.MathUtils.smoothstep(
+      Math.cos(x * 0.096 - z * 0.041) + Math.sin(z * 0.13 + x * 0.052),
+      -0.9,
+      0.86,
+    )
+    const population = site.cover * (0.52 + 0.46 * patch) * (tree ? 0.21 + 1.26 * grove : 1)
     const border = THREE.MathUtils.smoothstep(distance, 18, 68)
     const colonise = tree ? 0.06 + 0.21 * border : 0.46 + 0.54 * border
-    if (spectralParameterAt(i * 43 + 5).v > population * colonise) continue
+    const roll = spectralParameterAt(i * 43 + 5).v
+    if (roll > population * colonise) {
+      // Short, spreading shoots occupy gaps on the bank and the outer
+      // bars. Use the same sampled triangle as the taller trees.
+      if (tree && z > 5 && above < 3 && roll < population * (colonise + 0.32)) {
+        const h = 0.55 + 1.6 * sample.v
+        plots.plant("willow", x, y, z, h, i)
+        cast(x, z, h * 0.89, 0.76)
+      }
+      continue
+    }
     const h =
       (site.plant === "willow"
         ? 1.46
@@ -71,9 +87,22 @@ export async function streamBanks(
             ? 9.6
             : 12.3) *
       (0.35 + 0.9 * sample.v) *
-      (tree ? 0.62 + 0.38 * border : 1)
+      (tree ? (0.62 + 0.38 * border) * (0.63 + 0.48 * seed.v) : 1)
     plots.plant(site.plant, x, y, z, h, i)
     cast(x + 0.16 * h, z + 0.065 * h, h * (tree ? 0.44 : 0.95), 0.67)
+    if (tree) {
+      cast(x, z, 0.22 * h, 0.94)
+      if (seed.u < 0.49 && above < 2) {
+        // Colonise the shelter of the trunk, still on the sampled face.
+        const foot = a.addScaledVector(ab, -0.6 * t * (1 - seed.v))
+        if (
+          foot.y > riverLevel(foot.z) + 0.055 &&
+          Math.hypot(foot.x + 76, foot.z - 1007) > 15 &&
+          (foot.z >= 0 || Math.abs(foot.x) > 5)
+        )
+          plots.plant("alder", foot.x, foot.y, foot.z, 0.7 + 1.63 * sample.v, i + 2)
+      }
+    }
   }
   return plots.build()
 }
@@ -90,7 +119,8 @@ export async function buildRiverWorld(
   let closed = false
   let root: THREE.Group | null = null
   const originalMaterial = water.material as THREE.ShaderMaterial
-  const weather = originalMaterial.uniforms.uWeather
+  const { uWeather, uTwilight } = originalMaterial.uniforms
+  const light = { uWeather, uTwilight }
   const reflect = water.onBeforeRender
   const originalFrustumCulled = water.frustumCulled
   const originalOrder = water.renderOrder
@@ -347,11 +377,12 @@ export async function buildRiverWorld(
           shader.uniforms.riverReflection = reflection
           shader.uniforms.riverEntry = entry
           shader.uniforms.riverFogColor = fogColor
-          shader.uniforms.uWeather = weather
+          Object.assign(shader.uniforms, light)
           shader.vertexShader = "varying vec3 vRiverWorld;\n" + shader.vertexShader
           shader.fragmentShader =
             `varying vec3 vRiverWorld;
-            uniform vec3 riverFogColor,uWeather;uniform float riverReveal,riverReflection;
+            ${outdoorLight}
+            uniform vec3 riverFogColor;uniform float riverReveal,riverReflection;
             float riverLevel(float z){
               return .006*max(0.,z-2.6)+.046*clamp(z-1080.,0.,160.)+.065*clamp(z-1240.,0.,230.);
             }
@@ -372,6 +403,7 @@ export async function buildRiverWorld(
             float riverCoverage=smoothstep(.005,.74,riverReveal);
             float riverFine=1.-smoothstep(21.,30.,riverRange);
             float riverLod=${detail === 1 ? "riverFine" : detail === -1 ? "mix(1.-riverFine*vRiverDetailed,1.,riverReflection)" : detail === 2 ? "1.-smoothstep(mix(78.,44.,riverReflection),mix(124.,72.,riverReflection),riverRange)" : "1."};
+            ${detail === -1 ? "riverLod*=1.-smoothstep(615.,670.,riverRange);" : ""}
             if(riverLod<.002) discard;`,
           )
           const wind =
@@ -437,7 +469,7 @@ export async function buildRiverWorld(
                    gl_FragColor.rgb=mix(diffuseColor.rgb,gl_FragColor.rgb,.24);
                    gl_FragColor.rgb*=mix(vec3(1.),vec3(.59,.72,.84),uWeather.x);`
             }
-            gl_FragColor.rgb=mix(gl_FragColor.rgb,riverFogColor,riverFog);
+            gl_FragColor.rgb=outsideColour(mix(gl_FragColor.rgb,riverFogColor,riverFog));
             gl_FragColor.a=riverCoverage*riverLod;`,
           )
           if (role === "gravel") {
@@ -541,7 +573,22 @@ export async function buildRiverWorld(
             vec2 shadowUv=(rel.xz*3.+vec2(768.,320.))/vec2(1024.,4096.);
             float shade=texture2D(riverContact,shadowUv).r*(1.-smoothstep(.47,.5,max(abs(shadowUv.x-.5),abs(shadowUv.y-.5))));
             vec3 paint=mix(stone,turf,cover);
-            diffuseColor.rgb=paint*(.56+.44*vRiverSky)*mix(vec3(1.),vec3(.25,.43,.68),shade);`,
+            float nearBank=1.-smoothstep(23.,85.,length(vRiverWorld-cameraPosition));
+            // Read the steep cuts across their faces. Projecting every
+            // mark down onto xz stretches the strata into vertical streaks.
+            vec2 bank=vec2(rel.z+.57*rel.x,rel.y+.12*rel.x);
+            float slope=smoothstep(.65,.99,riverN.y);
+            float brush=mix(stoneWash(bank*vec2(4.9,9.4)),stoneWash(rel.xz*vec2(4.7,3.9)),slope);
+            float chips=mix(texture2D(riverRockHeight,bank*vec2(.073,.14)).r,
+              texture2D(riverSoilHeight,rel.xz*.096).r,slope)-.39;
+            float grain=nearBank*(.85*brush+2.4*chips);
+            float moss=smoothstep(.06,.31,grain+.26*patchNoise)*smoothstep(.09,.53,above);
+            paint=mix(paint,turfPaint(.71*sun+.38*brush),.58*moss);
+            paint*=clamp(.94+grain,.36,1.41);
+            float damp=1.-smoothstep(.02,.26,above+.12*brush+.17*chips);
+            paint=mix(paint,vec3(.035,.109,.11)*(.81+grain),.63*damp);
+            shade=clamp(shade*(1.37-.58*grain),0.,1.);
+            diffuseColor.rgb=paint*(.53+.47*vRiverSky)*mix(vec3(1.),vec3(.14,.27,.48),shade);`,
           )
         }
         materials.set(key, material)
@@ -563,6 +610,19 @@ export async function buildRiverWorld(
     waterMaterial.uniforms.siltMap = { value: soilHeight }
     const ducks = [mallard(true), mallard(false)]
     const wakes = ducks.map((duck) => {
+      // A grazing reflection on the feathers carries the silhouette across
+      // the shaded bank. The head and back share one material.
+      duck.material.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, light)
+        shader.fragmentShader =
+          "uniform vec2 uTwilight; uniform vec3 uWeather;\n" +
+          shader.fragmentShader.replace(
+            "#include <opaque_fragment>",
+            `float rim=smoothstep(.14,.93,dot(normal,vec3(.47,.83,-.31)));
+             outgoingLight+=vec3(.097,.179,.32)*rim*uTwilight.y*(1.-.78*uWeather.x);
+             #include <opaque_fragment>`,
+          )
+      }
       duck.traverse((part) => {
         if (part instanceof THREE.Mesh) {
           own(part.geometry)
@@ -647,19 +707,20 @@ export async function buildRiverWorld(
         vec3 view=normalize(cameraPosition-waterPoint);
         float fresnel=.02037+.97963*pow(1.-clamp(dot(normal,view),0.,1.),5.);
         vec2 uv=reflectionUv.xy/reflectionUv.w+
-          gradient*mix(.085,.121,vRiverPart)/(1.+length(cameraPosition-waterPoint)*.01);
+          reflectionOffset(gradient,length(cameraPosition-waterPoint));
         vec3 reflected=texture2D(tDiffuse,clamp(uv,vec2(.001),vec2(.999))).rgb;
         vec3 water=mix(lakeLight(gradient),
             mix(vec3(.008,.107,.143),vec3(.057,.241,.208),shoal),vRiverPart);
         float shallows=texture2D(siltMap,local.xz*vec2(.009,.005)).r;
         water=mix(water,mix(vec3(.014,.086,.147),vec3(.035,.215,.213),smoothstep(.18,.64,shallows)),plain);
-        vec3 color=mix(water,reflected,fresnel);
-        color+=vec3(.34,.52,.55)*glint;
-        color=mix(color,vec3(.18,.38,.42)+.08*current,.65*smoothstep(1070.,1220.,local.z));
+        vec3 color=waterColour(water,reflected,fresnel,glint,view,gradient);
+        float silver=smoothstep(.038,.069,gradient.y-.29*gradient.x)+.52*crest;
+        color+=vec3(.055,.104,.17)*silver*plain*uTwilight.y*(1.-.82*uWeather.x);
+        color=mix(color,outsideColour(vec3(.18,.38,.42)+.08*current),.65*smoothstep(1070.,1220.,local.z));
         float foam=smoothstep(1.48,1.95,flow+riffle)*rapid*(.045+.11*shoal);
-        color+=vRiverPart*detail*(vec3(.71,.9,.96)*(foam+.16*crest)
-          +vec3(.004,.008,.007)*(flow+.4*riffle)*rapid*(.33+.56*shoal)*(1.-.94*plain));
-        color+=plain*(current-.378)*vec3(.039,.074,.057);
+        color+=outsideColour(vRiverPart*detail*(vec3(.71,.9,.96)*(foam+.16*crest)
+          +vec3(.004,.008,.007)*(flow+.4*riffle)*rapid*(.33+.56*shoal)*(1.-.94*plain))
+          +plain*(current-.378)*vec3(.039,.074,.057));
         float transmission=vRiverPart*(.12+.48*shoal)*(1.-fresnel);
         gl_FragColor=linearToOutputTexel(vec4(max(color,vec3(0.)),1.-transmission));
       }`
@@ -667,15 +728,16 @@ export async function buildRiverWorld(
     waterMaterial.depthWrite = true
     waterMaterial.needsUpdate = true
     performance.mark("river:flowers")
-    const { meadow, reeds, rushes, showRushes } = await buildIrises(
+    const { meadow, reeds, rushes, showRushes, showIrises } = await buildIrises(
       time,
       barHeight,
       marsh,
       banks,
+      light,
       pause,
     )
     performance.mark("river:forest")
-    const riparian = await streamBanks(shore.geometry, time, foliage, weather, cast, pause)
+    const riparian = await streamBanks(shore.geometry, time, foliage, light, cast, pause)
     const stands = (riparian.children as THREE.InstancedMesh[]).map((mesh) => {
       own(mesh)
       own(mesh.geometry)
@@ -693,20 +755,19 @@ export async function buildRiverWorld(
     })
     own(rushes.geometry)
     root.add(meadow, own(reeds), own(rushes))
-    const closeIrises = meadow.getObjectByName("iris-foreground") as THREE.InstancedMesh
-    const fullFlower = closeIrises.geometry
-    const distantFlower = (meadow.getObjectByName("iris-drift") as THREE.InstancedMesh).geometry
     const sky = new THREE.Mesh(
       own(new THREE.SphereGeometry(5000, 32, 20)),
       own(
         new THREE.ShaderMaterial({
-          uniforms: { uWeather: waterMaterial.uniforms.uWeather },
+          uniforms: light,
           vertexShader: `varying vec3 skyPoint;void main(){skyPoint=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-          fragmentShader: `varying vec3 skyPoint;uniform vec3 uWeather;
+          fragmentShader: `varying vec3 skyPoint;
+          ${outdoorLight}
           void main(){
             float h=smoothstep(0.,.65,normalize(skyPoint).y);
             vec3 colour=mix(vec3(.749,.847,.902),vec3(.325,.608,.808),h);
-            gl_FragColor=vec4(mix(colour,vec3(.54,.62,.69)-.17*h,uWeather.x),1.);
+            colour=mix(colour,vec3(.54,.62,.69)-.17*h,uWeather.x);
+            gl_FragColor=linearToOutputTexel(vec4(outsideColour(pow(colour,vec3(2.2))),1.));
           }`,
           side: THREE.BackSide,
           depthWrite: false,
@@ -720,6 +781,8 @@ export async function buildRiverWorld(
     root.add(sky)
     const hemisphere = new THREE.HemisphereLight("#e1f2ff", "#9d9e7c", 2.12)
     const sun = new THREE.DirectionalLight("#fff1cf", 3.6)
+    const daylight = sun.color.clone(),
+      moonlight = new THREE.Color("#88baff")
     const sunOffset = new THREE.Vector3(-122, 94, -52)
     sun.position.copy(sunOffset)
     root.add(hemisphere, sun, sun.target)
@@ -876,7 +939,8 @@ export async function buildRiverWorld(
               ).multiplyScalar(scale),
             )
             const height = instance.getMaxScaleOnAxis()
-            cast(point.x + height * 0.12, point.z + height * 0.05, height * 0.36, 0.63)
+            cast(point.x + height * 0.12, point.z + height * 0.05, height * 0.49, 0.74)
+            cast(point.x, point.z, height * 0.17, 0.94)
             const index = matrices.length
             matrices.push(instance.clone())
             positions.push(point)
@@ -920,8 +984,7 @@ export async function buildRiverWorld(
       bed.visible = false
       // The reflection target cannot resolve fine petal pleats. Keep all
       // the original stems, their pigment, and the same animated wind phase.
-      const flower = closeIrises.geometry
-      closeIrises.geometry = distantFlower
+      showIrises(localCamera.z, true)
       for (const batch of trees) for (const mesh of batch.near) mesh.visible = false
       grass.forEach((mesh, index) => {
         grassVisibility[index] = mesh.visible
@@ -932,7 +995,7 @@ export async function buildRiverWorld(
       } finally {
         reflection.value = 0
         bed.visible = true
-        closeIrises.geometry = flower
+        showIrises(localCamera.z)
         for (const batch of trees) for (const mesh of batch.near) mesh.visible = true
         grass.forEach((mesh, index) => {
           mesh.visible = grassVisibility[index]
@@ -1050,10 +1113,12 @@ export async function buildRiverWorld(
         water.position.y = reflectionHeight.value
         water.updateMatrixWorld()
         if (!root!.visible) return
-        sun.intensity = 3.6 * (1 - 0.78 * weather.value.x)
+        sun.color.copy(daylight).lerp(moonlight, uTwilight.value.y)
+        sun.intensity = 3.6 * (1 - 0.78 * uWeather.value.x) * (1 - 0.58 * uTwilight.value.y)
+        hemisphere.intensity = 2.12 * (1 - 0.74 * uTwilight.value.y)
         localCamera.copy(camera.position).sub(entry.value)
         meadow.visible = localCamera.z > 760
-        closeIrises.geometry = localCamera.z > 975 ? fullFlower : distantFlower
+        showIrises(localCamera.z)
         reeds.visible = localCamera.z > -225 && localCamera.z < 12
         trout.fish.visible = localCamera.z > 895
         if (trout.fish.visible) trout.update()

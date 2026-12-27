@@ -1,6 +1,8 @@
 import * as THREE from "three"
+import { outdoorLight, type OutdoorLight } from "./cabin-weather"
 import { acceleratedRaycast, MeshBVH } from "three-mesh-bvh"
 import { LAKE_LEVEL } from "./world-camera"
+import { spectralParameterAt } from "./spectral-field"
 import { weatheredRock } from "./river-shore"
 import { lakeMaterial, depositAt, valleySite, woodland, stoneShader } from "./valley"
 
@@ -10,7 +12,7 @@ export const MAX_SPLASHES = 6
 export const lakeWaves = `
         uniform sampler2D shoalDepth;
         uniform float islandScale;
-        uniform vec3 uWeather;
+        ${outdoorLight}
         uniform vec4 splashes[${MAX_SPLASHES}];
         // Newest first. Each impact stays in world space, even during a dive.
         float splashWaves(inout vec2 gradient){
@@ -61,9 +63,9 @@ export const lakeWaves = `
         vec2 waveSlope(){
           vec2 p=waterPoint.xz;
           float gust=.5+.27*cos(.092*p.x+.15*p.y-seconds*.47)+.23*sin(.42*p.y-.27*p.x+seconds*.64);
-          return slope(vec2(.64,.768),5.3,.012)+slope(vec2(.8,.6),1.8,.005)
-            +(.57+1.76*gust)*(slope(vec2(-.6,.8),.72,.0018)+slope(vec2(.28,-.96),.31,.00085)
-            +slope(vec2(.84,-.543),.4,.00097)+slope(vec2(.384,.923),.18,.00058));
+          return slope(vec2(.36,.933),5.3,.011)+slope(vec2(-.27,.963),1.8,.005)
+            +(.46+1.84*gust)*(slope(vec2(-.53,.848),.72,.00164)+slope(vec2(.28,-.96),.31,.00085)
+            +slope(vec2(.84,-.543),.4,.00067)+slope(vec2(.14,.990),.18,.00052));
         }
         vec3 lakeLight(vec2 waves){
           vec2 p=waterPoint.xz;
@@ -72,10 +74,37 @@ export const lakeWaves = `
           // Two-way light attenuation above the submerged shelves.
           float bottom=exp(-.58*islandScale*10.*(1.-shelf));
           float haze=.5+.27*sin(p.x*.061+p.y*.029+1.6*sin(.042*p.y))+.23*cos(.033*p.x-.08*p.y);
-          vec3 deep=mix(vec3(.015,.105,.256),vec3(.036,.27,.49),haze);
-          vec3 edge=mix(vec3(.04,.35,.38),vec3(.19,.44,.335),bottom);
+          vec3 deep=mix(vec3(.003,.048,.122),vec3(.01,.173,.221),haze);
+          vec3 edge=mix(vec3(.016,.273,.267),vec3(.115,.296,.23),bottom);
           float light=dot(waves,vec2(-.62,.78));
-          return (mix(deep,edge,bottom)*clamp(.98+3.1*light,.6,1.47)+.48*smoothstep(.062,.094,light))*(1.-.35*uWeather.x);
+          return mix(deep,edge,bottom)*clamp(.98+2.5*light,.65,1.37)*(1.-.35*uWeather.x);
+        }
+        uniform vec3 sunRay,moonRay;
+        uniform float uLandscapeBlend;
+        vec2 reflectionOffset(vec2 waves,float range){
+          return waves*vec2(.05,.26)/(1.+range*.006);
+        }
+        // The horizontal spread is much smaller than the spread along the
+        // sightline. Integrate the short, unresolved ripples into the lobe.
+        float glitter(vec3 source,vec3 view,vec2 waves){
+          float side=dot(view.xz,vec2(source.z,-source.x));
+          float across=side+.34*dot(waves,vec2(source.z,-source.x));
+          float height=source.y-view.y+1.65*dot(waves,source.xz);
+          float lobe=exp(-290.*across*across-33.*height*height);
+          float streak=exp(-1080.*across*across-1250.*height*height);
+          return (.064*lobe+.65*streak)*smoothstep(.5,.9,-dot(view.xz,source.xz));
+        }
+        vec3 waterColour(vec3 water,vec3 reflected,float fresnel,float glint,vec3 view,vec2 waves){
+          // The mirrored sky and trees already carry the time of day.
+          vec3 colour=mix(outsideColour(water),reflected,fresnel);
+          // Slivers of sky break across the lit faces of short wavelets.
+          float ripple=dot(waves,vec2(-.29,.957));
+          float crest=smoothstep(.047,.095,ripple)*(1.-fresnel)*smoothstep(4.,14.,distance(cameraPosition,waterPoint));
+          colour+=outsideColour(vec3(.081,.119,.14))*crest*(1.-.75*uWeather.x);
+          float clear=(1.-uWeather.x)*(1.-uLandscapeBlend);
+          if(clear*uTwilight.x>0.) colour+=vec3(1.27,.64,.235)*clear*uTwilight.x*glitter(sunRay,view,waves);
+          if(clear*uTwilight.y>0.) colour+=vec3(.32,.52,.74)*clear*uTwilight.y*glitter(moonRay,view,waves);
+          return colour+vec3(.34,.52,.55)*glint*(1.-.64*uTwilight.y);
         }`
 
 // Small rocky skerries below the painted range. Build them with
@@ -83,7 +112,7 @@ export const lakeWaves = `
 export async function lakeIslands(
   time: { value: number },
   atlas: { value: THREE.Texture | null },
-  weather: { value: THREE.Vector3 },
+  light: OutdoorLight,
   depth: THREE.DataTexture,
 ) {
   const islands = new THREE.Group()
@@ -99,39 +128,45 @@ export async function lakeIslands(
   const material = lakeMaterial(
     `
       in vec3 color;
-      in vec3 stoneNormal;
-      out vec3 tint, rock, bedding;
+      in vec3 stoneNormal, normal;
+      out vec3 tint, rock, bedding, slopeNormal;
       void main(){
         vec4 point=modelMatrix*vec4(position,1.);
         rock=point.xyz;
         tint=color;
         bedding=mat3(modelMatrix)*stoneNormal;
+        slopeNormal=mat3(modelMatrix)*normal;
         gl_Position=projectionMatrix*viewMatrix*point;
       }`,
     `
-      in vec3 tint, rock, bedding;
-      uniform vec3 uWeather;
+      in vec3 tint, rock, bedding, slopeNormal;
       ${stoneShader}
       vec3 shade(){
         vec3 n=normalize(cross(dFdx(rock),dFdy(rock)));
         vec2 p=rock.xz+rock.y*vec2(.59,1.8);
         float wash=stoneWash(p);
+        float grain=stoneWash(p*vec2(3.1,5.6));
+        float detail=1.-smoothstep(38.,165.,length(cameraPosition-rock));
+        wash+=.42*grain*detail;
         float level=rock.y- ${LAKE_LEVEL.toFixed(2)};
         vec3 rgb;
         if(dot(bedding,bedding)>.0001){
-          n=normalize(mix(normalize(bedding),n,.23));
-          rgb=stonePaint(n,tint,wash,level);
+          n=normalize(mix(normalize(bedding),n,.37));
+          float seam=smoothstep(.1,.29,abs(wash+.18*grain));
+          rgb=stonePaint(n,tint,wash,level)*(.69+.43*grain*detail+.18*seam);
         }else{
+          n=normalize(mix(normalize(slopeNormal),n,.18));
           float soil=smoothstep(.48,.88,n.y+.24*wash)*smoothstep(.15,1.12,level+.31*wash);
-          float light=dot(n,normalize(vec3(-1.22,.94,-.52)))+.57*wash+.14*washAt(p*.13);
-          rgb=mix(stonePaint(n,tint,wash,level),turfPaint(light),soil)*(.64+1.91*tint.g);
+          float light=dot(n,normalize(vec3(-1.22,.94,-.52)))+.65*wash+.19*washAt(p*.13);
+          vec3 turf=turfPaint(light-.17)*(.6+.38*washAt(p*1.7)+.48*grain*detail);
+          rgb=mix(stonePaint(n,tint,wash,level),turf,soil)*(.33+3.36*tint.g);
         }
         rgb*=mix(vec3(1.),vec3(.49,.62,.77),uWeather.x);
-        float haze=.64*(1.-exp(-.0011*length(cameraPosition-rock)));
-        return mix(rgb,vec3(.129,.335,.594),haze);
+        float haze=.58*(1.-exp(-.0012*length(cameraPosition-rock)));
+        return mix(rgb,vec3(.063,.173,.334),haze);
       }`,
   )
-  material.uniforms.uWeather = weather
+  Object.assign(material.uniforms, light)
   // Centre, radius along and across the bank, relief and stand size, in
   // metres at the reference aspect. Keep the central flight path open.
   for (const [cx, cz, rx, rz, height, count] of [
@@ -142,6 +177,9 @@ export async function lakeIslands(
     [41, 754, 20, 9, 2.1, 5],
     [-69, 939, 36, 26, 8, 29],
     [244, 1042, 193, 78, 23, 171],
+    // Continue the western shore behind the first skerry so the reflected
+    // canopy meets a broken tree line as the eye descends to lake level.
+    [222, 326, 108, 46, 23, 123],
   ]) {
     // Yield between headlands so the opening can continue to animate.
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -275,7 +313,7 @@ export async function lakeIslands(
     }
     // Roots share the triangulated rock bench. Wet margins carry shrubs;
     // pine and aspen colonise sheltered pockets of soil above the splash zone.
-    const grove = woodland(time, atlas, weather)
+    const grove = woodland(time, atlas, light)
     const used = new Set<number>()
     for (let i = 0; i < 6 * count + 93; i++) {
       const a = 2.4 * i,
@@ -300,12 +338,35 @@ export async function lakeIslands(
         (kind === "willow" ? 1.3 : kind === "alder" ? 3.6 : kind === "aspen" ? 9.3 : 14.1) *
         (0.37 + 0.87 * random())
       grove.plant(kind, x, y, z, h, i)
-      for (let j = -1; j <= 1; j++)
-        for (let l = -1; l <= 1; l++) {
+      // Bake the contact shadow into the ground vertices, in metres so it
+      // scales with the crown rather than with the island's tessellation.
+      const stepX = (2.4 * rx) / divisions,
+        stepZ = (2.4 * rz) / divisions
+      const spanX = Math.ceil((0.78 * h) / stepX),
+        spanZ = Math.ceil((0.53 * h) / stepZ)
+      for (let j = Math.max(-row, -spanZ); j <= Math.min(divisions - row, spanZ); j++)
+        for (let l = Math.max(-col, -spanX); l <= Math.min(divisions - col, spanX); l++) {
           const p = k + 3 * (l + j * (divisions + 1))
-          const shade = j === 0 && l === 0 ? 0.34 : 0.88
+          const dx = (l * stepX) / h,
+            dz = (j * stepZ) / h
+          const shade = 1 - 0.79 * Math.exp(-9 * (dx - 0.17) ** 2 - 16 * (dz - 0.075) ** 2)
           for (let c = 0; c < 3; c++) colors[p + c] *= shade
         }
+    }
+    // Patches of low brush under the closest groves. Root them on the
+    // bench vertices without changing the seed used for the next island.
+    if (rx < 40) {
+      for (let k = 0; k < 3 * (divisions + 1) ** 2; k += 3) {
+        const x = points[k],
+          y = points[k + 1],
+          z = points[k + 2]
+        if (y < 0.53 || y > 4.6 || used.has(k)) continue
+        const patch = Math.cos(x * 0.68 + z * 0.43) + Math.sin(z * 0.86 - x * 0.21)
+        const { u, v } = spectralParameterAt(k + cz)
+        if (u > 0.11 + 0.18 * patch) continue
+        grove.plant("willow", x, y, z, 0.51 + 1.51 * v, k + cx)
+        for (let c = 0; c < 3; c++) colors[k + c] *= 0.42
+      }
     }
     // The lake is opaque and the reflection clips below its plane. Keep
     // every crossing triangle, but never submit fully submerged faces.
@@ -325,6 +386,7 @@ export async function lakeIslands(
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
     geometry.setIndex(faces)
+    geometry.computeVertexNormals()
     geometry.computeBoundingBox()
     const mesh = new THREE.Mesh(geometry, material)
     // A pointer crossing an island needs only its first hit before the water.

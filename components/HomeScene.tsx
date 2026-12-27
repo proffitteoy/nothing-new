@@ -22,7 +22,7 @@ import {
   UserRound,
 } from "lucide-react"
 import { navigationLinks, resolveNavigationHref } from "../siteConfig"
-import { STUDIO_PRINT } from "../lib/home-scene"
+import { HOME_UI_END, STUDIO_PRINT } from "../lib/home-scene"
 import CloudPlayer from "./CloudPlayer"
 import LyricBar from "./LyricBar"
 import ProfileActions from "./ProfileActions"
@@ -76,7 +76,8 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
   const controls = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (controls.current)
-      controls.current.inert = navigation.enabled && Math.abs(navigation.progress.current) >= 0.18
+      controls.current.inert =
+        navigation.enabled && Math.abs(navigation.progress.current) >= HOME_UI_END
   }, [navigation])
   useEffect(() => {
     const finish = () => setDraggingMusic(false)
@@ -158,7 +159,9 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
           }
         }}
       >
-        <h1 className="sr-only">阿の宝藏之地 · Nothing New</h1>
+        <h1 className="sr-only" tabIndex={-1}>
+          阿の宝藏之地 · Nothing New
+        </h1>
         <HomeScenePoster />
         <div ref={controls} data-home-ui style={{ opacity: "var(--home-navigation-opacity, 1)" }}>
           {rails.map(({ side, entries }) => (

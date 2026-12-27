@@ -127,6 +127,23 @@ test("the six spectral modes transport velocity and acceleration with the flight
   }
 })
 
+test("monarchs settle at night and resume the same path in daylight", () => {
+  const world = new THREE.Group()
+  const clock = { value: 0 }
+  const climate = cabinWeather(clock)
+  const paths = flights(world, clock, { uWeather: climate.weather, uTwilight: climate.twilight })
+  const camera = new THREE.PerspectiveCamera()
+  const butterflies = world.getObjectByName("monarch-butterflies") as THREE.InstancedMesh
+  for (const hour of [12, 22, 12]) {
+    climate.update(Date.parse(`2026-12-19T${hour}:00:00+08:00`))
+    paths.update(new THREE.Vector3(0, LAKE_LEVEL, 1200), camera, new THREE.Vector3(1, 1.2, 2.03))
+    assert.equal(butterflies.visible, hour === 12)
+  }
+  paths.dispose()
+  climate.precipitation.material.dispose()
+  climate.precipitation.geometry.dispose()
+})
+
 test("flight headings follow the path tangent at the window and in the floodplain", () => {
   const world = new THREE.Group()
   const clock = { value: 0 }
@@ -416,6 +433,15 @@ test("the shore windows share a wooded terrace and wildlife follows a reversible
     const perch = scene.getObjectByName("window-xuanling")!
     const head = perch.getObjectByName("xuanling-head")!
     const flock = scene.getObjectByName("lake-gulls") as THREE.InstancedMesh
+    const outdoor = scene.getObjectByName("lake-islands")!
+    const checkLight = (object: THREE.Object3D) => {
+      if (!(object instanceof THREE.Mesh)) return
+      for (const key of ["uWeather", "uTwilight"])
+        assert.equal(object.material.uniforms[key], desk.material.uniforms[key], object.name)
+    }
+    outdoor.traverse(checkLight)
+    checkLight(flock)
+    checkLight(scene.getObjectByName("lake-water")!)
     const pointer = new THREE.Vector2()
     for (const [width, height] of [
       [1440, 900],

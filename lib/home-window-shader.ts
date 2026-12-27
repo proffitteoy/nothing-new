@@ -58,17 +58,28 @@ void main(){
   float corner=max(0.,2.16-abs(wallPoint.x));
   plaster*=1.-.19*exp(-corner*12.)-.12*exp(-wallPoint.y*6.);
   interior=mix(vec4(plaster,1.),interior,photoCoverage);
+  // The afternoon leaf shadows are baked into the left jamb. At night
+  // borrow the unlit grain from the opposite jamb, keeping the ink in place.
+  float shade=max(uTwilight.y,uWeather.x);
+  if(shade>0. && r.x<.4){
+    vec3 grain=texture(uRoom,vec2(1.-r.x,1.-r.y)).rgb;
+    interior.rgb=mix(interior.rgb,grain,shade*photoCoverage*(1.-rise(.16,.4,r.x)));
+  }
   // Contact shadow where the print rests on the sill.
   vec2 foot=(r-vec2(.18,.756))*vec2(17.,154.);
   interior.rgb*=1.-.28*exp(-dot(foot,foot));
   interior.rgb*=mix(vec3(1.),vec3(.73,.8,.88),uWeather.x);
   // Warm light remains on the frame so the painted links are still legible.
-  float wood=rise(.032,.1,interior.r-interior.b)*photoCoverage;
-  float edge=rise(.046,.06,r.x)*(1.-rise(.94,.96,r.x));
-  float sill=exp(-12.*abs(r.y-.79));
+  float edge=min(r.x,1.-r.x);
+  float frame=rise(.056,.059,edge)*rise(.036,.04,r.y)*(1.-rise(.812,.816,r.y));
+  float wood=rise(.035,.115,interior.r-interior.b)*photoCoverage;
+  float sill=rise(.769,.796,r.y)*(1.-rise(.814,.821,r.y))*rise(.038,.042,edge);
   interior.rgb=mix(interior.rgb,interior.rgb*vec3(1.12,.85,.72),uTwilight.x);
-  vec3 roomTint=mix(vec3(.29,.4,.61),vec3(1.,.84,.72),max(wood,sill*edge));
-  interior.rgb=mix(interior.rgb,interior.rgb*roomTint,uTwilight.y);
+  float timber=max(frame,wood*sill);
+  vec3 lamp=interior.rgb*vec3(.86,.75,.68);
+  lamp=mix(lamp,vec3(.72,.54,.41),.6*rise(.731,.748,r.y));
+  vec3 night=mix(interior.rgb*vec3(.26,.36,.52),lamp,timber);
+  interior.rgb=mix(interior.rgb,night,uTwilight.y);
   vec4 ink=texture(uWindowInk,vec2(r.x,1.-r.y));
   interior.rgb=mix(interior.rgb,interior.rgb*ink.rgb,ink.a);
   if(interior.a<.5) discard;
@@ -76,10 +87,13 @@ void main(){
     vec3 receiver=texture(uRoomLight,vec2(r.x,1.-r.y)).rgb;
     float sunlight=cloudAt(receiver.rg,uWorldTime).a;
     // Authored direct contribution only. The environment base remains lit.
-    interior.rgb*=1.-uAmbientBlend*.30*receiver.b*sunlight;
+    interior.rgb*=1.-uAmbientBlend*.30*receiver.b*sunlight*(1.-uTwilight.y);
   }
   colour=vec4(interior.rgb,1.);
 }`
+
+export const sunCenter = [0.375, 0.28] as const
+export const moonCenter = [0.628, 0.302] as const
 
 export const panoramaFragment = `${projection}
 uniform sampler2D uSkyRegion;
@@ -93,10 +107,20 @@ uniform float uLinearOutput;
 uniform float uLandscapeBlend;
 void main(){
   vec2 p=(homePixel()-uLakeRect.xy)/uLakeRect.zw;
+  // The painted bank is below the optical horizon, especially in a wide
+  // window. Match the reflected foothills to it without moving the sky.
+  if(uLinearOutput>.5){
+    float horizon=(.5*uSize.y-uLakeRect.y)/uLakeRect.w;
+    float gap=clamp(2.*(.62-horizon),0.,.23);
+    p.y+=gap*rise(.31,.625-gap,p.y)*(1.-uLandscapeBlend);
+  }
   vec2 panoramaUv=uPanoramaCrop.xy+p*uPanoramaCrop.zw;
   // One fixed panorama from the first frame, rather than a rectangular
   // original image that changes into its extension as scrolling starts.
   vec3 exterior=texture(uPanorama,vec2(panoramaUv.x,1.-panoramaUv.y)).rgb;
+  // Fold the yellow foliage at the painted waterline into the distant grove.
+  float grove=rise(.53,.617,p.y)*(1.-rise(.635,.7,p.y))*rise(.04,.32,exterior.g-exterior.b);
+  exterior=mix(exterior,vec3(.156,.36,.371),.74*grove);
   float coverage=skyCoverage(p)*uAmbientBlend
     *rise(0.,.12,p.x)*(1.-rise(.88,1.,p.x))
     *rise(0.,.08,p.y)*(1.-rise(.85,1.,p.y));
@@ -123,17 +147,21 @@ void main(){
   // Use the same panorama coordinates for the view and its planar reflection.
   if (uTwilight.x+uTwilight.y>0.) {
     float sky=skyCoverage(p);
-    float clearSky=sky*(1.-uWeather.x);
+    float clearSky=sky*(1.-uWeather.x)*rise(0.,.06,min(p.x,1.-p.x));
     vec2 ratio=vec2(uLakeRect.z/uLakeRect.w,1.);
-    vec2 sun=(p-vec2(.32,.285))*ratio;
+    vec2 sun=(p-vec2(${sunCenter}))*ratio;
     float glare=exp(-7.*length(sun))*(1.-uWeather.x);
     float horizon=rise(.01,.42,p.y);
     vec3 sunset=exterior*vec3(1.,.73,.67)+vec3(.33,.08,.025)*(.25+horizon);
-    sunset+=glare*vec3(1.,.66,.39)+vec3(1.,.73,.42)*clearSky*(1.-rise(.035,.037,length(sun)));
+    sunset+=glare*vec3(.83,.52,.24)+vec3(1.,.73,.42)*clearSky*(1.-rise(.035,.037,length(sun)));
+    sunset=min(sunset,vec3(1.18,1.12,1.08));
     exterior=mix(exterior,sunset,uTwilight.x*(1.-.69*uWeather.x));
-    vec3 blue=exterior*vec3(.17,.29,.55)+vec3(.015,.028,.068);
-    blue+=horizon*(1.-rise(.19,.46,p.y))*vec3(.04,.09,.14);
-    vec2 moon=(p-vec2(.672,.184))*ratio;
+    // Snow catches the last light. Keep the valley floor and wooded shore cool.
+    float snow=rise(.52,.98,brightness)*rise(.18,.36,p.y)*(1.-rise(.44,.6,p.y));
+    vec3 blue=vec3(.023,.045,.113)+brightness*vec3(.095,.18,.305)
+      +snow*vec3(.16,.18,.17)+exterior*vec3(.041,.052,.096);
+    blue+=vec3(.085,.194,.231)*rise(.01,.5,p.y)*(1.-rise(.27,.55,p.y));
+    vec2 moon=(p-vec2(${moonCenter}))*ratio;
     float radius=length(moon);
     float lunar=1.-rise(.038,.04,radius);
     float shadow=1.-rise(.036,.038,length(moon+vec2(.016,.008)));
@@ -141,8 +169,9 @@ void main(){
     vec2 cell=p*ratio*42.;
     float seed=fract(sin(dot(floor(cell),vec2(78.233,41.37)))*14377.31);
     vec2 pt=.15+.7*fract(seed*vec2(91.17,33.34));
-    float star=step(.889,seed)*(1.-rise(.01,.075,length(fract(cell)-pt)));
-    blue+=((1.-uWeather.x)*.24*exp(-13.*radius)+clearSky*(rim+star*.68))*vec3(.99,.95,.79);
+    float star=rise(.82,.995,seed)*(1.-rise(.005,.093,length(fract(cell)-pt)));
+    blue+=(1.-uWeather.x)*(.22*exp(-7.*radius)+.19*exp(-24.*abs(radius-.037)))*vec3(.67,.84,1.);
+    blue+=clearSky*(rim+star*.66*(1.-lunar))*(1.-.57*uLinearOutput)*vec3(.99,.96,.83);
     exterior=mix(exterior,blue,uTwilight.y);
   }
   if(uLinearOutput>.5) exterior=pow(max(exterior,vec3(0.)),vec3(2.2));

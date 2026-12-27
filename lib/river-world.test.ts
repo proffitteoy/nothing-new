@@ -90,14 +90,27 @@ test("iris roots meet the triangulated bars and leave two open channels at the f
     centre.divideScalar(3)
     assert.ok(Math.abs(centre.y - riverLevel(centre.z) - barHeight(centre.x, centre.z)) < 1e-5)
   }
-  const { meadow, reeds, rushes, showRushes } = await buildIrises(
+  const light = {
+    uWeather: { value: new THREE.Vector3() },
+    uTwilight: { value: new THREE.Vector2() },
+  }
+  const { meadow, reeds, rushes, showRushes, showIrises } = await buildIrises(
     { value: 0 },
     barHeight,
     marsh,
     banks,
+    light,
   )
+  assert.equal(reeds.material.uniforms.uTwilight, light.uTwilight)
+  assert.equal(rushes.material.uniforms.uWeather, light.uWeather)
   showRushes(120)
   assert.ok(rushes.count > 0 && rushes.count < rushes.instanceMatrix.count)
+  showRushes(856)
+  assert.ok(rushes.count > 0, "rushes break up the edge of the upper bars")
+  for (const p of banks) {
+    if (p.z < 833) continue
+    assert.ok(Math.abs(p.y - riverLevel(p.z) - barHeight(p.x, p.z)) < 0.001)
+  }
   showRushes(945)
   assert.equal(rushes.count, 0)
   assert.ok(marsh.some((p) => p.x < -10) && marsh.some((p) => p.x > 10))
@@ -108,19 +121,14 @@ test("iris roots meet the triangulated bars and leave two open channels at the f
   assert.ok(reeds.count === marsh.length && reeds.count <= reeds.instanceMatrix.count)
   const pose = new THREE.Matrix4(),
     foot = new THREE.Vector3()
-  const weather = { value: new THREE.Vector3() }
-  const riparian = await streamBanks(
-    shore.geometry,
-    { value: 0 },
-    { value: null },
-    weather,
-    () => {},
-  )
+  const riparian = await streamBanks(shore.geometry, { value: 0 }, { value: null }, light, () => {})
   const kinds = new Set<string>()
   let delta = 0,
     plain = 0
   for (const stand of riparian.children as THREE.InstancedMesh[]) {
-    assert.equal((stand.material as THREE.ShaderMaterial).uniforms.uWeather, weather)
+    const uniforms = (stand.material as THREE.ShaderMaterial).uniforms
+    assert.equal(uniforms.uWeather, light.uWeather)
+    assert.equal(uniforms.uTwilight, light.uTwilight)
     kinds.add(stand.name)
     for (let i = 0; i < stand.count; i++) {
       stand.getMatrixAt(i, pose)
@@ -142,16 +150,36 @@ test("iris roots meet the triangulated bars and leave two open channels at the f
   }
   assert.deepEqual(kinds, new Set(["willow-stand", "alder-stand", "aspen-stand", "pine-stand"]))
   assert.ok(delta > 40 && plain > 60, "wet shrubs at the inlet and groves on the dry bars")
-  for (const name of ["iris-foreground", "iris-drift", "river-sedge"]) {
+  for (const name of ["iris-foreground", "iris-drift", "river-sedge", "pool-sedge"]) {
     const mesh = meadow.getObjectByName(name) as THREE.InstancedMesh
     assert.ok(mesh.count > 0 && mesh.count <= mesh.instanceMatrix.count)
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, pose)
       foot.setFromMatrixPosition(pose)
       const h = barHeight(foot.x, foot.z)
-      assert.ok(h > (name === "river-sedge" ? -0.1 : 0))
+      assert.ok(h > (name.endsWith("-sedge") ? -0.1 : 0))
       assert.ok(Math.abs(foot.y - riverLevel(foot.z) - h + 0.035) < 0.001)
     }
+  }
+  const close = meadow.getObjectByName("iris-foreground") as THREE.InstancedMesh
+  const simple = meadow.getObjectByName("iris-foreground-distant") as THREE.InstancedMesh
+  const total = close.count
+  const reflected = new THREE.Matrix4()
+  const a = new THREE.Color(),
+    b = new THREE.Color()
+  for (let i = 0; i < total; i++) {
+    close.getMatrixAt(i, pose)
+    simple.getMatrixAt(total - 1 - i, reflected)
+    close.getColorAt(i, a)
+    simple.getColorAt(total - 1 - i, b)
+    assert.ok(pose.equals(reflected) && a.equals(b))
+  }
+  for (const z of [958, 974.5, 991, 974.5, 958]) {
+    showIrises(z, true)
+    assert.deepEqual([close.count, simple.count], [0, total])
+    showIrises(z)
+    assert.equal(close.count, z === 958 ? 0 : z === 991 ? total : Math.round(total / 2))
+    assert.equal(close.count + simple.count, total)
   }
   let channels = 0,
     wet = false

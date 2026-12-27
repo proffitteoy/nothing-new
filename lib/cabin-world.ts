@@ -12,7 +12,13 @@ import {
   lakeRoute,
 } from "./world-camera"
 import { HOME_LAKE, HOME_ROOM, STUDIO_PRINT, homeWindowProjection } from "./home-scene"
-import { windowVertex, windowFragment, panoramaFragment } from "./home-window-shader"
+import {
+  windowVertex,
+  windowFragment,
+  panoramaFragment,
+  sunCenter,
+  moonCenter,
+} from "./home-window-shader"
 import { cabinWeather } from "./cabin-weather"
 import {
   dangoFamily,
@@ -659,12 +665,12 @@ export async function buildCabinWorld(
   const inkTexture = ink?.texture ?? new THREE.DataTexture(new Uint8Array(4), 1, 1)
   inkTexture.needsUpdate = true
   const projection = new THREE.Matrix4()
+  const outdoor = { uWeather: climate.weather, uTwilight: climate.twilight }
   const projectionUniforms = {
     homeProjection: { value: projection },
     uSize: homeUniforms.uSize,
     uLakeRect: homeUniforms.uLakeRect,
-    uWeather: climate.weather,
-    uTwilight: climate.twilight,
+    ...outdoor,
     uWorldTime: clock,
     uAmbientBlend: homeUniforms.uAmbientBlend,
     uClouds: homeUniforms.uClouds,
@@ -794,11 +800,9 @@ export async function buildCabinWorld(
           float fresnel=.02037+.97963*pow(1.-incidence,5.);
           vec2 uv=reflectionUv.xy/reflectionUv.w;
           float distanceToEye=length(cameraPosition-waterPoint);
-          uv+=gradient*.085/(1.+distanceToEye*.01);
+          uv+=reflectionOffset(gradient,distanceToEye);
           vec3 reflected=texture2D(tDiffuse,clamp(uv,vec2(.001),vec2(.999))).rgb;
-          vec3 transmitted=lakeLight(gradient);
-          vec3 water=mix(transmitted,reflected,fresnel);
-          water+=vec3(.34,.52,.55)*glint;
+          vec3 water=waterColour(lakeLight(gradient),reflected,fresnel,glint,view,gradient);
           gl_FragColor=linearToOutputTexel(vec4(water,1.));
         }`,
     },
@@ -841,7 +845,12 @@ export async function buildCabinWorld(
   depth.magFilter = depth.minFilter = THREE.LinearFilter
   depth.needsUpdate = true
   waterMaterial.uniforms.shoalDepth = { value: depth }
-  waterMaterial.uniforms.uWeather = climate.weather
+  Object.assign(waterMaterial.uniforms, outdoor)
+  const sunRay = new THREE.Vector3(),
+    moonRay = new THREE.Vector3()
+  waterMaterial.uniforms.sunRay = { value: sunRay }
+  waterMaterial.uniforms.moonRay = { value: moonRay }
+  waterMaterial.uniforms.uLandscapeBlend = homeUniforms.uLandscapeBlend
   waterMaterial.uniforms.islandScale = { value: 1 }
   const splashes = Array.from({ length: MAX_SPLASHES }, () => new THREE.Vector4(0, 0, 0, 0))
   waterMaterial.uniforms.splashes = { value: splashes }
@@ -968,6 +977,17 @@ export async function buildCabinWorld(
       )
     reference.updateProjectionMatrix()
     projection.multiplyMatrices(reference.projectionMatrix, reference.matrixWorldInverse)
+    // Anchor specular paths to the same two points on the 10 km panorama.
+    for (const [ray, [x, y]] of [
+      [sunRay, sunCenter],
+      [moonRay, moonCenter],
+    ] as const) {
+      ray
+        .set((2 * (l.x + x * l.width)) / w - 1, 1 - (2 * (l.y + y * l.height)) / h, 0.5)
+        .unproject(reference)
+        .sub(reference.position)
+        .normalize()
+    }
     if (options.river) {
       const entry = mountainEntry(w, h)
       islands?.scale.setScalar(entry.z / 1430)
@@ -996,12 +1016,13 @@ export async function buildCabinWorld(
       new THREE.Vector3(-2.22, 0, REAR_WINDOW_Z),
       new THREE.Vector3(2.22, 0, REAR_WINDOW_Z),
     ]
-    const [frameX, frameY, frameWidth] = HOME_ROOM.frame
+    const [frameX, frameY, frameWidth, frameHeight] = HOME_ROOM.frame
+    const sillY = frameY + frameHeight - 6
     const rim = (inset: number, depth: number, sill: number) => [
       photoPoint(frameX + inset, frameY + inset, REAR_WINDOW_Z + depth),
       photoPoint(frameX + frameWidth - inset, frameY + inset, REAR_WINDOW_Z + depth),
-      photoPoint(frameX + frameWidth - inset, 814 - inset, REAR_WINDOW_Z + sill),
-      photoPoint(frameX + inset, 814 - inset, REAR_WINDOW_Z + sill),
+      photoPoint(frameX + frameWidth - inset, sillY - inset, REAR_WINDOW_Z + sill),
+      photoPoint(frameX + inset, sillY - inset, REAR_WINDOW_Z + sill),
     ]
     const [left, top, span, rise] = HOME_ROOM.opening
     const opening = [
@@ -1159,12 +1180,10 @@ export async function buildCabinWorld(
       deskWall && loadPrint("/projects-room/shikishi.webp", liz, bloom),
       // Start the downloads alongside the island mesh jobs, before compilation.
       options.river &&
-        lakeIslands(homeUniforms.uWorldTime, homeUniforms.uBoughs, climate.weather, depth).then(
-          (group) => {
-            islands = group
-            if (!failed) world.add(group)
-          },
-        ),
+        lakeIslands(homeUniforms.uWorldTime, homeUniforms.uBoughs, outdoor, depth).then((group) => {
+          islands = group
+          if (!failed) world.add(group)
+        }),
       ...textures.map(async ([uniform, file]) => {
         if (!file) return
         const texture = await new THREE.TextureLoader().loadAsync("/home-window/" + file)
@@ -1198,7 +1217,7 @@ export async function buildCabinWorld(
     scene.remove(world)
     throw error
   }
-  const flock = options.river ? flights(world, homeUniforms.uWorldTime) : null
+  const flock = options.river ? flights(world, homeUniforms.uWorldTime, outdoor) : null
   const pickRay = new THREE.Raycaster()
   pickRay.firstHitOnly = true
   const hop = sillBird.getObjectByName("xuanling-hop")!

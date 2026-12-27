@@ -622,12 +622,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           0.83,
         )
         const sun = light * (1 - pose.shade)
-        const night = ((1 - light) * (1 - inside)).toFixed(3)
-        const sunset = (dusk * (1 - inside) * (1 - pose.shade)).toFixed(3)
-        if (host!.style.getPropertyValue("--night") !== night)
-          host!.style.setProperty("--night", night)
-        if (host!.style.getPropertyValue("--sunset") !== sunset)
-          host!.style.setProperty("--sunset", sunset)
         sunWash.value = inside * sun
         daylight.color
           .copy(daylightColor)
@@ -786,8 +780,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           if (now - sampleStart > 3000) {
             if ((sampleFrames * 1000) / (now - sampleStart) < 40) {
               if (quality > 0.75) {
+                // Apply at the start of the next render. Resizing here clears the frame just drawn.
                 quality = Math.max(0.75, quality - 0.25)
-                renderer.setPixelRatio(targetPixelRatio())
               } else world?.lowerDetail()
             }
             sampleStart = now
@@ -1569,6 +1563,23 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       />
       <div className={styles.objectHint} ref={hint} hidden />
       {navigation.sceneStatus === "ready" && <CabinSounds />}
+      {navigation.sceneStatus === "ready" && (
+        <div className={`${styles.sceneTools} ${styles.lakeReturn}`} data-home-project-controls>
+          <button
+            type="button"
+            onClick={(event) => {
+              if (event.detail === 0)
+                document
+                  .querySelector<HTMLElement>("[data-home-scene] h1")
+                  ?.focus({ preventScroll: true })
+              navigation.returnWindow()
+            }}
+          >
+            <Undo2 size={17} aria-hidden />
+            回窗边
+          </button>
+        </div>
+      )}
       <dialog
         ref={pad}
         className={styles.pad}
