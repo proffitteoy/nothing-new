@@ -780,8 +780,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           if (now - sampleStart > 3000) {
             if ((sampleFrames * 1000) / (now - sampleStart) < 40) {
               if (quality > 0.75) {
+                // Apply at the start of the next render. Resizing here clears the frame just drawn.
                 quality = Math.max(0.75, quality - 0.25)
-                renderer.setPixelRatio(targetPixelRatio())
               } else world?.lowerDetail()
             }
             sampleStart = now
