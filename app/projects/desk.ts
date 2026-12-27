@@ -1,8 +1,8 @@
 import * as THREE from "three"
 import { bookCover, bookshelf } from "./books"
 
-// The board and the mug share their meshes with the wall and the desk.
-// These are their final world coordinates in scripts/build-project-room.py.
+// Board centre and cup rim in world space after the Blender placement
+// and the local modelling pass in scripts/study-props.mjs.
 const boardWidth = 1.438,
   boardHeight = 0.817
 const board = new THREE.Vector3(1.12, 1.88, -1.5385)
@@ -10,7 +10,7 @@ const cup = new THREE.Vector3(-1.0843, 0.851, -0.3987)
 
 // volume() in build-project-room.py exports one continuous run per binding.
 // Locate those runs by the two triangles of the printed spine in the atlas,
-// so the room can keep its single draw call and its original picking BVH.
+// so the original picking BVH still identifies every volume.
 const bookFaces = 386
 const spineOffset = 304
 
@@ -28,27 +28,56 @@ export function findBooks(geometry: THREE.BufferGeometry) {
     const start = i / 3 - spineOffset
     const number = u / 96 + (v === 4096 ? 18 : 0)
     const [title, author] = bookshelf[number]
-    books.push({ start, end: start + bookFaces, number, title, author })
+    books.push({ start, end: start + bookFaces, spine: i, number, title, author })
   }
   return books
 }
 
+// Extract a contiguous run from a shelf batch and hide precisely those faces,
+// including in the shadow pass. Picking is suspended while inspecting.
+function liftFaces(source: THREE.BufferGeometry, start: number, end: number) {
+  const index = source.index!
+  const faces = index.array.slice(start, end)
+  const geometry = new THREE.BufferGeometry()
+  for (const [name, attribute] of Object.entries(source.attributes)) {
+    const size = attribute.itemSize
+    const copy = new THREE.BufferAttribute(new Float32Array(faces.length * size), size)
+    for (let i = 0; i < faces.length; i++)
+      for (let j = 0; j < size; j++) copy.setComponent(i, j, attribute.getComponent(faces[i], j))
+    geometry.setAttribute(name, copy)
+  }
+  index.array.fill(faces[0], start, end)
+  index.addUpdateRange(start, faces.length)
+  index.needsUpdate = true
+  return {
+    geometry,
+    restore() {
+      index.array.set(faces, start)
+      index.addUpdateRange(start, faces.length)
+      index.needsUpdate = true
+      geometry.dispose()
+    },
+  }
+}
+
 export function takeFromDesk(source: THREE.Mesh, book?: ReturnType<typeof findBooks>[number]) {
   let geometry = source.geometry
+  let binding: THREE.Mesh | undefined
   const front = new THREE.Quaternion()
   let restore: () => void
   if (book) {
-    const index = geometry.index!
-    const start = book.start * 3
-    const faces = index.array.slice(start, book.end * 3)
-    // Copy only this volume's vertices, including its original normals, paint and AO.
-    geometry = new THREE.BufferGeometry()
-    for (const [name, attribute] of Object.entries(source.geometry.attributes)) {
-      const size = attribute.itemSize
-      const copy = new THREE.BufferAttribute(new Float32Array(faces.length * size), size)
-      for (let i = 0; i < faces.length; i++)
-        for (let j = 0; j < size; j++) copy.setComponent(i, j, attribute.getComponent(faces[i], j))
-      geometry.setAttribute(name, copy)
+    const volume = liftFaces(geometry, book.start * 3, book.end * 3)
+    geometry = volume.geometry
+    restore = volume.restore
+    const bindings = source.getObjectByName("book-bindings")
+    if (bindings instanceof THREE.Mesh) {
+      const count = bindings.geometry.index.count / bookshelf.length
+      const parts = liftFaces(bindings.geometry, book.number * count, (book.number + 1) * count)
+      binding = new THREE.Mesh(parts.geometry, bindings.material)
+      restore = () => {
+        parts.restore()
+        volume.restore()
+      }
     }
     const corner = (i: number) =>
       new THREE.Vector3().fromBufferAttribute(geometry.attributes.position, spineOffset * 3 + i)
@@ -56,17 +85,6 @@ export function takeFromDesk(source: THREE.Mesh, book?: ReturnType<typeof findBo
     const up = corner(2).sub(corner(1)).normalize()
     const normal = new THREE.Vector3().crossVectors(right, up)
     front.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, normal)).invert()
-    // Leave the other 35 books in place. Degenerate triangles are invisible,
-    // including to the shadow pass. Picking is suspended while inspecting.
-    index.array.fill(faces[0], start, start + faces.length)
-    index.addUpdateRange(start, faces.length)
-    index.needsUpdate = true
-    restore = () => {
-      index.array.set(faces, start)
-      index.addUpdateRange(start, faces.length)
-      index.needsUpdate = true
-      geometry.dispose()
-    }
   } else {
     if (source.name === "notes") front.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2)
     source.visible = false
@@ -94,7 +112,14 @@ export function takeFromDesk(source: THREE.Mesh, book?: ReturnType<typeof findBo
   }
   const object = new THREE.Group()
   const mesh = new THREE.Mesh(geometry, material)
-  for (const child of source.children) mesh.add(child.clone())
+  if (!book) {
+    for (const child of source.children) {
+      const part = child.clone()
+      // A part held in front of the camera is outside the room's baked shadow pass.
+      part.castShadow = part.receiveShadow = false
+      mesh.add(part)
+    }
+  }
   geometry.computeBoundingBox()
   const center = geometry.boundingBox!.getCenter(new THREE.Vector3())
   mesh.scale.copy(source.scale)
@@ -104,6 +129,10 @@ export function takeFromDesk(source: THREE.Mesh, book?: ReturnType<typeof findBo
   const home = source.getWorldQuaternion(new THREE.Quaternion())
   if (book) {
     geometry.translate(...mesh.position.toArray()).applyQuaternion(front)
+    if (binding) {
+      binding.geometry.translate(...mesh.position.toArray()).applyQuaternion(front)
+      mesh.add(binding)
+    }
     mesh.position.set(0, 0, 0)
     home.multiply(front.invert())
     front.identity()
@@ -189,7 +218,7 @@ export function deskHit(mesh: THREE.Mesh, point: THREE.Vector3, writing: boolean
     Math.hypot(x - cup.x, z - cup.z) < 0.089
   )
     return { action: "coffee" as const }
-  if (writing && mesh.name === "wall_back") {
+  if (writing && (mesh.name === "wall_back" || mesh.parent?.name === "wall_back")) {
     if (Math.abs(x - 1.52) < 0.084 && Math.abs(y - 1.45) < 0.038)
       return { action: "erase" as const }
     const u = (x - board.x) / boardWidth + 0.5
@@ -323,37 +352,73 @@ export function windowLights() {
     new THREE.MeshStandardMaterial({ color: 0x6f4726 }),
   )
   wire.name = "window-lights"
-  const shape = new THREE.Shape()
-  for (let j = 0; j < 10; j++) {
+  // Fold each point up to a central ridge, with a narrow return around
+  // the five tips. The front and back both catch light at oblique angles.
+  const starShape = new THREE.BufferGeometry()
+  const faces: number[] = []
+  const rim = (j: number, side: number) => {
     const angle = (Math.PI * j) / 5
     const r = j % 2 ? 0.022 : 0.049
-    const x = r * Math.sin(angle),
-      y = r * Math.cos(angle)
-    if (j === 0) shape.moveTo(x, y)
-    else shape.lineTo(x, y)
+    return [r * Math.sin(angle), r * Math.cos(angle), 0.0025 * side]
   }
-  shape.closePath()
+  for (let j = 0; j < 10; j++) {
+    const a = rim(j, 1),
+      b = rim(j + 1, 1),
+      c = rim(j + 1, -1),
+      d = rim(j, -1)
+    faces.push(0, 0, 0.016, ...b, ...a)
+    faces.push(0, 0, -0.016, ...d, ...c)
+    faces.push(...a, ...b, ...c, ...a, ...c, ...d)
+  }
+  starShape.setAttribute("position", new THREE.Float32BufferAttribute(faces, 3))
+  starShape.computeVertexNormals()
   const glass = new THREE.MeshStandardMaterial({
     color: 0xffca67,
     emissive: 0xffa539,
     metalness: 0.18,
     roughness: 0.35,
   })
-  const stars = new THREE.InstancedMesh(
-    new THREE.ExtrudeGeometry(shape, {
-      depth: 0.005,
-      bevelSize: 0.002,
-      bevelThickness: 0.003,
-      bevelSegments: 1,
-    }),
+  // Both shades pivot at the ferrule, never through the middle of the glass.
+  const stars = new THREE.InstancedMesh(starShape.translate(0, -0.045, 0), glass, 3)
+  const turned = (segments: number, profile: number[][]) =>
+    new THREE.LatheGeometry(
+      profile.map(([r, y]) => new THREE.Vector2(r, y)),
+      segments,
+    ).scale(0.001, 0.001, 0.001)
+  const bulbs = new THREE.InstancedMesh(
+    turned(12, [
+      [0, -29],
+      [6, -28],
+      [11, -24],
+      [14, -18],
+      [14, -13],
+      [12, -8],
+      [7, -3],
+      [6, 1],
+      [0, 2],
+    ]),
     glass,
-    3,
+    10,
   )
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.014, 10, 8), glass, 10)
+  const sockets = new THREE.InstancedMesh(
+    turned(8, [
+      [0, 0],
+      [8, 0],
+      [8, 2],
+      [6, 3],
+      [6, 7],
+      [7, 8],
+      [7, 9],
+      [4, 11],
+      [2, 11],
+    ]),
+    new THREE.MeshStandardMaterial({ color: 0xd39950, roughness: 0.36, metalness: 0.58 }),
+    15,
+  )
   const cord = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.002, 0.002, 1, 6),
     wire.material,
-    13,
+    15,
   )
   const positions = []
   const pose = new THREE.Object3D()
@@ -362,7 +427,8 @@ export function windowLights() {
   for (let i = 0; i < 13; i++) {
     const p = line.getPointAt((i + 0.5) / 13)
     const pendant = i % 5 === 1
-    const length = pendant ? (i === 6 ? 0.176 : 0.123) : 0.025
+    const neck = pendant ? 0.045 : 0.012
+    const length = (pendant ? (i === 6 ? 0.176 : 0.123) : 0.025) - neck
     pose.position.copy(p)
     pose.position.y -= length / 2
     pose.scale.set(1, length, 1)
@@ -372,11 +438,27 @@ export function windowLights() {
     p.y -= length
     pose.position.copy(p)
     pose.scale.setScalar(1)
-    pose.rotation.set(0, 0.2 * Math.cos(i), 0.29 * Math.sin(i))
+    pose.updateMatrix()
+    sockets.setMatrixAt(i, pose.matrix)
+    pose.rotation.set(0, 0.2 * Math.cos(i), pendant ? 0.29 * Math.sin(i) : 0)
     pose.updateMatrix()
     if (pendant) stars.setMatrixAt(star++, pose.matrix)
     else bulbs.setMatrixAt(bulb++, pose.matrix)
+    p.set(0, -neck, 0).applyMatrix4(pose.matrix)
     positions.push(p.x, p.y, p.z + 0.022)
+  }
+  // The two ends of the suspended cable sit on brass pegs in the lintel.
+  for (const end of [0, 1]) {
+    pose.position.copy(line.getPoint(end))
+    pose.rotation.set(Math.PI / 2, 0, 0)
+    pose.position.z -= 0.09
+    pose.scale.setScalar(2)
+    pose.updateMatrix()
+    sockets.setMatrixAt(13 + end, pose.matrix)
+    pose.position.z += 0.045
+    pose.scale.set(2, 0.09, 2)
+    pose.updateMatrix()
+    cord.setMatrixAt(13 + end, pose.matrix)
   }
   const dots = new THREE.BufferGeometry()
   dots.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
@@ -401,7 +483,7 @@ export function windowLights() {
     }),
   )
   glow.renderOrder = 5
-  wire.add(bulbs, stars, cord, glow)
+  wire.add(bulbs, stars, cord, sockets, glow)
   return {
     wire,
     update(level: number, height: number) {

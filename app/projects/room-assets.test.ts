@@ -6,7 +6,7 @@ import test from "node:test"
 import sharp from "sharp"
 import { projects, roomTargets } from "./projects"
 import { coffeeSteam, deskHit, findBooks, takeFromDesk } from "./desk"
-import { bookshelf } from "./books"
+import { bindBooks, bookshelf } from "./books"
 import { DESK_POSITION, directWorldCamera } from "../../lib/world-camera"
 import { decodeProjectRoom } from "../../scripts/project-room-test-utils"
 
@@ -98,6 +98,13 @@ test("resting assemblies keep surface contact and distinct orientations in the s
     ["animeko", 0.459],
     ["notes", 0.74],
     ["headphones", 0.76516],
+    ["stoneware", 0.74],
+    ["drafting-pencil", 0.74],
+    ["mouse", 0.746],
+    ["mechanical-keys", 0.765],
+    ["notebook-keys", 0.9198],
+    ["wall_back-tools", 1.437],
+    ["book-ribbon", 0.74],
   ] as const) {
     const index = asset.nodes.findIndex((node: { name: string }) => node.name === name)
     const node = asset.nodes[index],
@@ -132,6 +139,47 @@ test("resting assemblies keep surface contact and distinct orientations in the s
   }
 })
 
+test("movable fittings stay with their owners and the keyboard cannot replace the book mesh", () => {
+  for (const [name, owner] of [
+    ["wall_back-tools", "wall_back"],
+    ["wall_right-pins", "wall_right"],
+    ["book-ribbon", "notes"],
+    ["manuscript-clip", "rumor"],
+    ["mechanical-keys", "room"],
+    ["notebook-keys", "iris"],
+    ["stoneware", "room"],
+    ["lamp-hardware", "room"],
+  ]) {
+    const id = gltf.nodes.findIndex((node) => node.name === name)
+    const parent = asset.nodes.find((node: { children?: number[] }) => node.children?.includes(id))
+    assert.equal(parent?.name, owner, name)
+    const [part] = asset.meshes[asset.nodes[id].mesh].primitives
+    const mat = asset.materials[part.material]
+    if (owner === "room") assert.notEqual(mat.name, "Interior PBR surfaces")
+    if (name === "lamp-hardware") assert.match(mat.name, /^desk_lamp_arm_01/)
+    if (name === "stoneware") {
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute(
+        "position",
+        new THREE.BufferAttribute(attribute(part.attributes.POSITION, 3), 3),
+      )
+      geometry.setIndex(Array.from(attribute(part.indices, 1)))
+      const origin = new THREE.Vector3(-1.0843, 0.851, -0.3987).sub(
+        new THREE.Vector3().fromArray(parent.translation),
+      )
+      const hit = new MeshBVH(geometry).raycastFirst(
+        new THREE.Ray(origin, new THREE.Vector3(0, -1, 0)),
+        THREE.DoubleSide,
+      )
+      assert.ok(
+        hit && hit.distance > 0.009 && hit.distance < 0.013,
+        "coffee sits below the steam and rim",
+      )
+      geometry.dispose()
+    }
+  }
+})
+
 test("desk interactions stay on the lamp, cup and writing surface and leave orbit drags alone", () => {
   const group = new THREE.Group()
   group.name = "room"
@@ -151,6 +199,9 @@ test("desk interactions stay on the lamp, cup and writing surface and leave orbi
   assert.equal(deskHit(mesh, point, false), null)
   assert.equal(deskHit(mesh, point.setX(0.38), true), null)
   assert.equal(deskHit(mesh, point.set(1.52, 1.45, -1.49), true)?.action, "erase")
+  const eraser = new THREE.Mesh()
+  mesh.add(eraser)
+  assert.equal(deskHit(eraser, point, true)?.action, "erase")
 
   const scene = new THREE.Scene()
   const update = coffeeSteam(scene)
@@ -474,6 +525,13 @@ test("each printed spine identifies one complete, removable volume in the shippe
   const original = geometry.index!.array.slice()
   const books = findBooks(geometry)
   assert.equal(books.length, 36)
+  const bindings = bindBooks(library, books)
+  library.updateMatrixWorld()
+  const details = bindings.geometry.index!.array.slice()
+  const count = details.length / books.length
+  const picks = new MeshBVH(bindings.geometry, { indirect: true })
+  const corner = (index: number) =>
+    new THREE.Vector3().fromBufferAttribute(geometry.attributes.position, original[index])
   assert.equal(new Set(bookshelf.map((item) => item.join("/"))).size, books.length)
   assert.deepEqual(
     books.map((book) => book.number),
@@ -482,8 +540,19 @@ test("each printed spine identifies one complete, removable volume in the shippe
   const camera = new THREE.PerspectiveCamera()
   for (const [i, book] of books.entries()) {
     assert.ok(!i || books[i - 1].end <= book.start)
+    const a = corner(book.spine)
+    const b = corner(book.spine + 1)
+    const c = corner(book.spine + 2)
+    const normal = b.sub(a).cross(c.clone().sub(a)).normalize()
+    const eye = a.lerp(c, 0.5).addScaledVector(normal, 0.012)
+    const hit = picks.raycastFirst(new THREE.Ray(eye, normal.negate()), THREE.DoubleSide)
+    assert.ok(hit && hit.distance > 0.007 && hit.distance < 0.01, book.title + " rounded spine")
+    assert.equal(Math.floor((hit.faceIndex! * 3) / count), i)
     const held = takeFromDesk(library, book)
     const mesh = held.object.children[0] as THREE.Mesh
+    const binding = mesh.children[0] as THREE.Mesh
+    assert.equal(binding.geometry.attributes.position.count, count)
+    assert.equal(new Set(bindings.geometry.index!.array.slice(i * count, (i + 1) * count)).size, 1)
     const size = mesh.geometry.boundingBox!.getSize(new THREE.Vector3())
     assert.ok(size.x > 0.024 && size.x < 0.056, book.title)
     assert.ok(size.y > 0.21 && size.y < 0.31, book.title)
@@ -492,6 +561,15 @@ test("each printed spine identifies one complete, removable volume in the shippe
     held.place(camera, 0)
     held.object.updateMatrixWorld()
     const vertex = new THREE.Vector3()
+    for (let j = 0; j < count; j++) {
+      const before = vertex
+        .fromBufferAttribute(bindings.geometry.attributes.position, details[i * count + j])
+        .applyMatrix4(bindings.matrixWorld)
+      const back = new THREE.Vector3()
+        .fromBufferAttribute(binding.geometry.attributes.position, j)
+        .applyMatrix4(binding.matrixWorld)
+      assert.ok(back.distanceTo(before) < 1e-5, book.title + " attached binding")
+    }
     for (let j = 0; j < mesh.geometry.attributes.position.count; j++) {
       const before = vertex
         .fromBufferAttribute(geometry.attributes.position, original[book.start * 3 + j])
@@ -544,7 +622,10 @@ test("each printed spine identifies one complete, removable volume in the shippe
     }
     held.putBack()
     assert.deepEqual(geometry.index!.array, original, book.title)
+    assert.deepEqual(bindings.geometry.index!.array, details, book.title)
   }
+  bindings.geometry.dispose()
+  bindings.material.dispose()
   geometry.dispose()
   library.material.dispose()
 })
