@@ -622,12 +622,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           0.83,
         )
         const sun = light * (1 - pose.shade)
-        const night = ((1 - light) * (1 - inside)).toFixed(3)
-        const sunset = (dusk * (1 - inside) * (1 - pose.shade)).toFixed(3)
-        if (host!.style.getPropertyValue("--night") !== night)
-          host!.style.setProperty("--night", night)
-        if (host!.style.getPropertyValue("--sunset") !== sunset)
-          host!.style.setProperty("--sunset", sunset)
         sunWash.value = inside * sun
         daylight.color
           .copy(daylightColor)

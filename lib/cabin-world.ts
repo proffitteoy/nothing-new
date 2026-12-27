@@ -659,12 +659,12 @@ export async function buildCabinWorld(
   const inkTexture = ink?.texture ?? new THREE.DataTexture(new Uint8Array(4), 1, 1)
   inkTexture.needsUpdate = true
   const projection = new THREE.Matrix4()
+  const outdoor = { uWeather: climate.weather, uTwilight: climate.twilight }
   const projectionUniforms = {
     homeProjection: { value: projection },
     uSize: homeUniforms.uSize,
     uLakeRect: homeUniforms.uLakeRect,
-    uWeather: climate.weather,
-    uTwilight: climate.twilight,
+    ...outdoor,
     uWorldTime: clock,
     uAmbientBlend: homeUniforms.uAmbientBlend,
     uClouds: homeUniforms.uClouds,
@@ -841,7 +841,7 @@ export async function buildCabinWorld(
   depth.magFilter = depth.minFilter = THREE.LinearFilter
   depth.needsUpdate = true
   waterMaterial.uniforms.shoalDepth = { value: depth }
-  waterMaterial.uniforms.uWeather = climate.weather
+  Object.assign(waterMaterial.uniforms, outdoor)
   waterMaterial.uniforms.islandScale = { value: 1 }
   const splashes = Array.from({ length: MAX_SPLASHES }, () => new THREE.Vector4(0, 0, 0, 0))
   waterMaterial.uniforms.splashes = { value: splashes }
@@ -1159,12 +1159,10 @@ export async function buildCabinWorld(
       deskWall && loadPrint("/projects-room/shikishi.webp", liz, bloom),
       // Start the downloads alongside the island mesh jobs, before compilation.
       options.river &&
-        lakeIslands(homeUniforms.uWorldTime, homeUniforms.uBoughs, climate.weather, depth).then(
-          (group) => {
-            islands = group
-            if (!failed) world.add(group)
-          },
-        ),
+        lakeIslands(homeUniforms.uWorldTime, homeUniforms.uBoughs, outdoor, depth).then((group) => {
+          islands = group
+          if (!failed) world.add(group)
+        }),
       ...textures.map(async ([uniform, file]) => {
         if (!file) return
         const texture = await new THREE.TextureLoader().loadAsync("/home-window/" + file)
@@ -1198,7 +1196,7 @@ export async function buildCabinWorld(
     scene.remove(world)
     throw error
   }
-  const flock = options.river ? flights(world, homeUniforms.uWorldTime) : null
+  const flock = options.river ? flights(world, homeUniforms.uWorldTime, outdoor) : null
   const pickRay = new THREE.Raycaster()
   pickRay.firstHitOnly = true
   const hop = sillBird.getObjectByName("xuanling-hop")!

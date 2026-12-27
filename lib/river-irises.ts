@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { outdoorLight, type OutdoorLight } from "./cabin-weather"
 import { type floodplainHeight, riverLevel, updateInstances } from "./river-shore"
 
 // A fan of sword leaves, three upright standards and three drooping falls.
@@ -136,17 +137,19 @@ export async function buildIrises(
   barHeight: typeof floodplainHeight,
   marsh: THREE.Vector3[],
   banks: THREE.Vector3[],
+  light: OutdoorLight,
   pause?: () => Promise<void>,
 ) {
   const meadow = new THREE.Group()
   meadow.name = "iris-floodplain"
   const material = new THREE.ShaderMaterial({
-    uniforms: { seconds },
+    uniforms: { seconds, ...light },
     side: THREE.DoubleSide,
     vertexColors: true,
     vertexShader: `
       uniform float seconds;
       varying vec3 tint;
+      varying float moonEdge;
       void main() {
         vec3 root=instanceMatrix[3].xyz;
         vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
@@ -158,23 +161,33 @@ export async function buildIrises(
         vec4 eye=modelViewMatrix*vec4(p,1.);
         vec3 base=color.r<0.?instanceColor*(-color.r):color;
         vec3 n=mat3(instanceMatrix)*normal;
+        float rim=abs(dot(n,normalize(vec3(-.39,.36,.85))))/max(.001,length(n));
+        moonEdge=smoothstep(.55,.94,rim)*smoothstep(.53,.76,position.y)
+          *(1.-.75*smoothstep(-84.,-70.,root.x))*(1.-smoothstep(14.,49.,-eye.z));
         float diffuse=abs(dot(n,normalize(vec3(-1.22,.94,-.52))))/max(.001,length(n));
         float sun=.92+.18*sin(.72*root.x+.24*root.z)+.14*sin(phase*3.7);
         vec3 light=vec3(.52,.64,.81)+vec3(.85,.73,.54)*diffuse;
-        float shade=mix(.36,1.,smoothstep(.01,.49,position.y));
+        float shade=mix(.19,1.,smoothstep(.01,.53,position.y));
         float haze=.23*smoothstep(7.,56.,-eye.z)+.31*smoothstep(60.,135.,-eye.z);
         if(color.r>=0. && root.z<840.){
           float dry=smoothstep(.18,.65,root.y-.006*max(0.,root.z-2.6));
           float ripeness=.5+.5*sin(phase*1.7+3.1*root.x);
           base*=mix(vec3(.65,.88,.75),vec3(1.46,1.03,.63),dry*(.55+.45*ripeness));
         }
-        tint=mix(base*light*sun*shade,vec3(.135,.235,.25),haze);
+        vec3 lit=base*light*sun*shade;
+        // Roll off the sunlit ridges while retaining the folded petal veins.
+        vec3 bright=max(lit-.55,0.);
+        lit=lit-bright+bright/(1.+2.08*bright);
+        tint=mix(lit,vec3(.087,.176,.211),haze);
         gl_Position=projectionMatrix*eye;
       }`,
     fragmentShader: `
+      ${outdoorLight}
       varying vec3 tint;
+      varying float moonEdge;
       void main(){
-        gl_FragColor=vec4(tint,1.);
+        gl_FragColor=vec4(outsideColour(tint)*(1.-.36*uWeather.x),1.);
+        gl_FragColor.rgb+=vec3(.092,.135,.29)*moonEdge*uTwilight.y*(1.-.78*uWeather.x);
         #include <colorspace_fragment>
       }`,
   })

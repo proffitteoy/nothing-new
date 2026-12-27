@@ -58,17 +58,28 @@ void main(){
   float corner=max(0.,2.16-abs(wallPoint.x));
   plaster*=1.-.19*exp(-corner*12.)-.12*exp(-wallPoint.y*6.);
   interior=mix(vec4(plaster,1.),interior,photoCoverage);
+  // The afternoon leaf shadows are baked into the left jamb. At night
+  // borrow the unlit grain from the opposite jamb, keeping the ink in place.
+  float shade=max(uTwilight.y,uWeather.x);
+  if(shade>0. && r.x<.4){
+    vec3 grain=texture(uRoom,vec2(1.-r.x,1.-r.y)).rgb;
+    interior.rgb=mix(interior.rgb,grain,shade*photoCoverage*(1.-rise(.16,.4,r.x)));
+  }
   // Contact shadow where the print rests on the sill.
   vec2 foot=(r-vec2(.18,.756))*vec2(17.,154.);
   interior.rgb*=1.-.28*exp(-dot(foot,foot));
   interior.rgb*=mix(vec3(1.),vec3(.73,.8,.88),uWeather.x);
   // Warm light remains on the frame so the painted links are still legible.
-  float wood=rise(.032,.1,interior.r-interior.b)*photoCoverage;
-  float edge=rise(.046,.06,r.x)*(1.-rise(.94,.96,r.x));
-  float sill=exp(-12.*abs(r.y-.79));
+  float edge=min(r.x,1.-r.x);
+  float frame=rise(.056,.059,edge)*rise(.036,.04,r.y)*(1.-rise(.812,.816,r.y));
+  float wood=rise(.035,.115,interior.r-interior.b)*photoCoverage;
+  float sill=rise(.769,.796,r.y)*(1.-rise(.814,.821,r.y))*rise(.038,.042,edge);
   interior.rgb=mix(interior.rgb,interior.rgb*vec3(1.12,.85,.72),uTwilight.x);
-  vec3 roomTint=mix(vec3(.29,.4,.61),vec3(1.,.84,.72),max(wood,sill*edge));
-  interior.rgb=mix(interior.rgb,interior.rgb*roomTint,uTwilight.y);
+  float timber=max(frame,wood*sill);
+  vec3 lamp=interior.rgb*vec3(.86,.75,.68);
+  lamp=mix(lamp,vec3(.72,.54,.41),.6*rise(.731,.748,r.y));
+  vec3 night=mix(interior.rgb*vec3(.26,.36,.52),lamp,timber);
+  interior.rgb=mix(interior.rgb,night,uTwilight.y);
   vec4 ink=texture(uWindowInk,vec2(r.x,1.-r.y));
   interior.rgb=mix(interior.rgb,interior.rgb*ink.rgb,ink.a);
   if(interior.a<.5) discard;
@@ -76,7 +87,7 @@ void main(){
     vec3 receiver=texture(uRoomLight,vec2(r.x,1.-r.y)).rgb;
     float sunlight=cloudAt(receiver.rg,uWorldTime).a;
     // Authored direct contribution only. The environment base remains lit.
-    interior.rgb*=1.-uAmbientBlend*.30*receiver.b*sunlight;
+    interior.rgb*=1.-uAmbientBlend*.30*receiver.b*sunlight*(1.-uTwilight.y);
   }
   colour=vec4(interior.rgb,1.);
 }`

@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { outdoorLight, type OutdoorLight } from "./cabin-weather"
 import { LAKE_LEVEL } from "./world-camera"
 import { spectralParameterAt } from "./spectral-field"
 
@@ -23,9 +24,11 @@ export function lakeMaterial(
       uniform bool linear;
       out vec4 colour;
       #include <colorspace_pars_fragment>
+      ${outdoorLight}
       ${fragmentShader}
       void main(){
-        vec4 rgba=vec4(shade(),1.);
+        vec3 paint=shade();
+        vec4 rgba=vec4(outsideColour(paint),1.);
         colour=linear?rgba:sRGBTransferOETF(rgba);
       }`,
   })
@@ -307,10 +310,9 @@ const aperture = `
 export function woodland(
   time: { value: number },
   atlas: { value: THREE.Texture | null },
-  weather: { value: THREE.Vector3 },
-  twilight?: { value: THREE.Vector2 },
+  light: OutdoorLight,
+  cabin = false,
 ) {
-  const cabin = !!twilight
   const plots = new Map<Species, THREE.Matrix4[]>()
   function plant(kind: Species, x: number, y: number, z: number, height: number, seed: number) {
     let row = plots.get(kind)
@@ -353,9 +355,8 @@ export function woodland(
         in vec3 world,pigment; in vec2 leaf;
         in float light;
         uniform sampler2D boughs;
-        uniform vec3 uWeather;
         ${canopyShader}
-        ${cabin ? aperture + "\nuniform vec2 uTwilight;" : ""}
+        ${cabin ? aperture : ""}
         vec3 shade(){
           ${cabin ? "if(!throughWindow(world)) discard;" : ""}
           float d=length(world-cameraPosition);
@@ -368,16 +369,15 @@ export function woodland(
             col=canopy(tone,warmth);
           }
           col*=mix(vec3(1.),vec3(.49,.62,.77),uWeather.x);
-          float haze=.64*(1.-exp(-d*${cabin ? ".005" : ".0011"}));
-          col=mix(col,vec3(.129,.335,.594),haze);
-          ${cabin ? "col*=mix(vec3(1.),vec3(.055,.11,.29),uTwilight.y)*mix(vec3(1.),vec3(1.,.71,.4),uTwilight.x);" : ""}
+          float haze=.72*(1.-exp(-d*${cabin ? ".005" : ".00165"}));
+          ${!cabin && !islandRadius ? "haze=mix(haze,.82,smoothstep(145.,415.,d));" : ""}
+          col=mix(col,vec3(.063,.173,.334),haze);
           return col;
         }`,
       time,
     )
     material.uniforms.boughs = atlas
-    material.uniforms.uWeather = weather
-    if (twilight) material.uniforms.uTwilight = twilight
+    Object.assign(material.uniforms, light)
     for (const [kind, matrices] of plots) {
       const { geometry, full, far } = crown(kind, cabin, islandRadius > 0)
       const batch = new THREE.InstancedMesh(geometry, material, matrices.length)
@@ -422,7 +422,7 @@ export function cabinTerrace(
       0.13 * Math.sin(x * 0.94) * Math.cos(0.68 * z)
     )
   }
-  const trees = woodland(time, atlas, uWeather, uTwilight)
+  const trees = woodland(time, atlas, { uWeather, uTwilight }, true)
   const ground = new THREE.PlaneGeometry(28, 22, 84, 66)
   ground.rotateX(-Math.PI / 2).translate(-4, 0, -6)
   const vertices = ground.getAttribute("position")

@@ -2,6 +2,7 @@ import * as THREE from "three"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { riverLevel } from "./river-shore"
 import { lakeMaterial } from "./valley"
+import type { OutdoorLight } from "./cabin-weather"
 import { sampleSpectralFamily, spectralParameterAt, SPECTRAL_PLAYBACK_RATE } from "./spectral-field"
 
 const gravity = 9.81
@@ -2048,12 +2049,13 @@ function monarchs(time: { value: number }) {
   return mesh
 }
 
-export function flights(world: THREE.Group, time: { value: number }) {
+export function flights(world: THREE.Group, time: { value: number }, light?: OutdoorLight) {
   const flock = flyingBirds(time, false)
   const swallows = flyingBirds(time, true)
   const butterflies = monarchs(time)
   const groups = [flock, swallows, butterflies]
   for (const mesh of groups) {
+    Object.assign(mesh.material.uniforms, light)
     mesh.count = 0
     mesh.frustumCulled = false
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)

@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import type { OutdoorLight } from "./cabin-weather"
 import { acceleratedRaycast, MeshBVH } from "three-mesh-bvh"
 import { LAKE_LEVEL } from "./world-camera"
 import { weatheredRock } from "./river-shore"
@@ -83,7 +84,7 @@ export const lakeWaves = `
 export async function lakeIslands(
   time: { value: number },
   atlas: { value: THREE.Texture | null },
-  weather: { value: THREE.Vector3 },
+  light: OutdoorLight,
   depth: THREE.DataTexture,
 ) {
   const islands = new THREE.Group()
@@ -110,7 +111,6 @@ export async function lakeIslands(
       }`,
     `
       in vec3 tint, rock, bedding;
-      uniform vec3 uWeather;
       ${stoneShader}
       vec3 shade(){
         vec3 n=normalize(cross(dFdx(rock),dFdy(rock)));
@@ -131,7 +131,7 @@ export async function lakeIslands(
         return mix(rgb,vec3(.129,.335,.594),haze);
       }`,
   )
-  material.uniforms.uWeather = weather
+  Object.assign(material.uniforms, light)
   // Centre, radius along and across the bank, relief and stand size, in
   // metres at the reference aspect. Keep the central flight path open.
   for (const [cx, cz, rx, rz, height, count] of [
@@ -275,7 +275,7 @@ export async function lakeIslands(
     }
     // Roots share the triangulated rock bench. Wet margins carry shrubs;
     // pine and aspen colonise sheltered pockets of soil above the splash zone.
-    const grove = woodland(time, atlas, weather)
+    const grove = woodland(time, atlas, light)
     const used = new Set<number>()
     for (let i = 0; i < 6 * count + 93; i++) {
       const a = 2.4 * i,

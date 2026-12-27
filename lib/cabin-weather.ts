@@ -1,5 +1,23 @@
 import * as THREE from "three"
 
+export type OutdoorLight = {
+  uWeather: { value: THREE.Vector3 }
+  uTwilight: { value: THREE.Vector2 }
+}
+
+// Work in linear light, before the reflection pass or the display transfer.
+// At night keep the silhouettes and silver edges, but lose most leaf colour.
+export const outdoorLight = `
+  uniform vec3 uWeather;
+  uniform vec2 uTwilight;
+  vec3 outsideColour(vec3 paint){
+    float value=dot(paint,vec3(.2126,.7152,.0722));
+    vec3 dusk=paint*vec3(.97,.54,.48)+value*vec3(.55,.11,.12);
+    vec3 night=paint*vec3(.014,.031,.101)+value*vec3(.022,.043,.153);
+    float warm=uTwilight.x*(1.-uWeather.x);
+    return paint+(dusk-paint)*warm+(night-paint)*uTwilight.y;
+  }`
+
 // Rows are today's weather, columns are tomorrow's, in the same order.
 export const weatherNames = ["晴", "小雨", "中雨", "大雨", "雪"] as const
 export const weatherTransitions = [

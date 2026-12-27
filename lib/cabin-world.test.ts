@@ -416,6 +416,15 @@ test("the shore windows share a wooded terrace and wildlife follows a reversible
     const perch = scene.getObjectByName("window-xuanling")!
     const head = perch.getObjectByName("xuanling-head")!
     const flock = scene.getObjectByName("lake-gulls") as THREE.InstancedMesh
+    const outdoor = scene.getObjectByName("lake-islands")!
+    const checkLight = (object: THREE.Object3D) => {
+      if (!(object instanceof THREE.Mesh)) return
+      for (const key of ["uWeather", "uTwilight"])
+        assert.equal(object.material.uniforms[key], desk.material.uniforms[key], object.name)
+    }
+    outdoor.traverse(checkLight)
+    checkLight(flock)
+    checkLight(scene.getObjectByName("lake-water")!)
     const pointer = new THREE.Vector2()
     for (const [width, height] of [
       [1440, 900],

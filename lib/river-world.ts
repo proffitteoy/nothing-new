@@ -5,6 +5,7 @@ import type { Reflector } from "three/addons/objects/Reflector.js"
 import { LAKE_SCALE } from "./world-camera"
 import { buildShore, RIVER_COLUMNS, riverLevel, spreadBank, updateInstances } from "./river-shore"
 import { lakeWaves } from "./lake-islands"
+import { outdoorLight, type OutdoorLight } from "./cabin-weather"
 import { buildIrises } from "./river-irises"
 import { woodland, valleySite, canopyShader, stoneShader, rockBelt, depositAt } from "./valley"
 import { spectralParameterAt } from "./spectral-field"
@@ -19,13 +20,13 @@ export async function streamBanks(
   ground: THREE.BufferGeometry,
   time: { value: number },
   foliage: { value: THREE.Texture | null },
-  weather: { value: THREE.Vector3 },
+  light: OutdoorLight,
   cast: (x: number, z: number, radius: number, shade: number) => void,
   pause?: () => Promise<void>,
 ) {
   const grid = ground.getAttribute("position"),
     faces = ground.index!
-  const plots = woodland(time, foliage, weather)
+  const plots = woodland(time, foliage, light)
   const a = new THREE.Vector3(),
     ab = new THREE.Vector3(),
     ac = new THREE.Vector3(),
@@ -90,7 +91,8 @@ export async function buildRiverWorld(
   let closed = false
   let root: THREE.Group | null = null
   const originalMaterial = water.material as THREE.ShaderMaterial
-  const weather = originalMaterial.uniforms.uWeather
+  const { uWeather, uTwilight } = originalMaterial.uniforms
+  const light = { uWeather, uTwilight }
   const reflect = water.onBeforeRender
   const originalFrustumCulled = water.frustumCulled
   const originalOrder = water.renderOrder
@@ -347,11 +349,12 @@ export async function buildRiverWorld(
           shader.uniforms.riverReflection = reflection
           shader.uniforms.riverEntry = entry
           shader.uniforms.riverFogColor = fogColor
-          shader.uniforms.uWeather = weather
+          Object.assign(shader.uniforms, light)
           shader.vertexShader = "varying vec3 vRiverWorld;\n" + shader.vertexShader
           shader.fragmentShader =
             `varying vec3 vRiverWorld;
-            uniform vec3 riverFogColor,uWeather;uniform float riverReveal,riverReflection;
+            ${outdoorLight}
+            uniform vec3 riverFogColor;uniform float riverReveal,riverReflection;
             float riverLevel(float z){
               return .006*max(0.,z-2.6)+.046*clamp(z-1080.,0.,160.)+.065*clamp(z-1240.,0.,230.);
             }
@@ -437,7 +440,7 @@ export async function buildRiverWorld(
                    gl_FragColor.rgb=mix(diffuseColor.rgb,gl_FragColor.rgb,.24);
                    gl_FragColor.rgb*=mix(vec3(1.),vec3(.59,.72,.84),uWeather.x);`
             }
-            gl_FragColor.rgb=mix(gl_FragColor.rgb,riverFogColor,riverFog);
+            gl_FragColor.rgb=outsideColour(mix(gl_FragColor.rgb,riverFogColor,riverFog));
             gl_FragColor.a=riverCoverage*riverLod;`,
           )
           if (role === "gravel") {
@@ -672,10 +675,11 @@ export async function buildRiverWorld(
       barHeight,
       marsh,
       banks,
+      light,
       pause,
     )
     performance.mark("river:forest")
-    const riparian = await streamBanks(shore.geometry, time, foliage, weather, cast, pause)
+    const riparian = await streamBanks(shore.geometry, time, foliage, light, cast, pause)
     const stands = (riparian.children as THREE.InstancedMesh[]).map((mesh) => {
       own(mesh)
       own(mesh.geometry)
@@ -700,13 +704,15 @@ export async function buildRiverWorld(
       own(new THREE.SphereGeometry(5000, 32, 20)),
       own(
         new THREE.ShaderMaterial({
-          uniforms: { uWeather: waterMaterial.uniforms.uWeather },
+          uniforms: light,
           vertexShader: `varying vec3 skyPoint;void main(){skyPoint=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-          fragmentShader: `varying vec3 skyPoint;uniform vec3 uWeather;
+          fragmentShader: `varying vec3 skyPoint;
+          ${outdoorLight}
           void main(){
             float h=smoothstep(0.,.65,normalize(skyPoint).y);
             vec3 colour=mix(vec3(.749,.847,.902),vec3(.325,.608,.808),h);
-            gl_FragColor=vec4(mix(colour,vec3(.54,.62,.69)-.17*h,uWeather.x),1.);
+            colour=mix(colour,vec3(.54,.62,.69)-.17*h,uWeather.x);
+            gl_FragColor=linearToOutputTexel(vec4(outsideColour(pow(colour,vec3(2.2))),1.));
           }`,
           side: THREE.BackSide,
           depthWrite: false,
@@ -720,6 +726,8 @@ export async function buildRiverWorld(
     root.add(sky)
     const hemisphere = new THREE.HemisphereLight("#e1f2ff", "#9d9e7c", 2.12)
     const sun = new THREE.DirectionalLight("#fff1cf", 3.6)
+    const daylight = sun.color.clone(),
+      moonlight = new THREE.Color("#88baff")
     const sunOffset = new THREE.Vector3(-122, 94, -52)
     sun.position.copy(sunOffset)
     root.add(hemisphere, sun, sun.target)
@@ -1050,7 +1058,9 @@ export async function buildRiverWorld(
         water.position.y = reflectionHeight.value
         water.updateMatrixWorld()
         if (!root!.visible) return
-        sun.intensity = 3.6 * (1 - 0.78 * weather.value.x)
+        sun.color.copy(daylight).lerp(moonlight, uTwilight.value.y)
+        sun.intensity = 3.6 * (1 - 0.78 * uWeather.value.x) * (1 - 0.58 * uTwilight.value.y)
+        hemisphere.intensity = 2.12 * (1 - 0.74 * uTwilight.value.y)
         localCamera.copy(camera.position).sub(entry.value)
         meadow.visible = localCamera.z > 760
         closeIrises.geometry = localCamera.z > 975 ? fullFlower : distantFlower
