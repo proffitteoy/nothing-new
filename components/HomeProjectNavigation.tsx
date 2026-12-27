@@ -15,6 +15,7 @@ import {
 import { usePathname, useRouter } from "next/navigation"
 import {
   dampWorldProgress,
+  HOME_UI_END,
   homeProjectProgress,
   homeProjectScroll,
   isMobileHomeClient,
@@ -300,7 +301,8 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       root.dataset.homeProjectStage = stage
       root.dataset.homeProjectProgress = p.toFixed(5)
       root.dataset.homeProjectMode = modeRef.current
-      const outside = smooth(Math.abs(p) / 0.18)
+      root.toggleAttribute("data-home-outdoor", p >= HOME_UI_END)
+      const outside = smooth(Math.abs(p) / HOME_UI_END)
       root.style.setProperty("--home-navigation-opacity", String(1 - outside))
       const controls = root.querySelector<HTMLElement>("[data-home-ui]")
       if (controls) controls.inert = outside === 1
@@ -472,6 +474,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       delete root.dataset.homeProjectStage
       delete root.dataset.homeProjectProgress
       delete root.dataset.homeProjectMode
+      root.removeAttribute("data-home-outdoor")
       root.removeEventListener("toggle", updateLock, true)
       root.removeEventListener("scroll", scroll)
       root.removeEventListener("click", navigate)
@@ -541,7 +544,10 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
                 >
                   重试 3D
                 </button>
-                <Link href="/projects" className="flex min-h-11 items-center text-[var(--site-accent)]">
+                <Link
+                  href="/projects"
+                  className="flex min-h-11 items-center text-[var(--site-accent)]"
+                >
                   项目目录
                 </Link>
               </div>

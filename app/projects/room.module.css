@@ -789,6 +789,18 @@
 .sceneTools:has(button:disabled) {
   visibility: hidden;
 }
+.sceneTools.lakeReturn {
+  display: none;
+}
+:global([data-home-outdoor]) .lakeReturn {
+  display: flex;
+}
+.sceneTools.lakeReturn > button {
+  display: flex;
+  gap: 7px;
+  padding: 0 16px;
+  font-size: 14px;
+}
 .explore {
   right: 74px;
 }

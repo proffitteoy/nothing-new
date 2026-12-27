@@ -1563,6 +1563,23 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       />
       <div className={styles.objectHint} ref={hint} hidden />
       {navigation.sceneStatus === "ready" && <CabinSounds />}
+      {navigation.sceneStatus === "ready" && (
+        <div className={`${styles.sceneTools} ${styles.lakeReturn}`} data-home-project-controls>
+          <button
+            type="button"
+            onClick={(event) => {
+              if (event.detail === 0)
+                document
+                  .querySelector<HTMLElement>("[data-home-scene] h1")
+                  ?.focus({ preventScroll: true })
+              navigation.returnWindow()
+            }}
+          >
+            <Undo2 size={17} aria-hidden />
+            回窗边
+          </button>
+        </div>
+      )}
       <dialog
         ref={pad}
         className={styles.pad}
