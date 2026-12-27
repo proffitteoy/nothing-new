@@ -105,6 +105,12 @@ test("iris roots meet the triangulated bars and leave two open channels at the f
   assert.equal(rushes.material.uniforms.uWeather, light.uWeather)
   showRushes(120)
   assert.ok(rushes.count > 0 && rushes.count < rushes.instanceMatrix.count)
+  showRushes(856)
+  assert.ok(rushes.count > 0, "rushes break up the edge of the upper bars")
+  for (const p of banks) {
+    if (p.z < 833) continue
+    assert.ok(Math.abs(p.y - riverLevel(p.z) - barHeight(p.x, p.z)) < 0.001)
+  }
   showRushes(945)
   assert.equal(rushes.count, 0)
   assert.ok(marsh.some((p) => p.x < -10) && marsh.some((p) => p.x > 10))

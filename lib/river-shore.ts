@@ -227,7 +227,11 @@ export function floodplainHeight(x: number, z: number) {
     broad * (0.36 * levee - 0.085 + 0.093 * Math.sin(x * 0.14 + s * 0.08))
   const fanLobe =
     fan * step(margin, 0, 3.5) * (1 - step(Math.abs(x - apex), 0.25 * radius, 4 + 0.61 * radius))
-  return -0.38 + rise * (land + 0.009 * radius * fanLobe) * step(z, 810, 832) + moraine(x, z)
+  const h = -0.38 + rise * (land + 0.009 * radius * fanLobe) * step(z, 810, 832) + moraine(x, z)
+  // Small inlets between the moraine and the flower beds.
+  if (z < 833 || z > 938 || h < -0.15 || h > 0.3) return h
+  const pocket = Math.sin(0.81 * x + 0.63 * z) + 0.76 * Math.cos(1.19 * z - x * 0.31)
+  return h + 0.045 * pocket * step(h, -0.15, 0) * (1 - step(h, 0, 0.3))
 }
 
 export async function buildShore(
@@ -491,6 +495,18 @@ export async function buildShore(
       const h = floodplainHeight(x, z)
       const y = riverLevel(z) + h
       positions.push(x, y, z)
+      if (z > 833 && z < 938 && h > -0.04 && h < 0.3 && col > -half) {
+        // Scatter the rushes along the two edges of the bar triangle.
+        const patch = Math.sin(x * 0.93 + z * 0.52) + 0.71 * Math.cos(z * 1.28 - x * 0.37)
+        for (const i of [a - 1, a - columns]) {
+          const t = 0.41 + 0.4 * Math.cos(3.21 * i + 12.4 * z)
+          if (patch < t - 0.42) continue
+          const root = new THREE.Vector3(x, y, z).lerp(point.fromArray(positions, 3 * i), t)
+          if (root.y < riverLevel(root.z) - 0.045) continue
+          banks.push(root)
+          cast(root.x, root.z, 0.64, 0.58)
+        }
+      }
       if (z < 897 && h > 0.22 && moraine(x, z) > 0.15 && random() < 0.043) {
         const size = 0.08 + 1.08 * random() ** 2
         stone(x, y, z, size, h)
@@ -512,7 +528,7 @@ export async function buildShore(
         Math.sin(x * 0.63 + z * 0.45) > 0.43 &&
         random() < 0.34
       )
-        stone(x, y, z, 0.038 + 0.21 * random() ** 2, h * 3)
+        stone(x, y, z, 0.038 + (z < 938 ? 0.64 : 0.21) * random() ** 2, h * 3)
       const b = a - columns
       if (z > 810 && col > -half) indices.push(b - 1, a - 1, a, b - 1, a, b)
     }

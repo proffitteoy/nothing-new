@@ -58,11 +58,26 @@ export async function streamBanks(
       Math.cos(0.27 * x + 0.19 * z) +
       0.71 * Math.sin(0.32 * z - 0.22 * x) +
       0.47 * Math.cos(0.8 * x + 0.46 * z)
-    const population = site.cover * (0.52 + 0.46 * patch)
     const tree = site.plant === "pine" || site.plant === "aspen"
+    const grove = THREE.MathUtils.smoothstep(
+      Math.cos(x * 0.096 - z * 0.041) + Math.sin(z * 0.13 + x * 0.052),
+      -0.9,
+      0.86,
+    )
+    const population = site.cover * (0.52 + 0.46 * patch) * (tree ? 0.21 + 1.26 * grove : 1)
     const border = THREE.MathUtils.smoothstep(distance, 18, 68)
     const colonise = tree ? 0.06 + 0.21 * border : 0.46 + 0.54 * border
-    if (spectralParameterAt(i * 43 + 5).v > population * colonise) continue
+    const roll = spectralParameterAt(i * 43 + 5).v
+    if (roll > population * colonise) {
+      // Short, spreading shoots occupy gaps on the bank and the outer
+      // bars. Use the same sampled triangle as the taller trees.
+      if (tree && z > 5 && above < 3 && roll < population * (colonise + 0.32)) {
+        const h = 0.55 + 1.6 * sample.v
+        plots.plant("willow", x, y, z, h, i)
+        cast(x, z, h * 0.89, 0.76)
+      }
+      continue
+    }
     const h =
       (site.plant === "willow"
         ? 1.46
@@ -72,9 +87,22 @@ export async function streamBanks(
             ? 9.6
             : 12.3) *
       (0.35 + 0.9 * sample.v) *
-      (tree ? 0.62 + 0.38 * border : 1)
+      (tree ? (0.62 + 0.38 * border) * (0.63 + 0.48 * seed.v) : 1)
     plots.plant(site.plant, x, y, z, h, i)
     cast(x + 0.16 * h, z + 0.065 * h, h * (tree ? 0.44 : 0.95), 0.67)
+    if (tree) {
+      cast(x, z, 0.22 * h, 0.94)
+      if (seed.u < 0.49 && above < 2) {
+        // Colonise the shelter of the trunk, still on the sampled face.
+        const foot = a.addScaledVector(ab, -0.6 * t * (1 - seed.v))
+        if (
+          foot.y > riverLevel(foot.z) + 0.055 &&
+          Math.hypot(foot.x + 76, foot.z - 1007) > 15 &&
+          (foot.z >= 0 || Math.abs(foot.x) > 5)
+        )
+          plots.plant("alder", foot.x, foot.y, foot.z, 0.7 + 1.63 * sample.v, i + 2)
+      }
+    }
   }
   return plots.build()
 }
@@ -375,6 +403,7 @@ export async function buildRiverWorld(
             float riverCoverage=smoothstep(.005,.74,riverReveal);
             float riverFine=1.-smoothstep(21.,30.,riverRange);
             float riverLod=${detail === 1 ? "riverFine" : detail === -1 ? "mix(1.-riverFine*vRiverDetailed,1.,riverReflection)" : detail === 2 ? "1.-smoothstep(mix(78.,44.,riverReflection),mix(124.,72.,riverReflection),riverRange)" : "1."};
+            ${detail === -1 ? "riverLod*=1.-smoothstep(615.,670.,riverRange);" : ""}
             if(riverLod<.002) discard;`,
           )
           const wind =
@@ -544,7 +573,22 @@ export async function buildRiverWorld(
             vec2 shadowUv=(rel.xz*3.+vec2(768.,320.))/vec2(1024.,4096.);
             float shade=texture2D(riverContact,shadowUv).r*(1.-smoothstep(.47,.5,max(abs(shadowUv.x-.5),abs(shadowUv.y-.5))));
             vec3 paint=mix(stone,turf,cover);
-            diffuseColor.rgb=paint*(.56+.44*vRiverSky)*mix(vec3(1.),vec3(.25,.43,.68),shade);`,
+            float nearBank=1.-smoothstep(23.,85.,length(vRiverWorld-cameraPosition));
+            // Read the steep cuts across their faces. Projecting every
+            // mark down onto xz stretches the strata into vertical streaks.
+            vec2 bank=vec2(rel.z+.57*rel.x,rel.y+.12*rel.x);
+            float slope=smoothstep(.65,.99,riverN.y);
+            float brush=mix(stoneWash(bank*vec2(4.9,9.4)),stoneWash(rel.xz*vec2(4.7,3.9)),slope);
+            float chips=mix(texture2D(riverRockHeight,bank*vec2(.073,.14)).r,
+              texture2D(riverSoilHeight,rel.xz*.096).r,slope)-.39;
+            float grain=nearBank*(.85*brush+2.4*chips);
+            float moss=smoothstep(.06,.31,grain+.26*patchNoise)*smoothstep(.09,.53,above);
+            paint=mix(paint,turfPaint(.71*sun+.38*brush),.58*moss);
+            paint*=clamp(.94+grain,.36,1.41);
+            float damp=1.-smoothstep(.02,.26,above+.12*brush+.17*chips);
+            paint=mix(paint,vec3(.035,.109,.11)*(.81+grain),.63*damp);
+            shade=clamp(shade*(1.37-.58*grain),0.,1.);
+            diffuseColor.rgb=paint*(.53+.47*vRiverSky)*mix(vec3(1.),vec3(.14,.27,.48),shade);`,
           )
         }
         materials.set(key, material)
@@ -566,6 +610,19 @@ export async function buildRiverWorld(
     waterMaterial.uniforms.siltMap = { value: soilHeight }
     const ducks = [mallard(true), mallard(false)]
     const wakes = ducks.map((duck) => {
+      // A grazing reflection on the feathers carries the silhouette across
+      // the shaded bank. The head and back share one material.
+      duck.material.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, light)
+        shader.fragmentShader =
+          "uniform vec2 uTwilight; uniform vec3 uWeather;\n" +
+          shader.fragmentShader.replace(
+            "#include <opaque_fragment>",
+            `float rim=smoothstep(.14,.93,dot(normal,vec3(.47,.83,-.31)));
+             outgoingLight+=vec3(.097,.179,.32)*rim*uTwilight.y*(1.-.78*uWeather.x);
+             #include <opaque_fragment>`,
+          )
+      }
       duck.traverse((part) => {
         if (part instanceof THREE.Mesh) {
           own(part.geometry)
@@ -885,7 +942,8 @@ export async function buildRiverWorld(
               ).multiplyScalar(scale),
             )
             const height = instance.getMaxScaleOnAxis()
-            cast(point.x + height * 0.12, point.z + height * 0.05, height * 0.36, 0.63)
+            cast(point.x + height * 0.12, point.z + height * 0.05, height * 0.49, 0.74)
+            cast(point.x, point.z, height * 0.17, 0.94)
             const index = matrices.length
             matrices.push(instance.clone())
             positions.push(point)
