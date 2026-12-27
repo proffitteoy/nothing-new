@@ -143,57 +143,131 @@ export function konataFigurine() {
     ivory = 0xfffaf3
   const skin = 0xffdcc3,
     gold = 0xffc840
-  const disk = (color: number, y: number, radius: number, height: number, top = radius) =>
-    part(color, 0, y, 0, 1, 1, 1, 0, new THREE.CylinderGeometry(top, radius, height, 32))
-  disk(0x243275, 4, 72, 8)
-  disk(gold, 8, 71, 2)
-  disk(ivory, 10, 70, 3, 68)
+  // Bevelled enamel plinth. The brass lip rises just above the inset top.
+  const base = [
+    [0, 0, ink],
+    [68, 0, ink],
+    [72, 2, 0x14215c],
+    [72, 6, 0x243275],
+    [71, 7, 0x394f9b],
+    [71, 7.3, gold],
+    [70, 9.8, gold],
+    [68, 10.6, 0xffeba7],
+    [66, 10.6, gold],
+    [65, 9.6, 0xbf842e],
+    [64, 9.6, ivory],
+    [0, 9.6, ivory],
+  ]
+  const plinth = new THREE.LatheGeometry(
+    base.map(([r, y]) => new THREE.Vector2(r, y)),
+    36,
+  )
+  part(ivory, 0, 0, 0, 1, 1, 1, 0, plinth)
+  const enamel = plinth.getAttribute("color")
+  for (let i = 0; i < enamel.count; i++) {
+    paint.set(base[i % base.length][2])
+    enamel.setXYZ(i, paint.r, paint.g, paint.b)
+  }
 
   // School uniform. The lower edge of each pleat opens away from the waist.
   for (const side of [-1, 1]) {
     const x = side * 16
-    part(0x472739, x, 18, 6, 11, 7, 18)
-    part(0x302841, x, 15, 6, 11, 3.7, 18)
-    part(ink, x, 39, 0, 1, 1, 1, 0, new THREE.CylinderGeometry(8.6, 7.5, 38, 14))
+    // Flat sole, contrasting welt, rounded toe box and raised heel counter.
+    surface(10, 16, (t, c, s) => {
+      const toe = Math.max(0, s)
+      const r = Math.min(1, t * 9 + 0.76) * (1 - 0.24 * t ** 3)
+      const z = 5 + r * s * 17 - t ** 3 * (6 + 4 * toe)
+      p.set(x + side * z * 0.1 + 11 * r * c, 9.6 + t * (16 - 5.5 * toe), z)
+      if (t < 0.04) p.y = 9.6
+      if (t === 0) p.set(x, 9.6, 0)
+      if (t === 1) p.set(x, 24, 0)
+      paint.set(t < 0.2 ? 0x271f30 : t < 0.23 ? 0x926050 : 0x513040)
+    })
+    part(0x321f30, x + 1.1 * side, 22, 9, 9.6, 2.2, 3.7)
+    part(ink, x, 39, 0, 1, 1, 1, 0, new THREE.CylinderGeometry(8.6, 7.5, 38, 16))
+    part(0x3a304c, x, 56.5, 0, 1, 1, 1, 0, new THREE.CylinderGeometry(9.1, 9, 3.5, 16))
     part(skin, x, 74, 0, 1, 1, 1, 0, new THREE.CylinderGeometry(10, 8.4, 34, 14))
-    part(ivory, x * 2, 129, 0, 11, 24, 12, side * 0.39)
-    if (side < 0) continue
-    part(red, x * 2.43, 114, 2, 11, 6, 12, side * 0.39)
-    part(skin, x * 2.58, 105, 5, 7.8, 9, 8)
+    // A single sleeve from wrist to shoulder, bent at the raised elbow.
+    // The two piping edges follow its cross-section all the way around.
+    const arm = new THREE.CatmullRomCurve3(
+      side < 0
+        ? [
+            new THREE.Vector3(-47, 142, 46),
+            new THREE.Vector3(-44, 126, 38),
+            new THREE.Vector3(-37, 116, 20),
+            new THREE.Vector3(-31, 130, 5),
+            new THREE.Vector3(-23, 145, 0),
+          ]
+        : [
+            new THREE.Vector3(41, 109, 4),
+            new THREE.Vector3(33, 127, 2),
+            new THREE.Vector3(23, 145, 0),
+          ],
+    )
+    const tangent = new THREE.Vector3(),
+      across = new THREE.Vector3(),
+      out = new THREE.Vector3()
+    const band = side < 0 ? 0.17 : 0.27
+    surface(24, 12, (t, c, s) => {
+      if (c === 1) {
+        arm.getTangent(t, tangent)
+        across.set(0, tangent.z, -tangent.y).normalize()
+        out.crossVectors(across, tangent)
+      }
+      const r =
+        (t < band ? 11 : 11.8 + 0.7 * Math.cos(t * 12)) *
+        Math.min(1, Math.sqrt(6 * (1 - t)), t * 150)
+      arm
+        .getPoint(t, p)
+        .addScaledVector(across, r * c)
+        .addScaledVector(out, r * s)
+      paint.set(t < band && Math.abs(t / band - 0.4) > 0.11 ? red : ivory)
+    })
   }
-  // Raised left cuff, palm and a small V sign.
-  part(
-    ivory,
-    -41,
-    124,
-    22,
-    1,
-    1,
-    1,
-    0.44,
-    new THREE.SphereGeometry(1, 14, 10).scale(11, 27, 11).rotateX(0.9),
-  )
-  part(red, -47, 138, 39, 12, 6, 10, 0.15)
-  part(ivory, -47, 136, 39, 11.9, 1.2, 9.9, 0.15)
-  part(skin, -48, 149, 42, 8, 10, 7)
-  part(skin, -54, 161, 42, 2.8, 11, 3, 0.34)
-  part(skin, -45, 161, 42, 2.8, 10, 3, -0.18)
-  part(skin, -43, 150, 46, 4, 5.6, 3, 0.55)
-  surface(5, 96, (t, c, s) => {
+  // Knuckles fold into the palms; the left index and middle fingers extend.
+  part(skin, 42, 104, 5, 7.8, 9.6, 7.6)
+  for (let i = -1; i <= 1; i++) part(skin, 42 + 3.4 * i, 100, 9, 2.6, 4.8, 3)
+  part(skin, 37, 104, 10, 3.1, 5, 3, 0.5)
+  part(skin, -48, 149, 47, 8.4, 11, 6.6)
+  part(skin, -54.5, 162, 47, 3.2, 11.4, 3.1, 0.34)
+  part(skin, -45, 162, 47, 3.2, 10.5, 3.1, -0.18)
+  for (const x of [-53, -49]) part(skin, x, 152, 51.4, 2.8, 4.8, 3, 0.25)
+  part(skin, -44, 150, 52, 3.6, 6.2, 3.3, -0.9)
+  surface(7, 96, (t, c, s) => {
     const fold = Math.cos(16 * Math.atan2(s, c))
-    const r = 25 + (1 - t) * (18 + 2.4 * fold)
-    p.set(r * c, 80 + t * 34, 0.86 * r * s)
-    paint.set(red).multiplyScalar(0.85 + 0.19 * fold)
+    const r = 25 + (1 - t) ** 1.4 * (18 + 2.6 * fold) - (t === 0 ? 2 : 0)
+    p.set(r * c, 80 + 35 * t + (t === 0 ? 1.8 : 0) + 0.55 * fold * (1 - t), 0.86 * r * s)
+    paint.set(red).multiplyScalar(t < 0.08 ? 0.6 : 0.87 + 0.23 * fold)
   })
-  disk(ivory, 132, 26, 42, 29)
-  disk(skin, 157, 12, 14)
-  // A striped V-shaped sailor collar, with two gold scarf ends.
+  // A tucked hem and round shoulders under the striped sailor collar.
+  const bodice = (t: number) =>
+    (25.4 + 3 * t + 1.9 * Math.exp(-((t - 0.1) ** 2) * 180)) * Math.min(1, Math.sqrt(5 * (1 - t)))
+  surface(14, 22, (t, c, s) => {
+    const r = bodice(t)
+    p.set(r * c, 111 + 46 * t, 0.87 * r * s)
+    paint.set(ivory).multiplyScalar(t < 0.07 ? 0.81 : 1)
+  })
+  part(skin, 0, 157, 0, 1, 1, 1, 0, new THREE.CylinderGeometry(12, 12, 14, 16))
   for (const side of [-1, 1]) {
-    part(red, side * 12, 147, 23, 7, 21, 5, -side * 0.83)
-    part(ivory, side * 12, 147, 27.5, 1.1, 19, 1, -side * 0.83)
-    part(gold, side * 6, 122, 27, 4.5, 15, 3, side * 0.35)
+    surface(10, 16, (t, c, s) => {
+      const angle = 0.08 + t * 1.04 + 0.32 * c
+      const rise = 0.43 + t * 0.51
+      const r = bodice(rise) + 0.55 + side * s * 2
+      p.set(side * r * Math.sin(angle), 111 + 46 * rise, 0.87 * r * Math.cos(angle))
+      paint.set(Math.abs(c + 0.38) < 0.1 ? ivory : red)
+    })
+    surface(7, 10, (t, c, s) => {
+      const w = 6.5 - t * 3.8
+      p.set(
+        side * (12 - t * 10) + w * c,
+        108 + 25 * t + side * 3 * c,
+        27.5 + s * 2.4 + 3 * (1 - t) ** 3,
+      )
+      if (t === 0) p.set(side * 12, 110, 30.5)
+      paint.set(gold).multiplyScalar(0.86 + 0.17 * s + 0.09 * c)
+    })
   }
-  part(gold, 0, 136, 29, 6.5, 5.5, 4)
+  part(gold, 0, 133, 26.5, 6.5, 6, 5)
 
   // Sweep a tapered section from the tip to the root. The glints follow
   // the curvature of the lock and remain attached when the figure is turned.
@@ -392,22 +466,46 @@ export function konataFigurine() {
 }
 
 export function dangoFamily() {
-  const { part, joint } = animalParts()
+  const { joint, surface, p, paint } = animalParts()
   for (const [x, radius, color] of [
     [-152, 66, 0xff9aaa],
     [0, 86, 0xffdb77],
     [153, 67, 0x98dba7],
   ]) {
-    const y = radius * 0.68
-    part(color, x, y, 0, radius, y, radius * 0.76)
+    // A weighted bottom spreads onto the sill. The side seams pull the
+    // stuffing in a little along the join between front and back panels.
+    const breadth = (t: number) => radius * 1.966 * Math.sqrt(t * (1 - t)) * (1.19 - 0.38 * t)
+    const height = (t: number) => radius * 1.5 * Math.max(0, t - 0.1)
+    const blush = new THREE.Color(0xff8a87)
+    surface(24, 40, (t, c, s) => {
+      const seam = (1 - Math.abs(s)) ** 17
+      const r = breadth(t) * (1 - 0.013 * seam)
+      p.set(x + r * c, height(t), r * 0.76 * s)
+      const cheek = Math.exp(-58 * ((Math.abs(c) - 0.39) ** 2 + (t - 0.42) ** 2))
+      paint
+        .set(color)
+        .lerp(blush, s > 0 ? 0.42 * cheek : 0)
+        .multiplyScalar(
+          (0.56 + 0.5 * THREE.MathUtils.smoothstep(t, 0.07, 0.58)) * (1 - 0.18 * seam),
+        )
+    })
+    // Raised embroidery follows the same curved cloth at both ends of
+    // each stroke. Sink its reverse side into the stuffing.
     for (const side of [-1, 1])
-      part(0x412d39, x + side * radius * 0.18, y, radius * 0.735, 3.6, radius * 0.24, 4)
+      surface(12, 8, (u, c, s) => {
+        const t = 0.38 + 0.3 * u
+        const width = (4 * u * (1 - u)) ** 0.25
+        const dx = radius * (side * 0.18 + 0.043 * c * width)
+        const z = 0.76 * Math.sqrt(breadth(t) ** 2 - dx * dx)
+        p.set(x + dx, height(t), z + 1.55 * s * width - 0.28)
+        paint.set(0x412d39).multiplyScalar(0.78 + 0.31 * s + 0.22 * u)
+      })
   }
   const plush = joint()
   plush.name = "dango-family"
   plush.userData.title = "CLANNAD · 团子大家族"
   plush.scale.setScalar(0.001)
-  plush.position.set(-1.326, 1.28, -1.549)
+  plush.position.set(-1.326, 1.2795, -1.538)
   plush.castShadow = plush.receiveShadow = true
   return plush
 }
@@ -524,6 +622,7 @@ export function xuanling() {
     tip: number,
     depth = 0.24,
     twist = 0,
+    silver = false,
   ) {
     const line = new THREE.CatmullRomCurve3(
       path.map(([x, y, z]) => new THREE.Vector3(x, y, side * z)),
@@ -559,6 +658,9 @@ export function xuanling() {
         paint
           .lerp(sky, 0.58 * step(t, 0.36, 0.74) * (1 - step(t, 0.71, 0.97)))
           .multiplyScalar(1 + 0.46 * t)
+      // Put the pale wing bar on the actual coverts so that it cannot
+      // emerge from under the shoulder as a detached, pointed sliver.
+      if (silver) paint.lerp(pearl, 0.74 * step(t - 0.08 * c, 0.73, 0.97))
     })
   }
 
@@ -629,20 +731,10 @@ export function xuanling() {
         0x29325e,
         [0x506eaf, 0x314991, 0x4158ac, 0x525abc][i],
         0.4,
+        0,
+        i < 3,
       )
     }
-    vane(
-      side,
-      [
-        [10, 106, 45],
-        [-28, 104, 60],
-        [-65, 86, 50],
-      ],
-      2.2,
-      0x263261,
-      0xbfeaff,
-      0.28,
-    )
     const wing = joint()
     wing.name = side > 0 ? "wing-left" : "wing-right"
     wing.position.set(9, 99, side * 43)
@@ -808,20 +900,40 @@ export function xuanling() {
     for (let i = 0; i < 5; i++) part(0x655267, -2 + i * 1.6, 9 + i * 4, z, 3.3, 1.4, 3.2, -0.4)
     for (const toe of [-1, 0, 1, 2]) {
       const x = toe === 2 ? -24 : 26 - 5 * Math.abs(toe)
-      const dz = toe === 2 ? 2 : toe * 9
-      const line = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(-4, 4, z),
-        new THREE.Vector3(x * 0.45, 2, z + 0.5 * dz),
-        new THREE.Vector3(x, 2, z + dz),
+      const dz = side * (toe === 2 ? 2 : toe * 9)
+      const length = Math.hypot(x + 4, dz)
+      const dx = (x + 4) / length,
+        spread = dz / length
+      // Each toe follows its own axis. The soft pads reach y=0 and
+      // the hard claw narrows to a point as it curls back to the sill.
+      tex.set(0, 0)
+      surface(
+        12,
+        8,
+        (t, c, s) => {
+          const pad = Math.sin(2 * Math.PI * t) ** 2
+          const r = (1.8 - 0.5 * t + 0.35 * pad) * Math.min(1, (1 - t) * 15)
+          const h = Math.max(0, 1.7 * (1 - t) ** 5 + 0.1 - 0.2 * pad + 0.9 * t ** 8)
+          p.set(-4 + t * (x + 4) - spread * r * c, h + r * (1 + s), z + t * dz + dx * r * c)
+          paint.set(0x625068).multiplyScalar(0.79 + 0.16 * s + 0.2 * pad)
+        },
+        true,
       )
-      part(0x51445c, 0, 0, 0, 1, 1, 1, 0, new THREE.TubeGeometry(line, 6, 1.45, 7))
-      part(0x4d425a, x, 2, z + dz, 1.58, 1.59, 1.54)
-      const claw = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(x - 2 * Math.sign(x), 2, z + dz),
-        new THREE.Vector3(x + 4 * Math.sign(x), 3.8, z + dz),
-        new THREE.Vector3(x + 6 * Math.sign(x), 0.7, z + dz),
+      surface(
+        6,
+        6,
+        (t, c, s) => {
+          const r = 1.08 * (1 - t ** 1.5)
+          const along = 8 * t - 2
+          p.set(
+            x + dx * along - spread * r * c,
+            (1 - t) * (2 + 6 * t) + s * r,
+            z + dz + spread * along + dx * r * c,
+          )
+          paint.set(0x231f35).multiplyScalar(1 + 0.6 * s)
+        },
+        true,
       )
-      part(0x1c1c30, 0, 0, 0, 1, 1, 1, 0, new THREE.TubeGeometry(claw, 5, 0.72, 6))
     }
   }
   const feet = joint()

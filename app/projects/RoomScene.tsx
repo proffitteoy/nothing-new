@@ -34,7 +34,7 @@ import { compileScene, preloadRoomAssets, preloadRoomLight } from "../../lib/sce
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { lifeObjects, projects, roomTargets, type RoomTarget } from "./projects"
 import { coffeeSteam, deskHit, findBooks, takeFromDesk, whiteboardInk, windowLights } from "./desk"
-import { bookshelf, printSpines, subject } from "./books"
+import { bindBooks, bookshelf, dressArchive, subject } from "./books"
 import styles from "./room.module.css"
 import CabinSounds from "../../components/CabinSounds"
 import type { CabinSound } from "../../lib/cabin-audio"
@@ -880,9 +880,17 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const hit = closestHit()
       if (!hit) return null
       const scroll = hit.object.parent
-      if (scroll instanceof THREE.Mesh && scroll.name === "wall-scroll")
+      if (
+        scroll instanceof THREE.Mesh &&
+        (scroll.name === "wall-scroll" || scroll.name === "shikishi")
+      )
         return { action: "take" as const, mesh: scroll, title: scroll.userData.title as string }
       const id = targetFor(hit.object)
+      if (library && hit.object.name === "book-bindings") {
+        const faces = hit.object.geometry.index!.count / (3 * books.length)
+        const book = books[Math.floor(hit.face / faces)]
+        if (book) return { action: "take" as const, mesh: library, book, title: book.title }
+      }
       if (hit.object === library) {
         const book = books.find(({ start, end }) => hit.face >= start && hit.face < end)
         if (book) return { action: "take" as const, mesh: hit.object, book, title: book.title }
@@ -893,7 +901,14 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           : id === "notes"
             ? "研究笔记"
             : (hit.object.userData.title as string | undefined)
-      if (title) return { action: "take" as const, mesh: hit.object, title }
+      if (title) {
+        const item = id && targets.get(id)
+        return {
+          action: "take" as const,
+          mesh: item instanceof THREE.Mesh ? item : hit.object,
+          title,
+        }
+      }
       if (id) return id
       return deskHit(hit.object, ray.ray.at(hit.distance, worldPosition), true)
     }
@@ -1384,7 +1399,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
                 mat.color.set(0xe6c7a4)
                 library = object
                 books = findBooks(object.geometry)
-                bakedTextures.add(printSpines(mat))
               }
             }
             for (const texture of Object.values(mat)) {
@@ -1398,11 +1412,12 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             occluders.set(object, object.geometry.boundingBox!.clone())
 
             if (object.name.startsWith("wall_")) {
+              const back = object.name.startsWith("wall_back")
               walls.push({
                 object,
                 material: mat as THREE.MeshStandardMaterial,
-                axis: object.name === "wall_back" ? "z" : "x",
-                sign: object.name === "wall_right" ? 1 : -1,
+                axis: back ? "z" : "x",
+                sign: object.name.startsWith("wall_right") ? 1 : -1,
               })
             }
           }
@@ -1425,6 +1440,12 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           basePositions.set(object, object.position.clone())
           anchors.set(id, anchor)
         }
+        if (library) {
+          const bindings = bindBooks(library, books)
+          if (bindings.material.map) bakedTextures.add(bindings.material.map)
+          register(bindings)
+        }
+        dressArchive(model, register)
         // Keep the original wooden frame, mat and folding easel. Leave the
         // inset landscape visible if the new print cannot be loaded.
         const print = new THREE.Mesh(

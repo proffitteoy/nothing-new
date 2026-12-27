@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import sharp from "sharp"
 import * as THREE from "three"
 import { Reflector } from "three/addons/objects/Reflector.js"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
@@ -17,6 +18,7 @@ import { directWorldCamera, HOME_POSITION, LAKE_LEVEL } from "./world-camera"
 import { homeWindowProjection, LAKE_LOADING_LIMIT } from "./home-scene"
 import { flights, konataFigurine, perchMotion, redSquirrel, xuanling } from "./cabin-wildlife"
 import { MAX_SPLASHES } from "./lake-islands"
+import { cabinTerrace } from "./valley"
 import { sampleSpectralFamily, spectralParameterAt } from "./spectral-field"
 import { decodeProjectRoom } from "../scripts/project-room-test-utils"
 
@@ -395,6 +397,58 @@ test("the two wings have thickness and the perched bird's joints replay on the s
   const rest = sample(0)
   for (const [i, joint] of sample(1.1).entries()) assert.ok(!joint.equals(rest[i]), joints[i])
   assert.deepEqual(sample(0), rest)
+})
+
+test("window trees root in the bank and each spray starts on an opaque stem", async () => {
+  const terrace = cabinTerrace(
+    { value: 0 },
+    { value: null },
+    { value: null },
+    { value: new THREE.Vector3() },
+    { value: new THREE.Vector2() },
+  )
+  const floor = terrace.getObjectByName("cabin-woodland-floor")!
+  const { data, info } = await sharp(
+    readFileSync(new URL("../public/home-window/boughs.webp", import.meta.url)),
+  )
+    .extractChannel("alpha")
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const matrix = new THREE.Matrix4()
+  const root = new THREE.Vector3()
+  const down = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0))
+  for (const name of ["pine-stand", "aspen-stand"]) {
+    const stand = terrace.getObjectByName(name) as THREE.InstancedMesh
+    for (let i = 0; i < stand.count; i++) {
+      stand.getMatrixAt(i, matrix)
+      root.setFromMatrixPosition(matrix)
+      down.ray.origin.copy(root).y += 1
+      const [hit] = down.intersectObject(floor)
+      assert.ok(
+        hit && hit.point.distanceTo(root) < 0.01,
+        `${name} ${i} must stand on the near slope`,
+      )
+    }
+    const { uv, color } = stand.geometry.attributes
+    let shoots = 0
+    for (let i = 0; i < uv.count; i++) {
+      const u = uv.getX(i)
+      // The centre vertex of a spray's first row is fixed to its branch.
+      if (u < 0 || color.getY(i) !== 0 || Math.abs((u % 0.5) - 0.25) > 0.05) continue
+      const x = Math.floor(u * info.width),
+        y = Math.floor((1 - uv.getY(i)) * info.height)
+      assert.ok(data[y * info.width + x] > 128, `${name} missing stem at ${x},${y}`)
+      shoots++
+    }
+    assert.ok(shoots > 0, name)
+  }
+  for (const object of terrace.children) {
+    if (object instanceof THREE.InstancedMesh) object.dispose()
+    if (object instanceof THREE.Mesh) {
+      object.geometry.dispose()
+      object.material.dispose()
+    }
+  }
 })
 
 test("the shore windows share a wooded terrace and wildlife follows a reversible clock", async () => {

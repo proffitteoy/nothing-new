@@ -52,7 +52,10 @@ async function headphones() {
       [66, 8, brass],
       [65, 10, brass],
       [62, 12, navy],
-      [0, 12, navy],
+      [54, 13, leather],
+      [52, 13, brass],
+      [51, 13, navy],
+      [0, 13, navy],
     ],
     24,
   )
@@ -62,6 +65,10 @@ async function headphones() {
       [12, 21, navy],
       [8, 24, brass],
       [6, 25, brass],
+      [6, 39, brass],
+      [7, 40, leather],
+      [7, 47, navy],
+      [6, 48, brass],
       [6, 327, brass],
       [9, 329, navy],
       [9, 334, navy],
@@ -113,6 +120,8 @@ async function headphones() {
     lathe(
       [
         [0, -11, mesh],
+        [8, -11.5, leather],
+        [10, -12, navy],
         [18, -11, mesh],
         [20, -24, mesh],
         [24, -31, navy],
@@ -137,12 +146,45 @@ async function headphones() {
         [13, 19.5, leather],
         [12, 20, brass],
         [11, 20, brass],
-        [10, 19.5, navy],
-        [0, 20, navy],
+        [10, 19.5, 0x1e726d],
+        [0, 20, 0x134847],
       ],
       24,
     )
       .scale(1.24, 1, 1)
+      .rotateZ(-side * 1.71)
+      .translate(side * 89, y, 0)
+
+    // Slotted outer grille and small enamel badge. Follow the tilt of each
+    // driver instead of applying a decal to the front of the headset.
+    for (const sign of [-1, 1]) {
+      for (let i = -2; i <= 2; i++) {
+        const vent = new THREE.BoxGeometry(2.3, 1.6, 8 - Math.abs(i))
+        vent.setAttribute(
+          "color",
+          new THREE.Float32BufferAttribute(
+            Array(vent.attributes.position.count).fill(new THREE.Color(mesh).toArray()).flat(),
+            3,
+          ),
+        )
+        pieces.push(
+          vent
+            .translate(i * 5, 19.45, sign * (18 - i * i * 0.31))
+            .rotateZ(-side * 1.71)
+            .translate(side * 89, y, 0),
+        )
+      }
+    }
+    lathe(
+      [
+        [0, 19, brass],
+        [6, 19, brass],
+        [6, 21, brass],
+        [4, 21, navy],
+        [0, 21, navy],
+      ],
+      6,
+    )
       .rotateZ(-side * 1.71)
       .translate(side * 89, y, 0)
 
@@ -696,46 +738,223 @@ if (process.argv.includes("--surfaces")) {
     `Original detail atlas: 3 displays, ${allKeys.length} key legends, ${volumes.length} book spines`,
   )
 } else if (process.argv.includes("--model")) {
-  const { MeshoptEncoder, MeshoptDecoder } = await import("meshoptimizer")
-  await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready])
+  const { MeshoptEncoder, MeshoptDecoder, MeshoptSimplifier } = await import("meshoptimizer")
+  const { studyProps } = await import("./study-props.mjs")
+  await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready, MeshoptSimplifier.ready])
   const path = new URL("../public/projects-room/study.glb", import.meta.url)
   const bytes = await readFile(path)
   const jsonLength = bytes.readUInt32LE(12)
   const asset = JSON.parse(bytes.subarray(20, 20 + jsonLength).toString("utf8"))
   const source = bytes.subarray(28 + jsonLength)
-  // Replace only the headset primitive. Reuse its unused atlas UV slot for
-  // vertex colour, both on a fresh export and when repacking the shipped GLB.
-  const node = asset.nodes.find((node) => node.name === "headphones")
-  const [headset] = asset.meshes[node.mesh].primitives
-  const model = await headphones()
-  const { attributes } = headset
-  attributes.COLOR_0 ??= attributes.TEXCOORD_0
-  delete attributes.TEXCOORD_0
-  const material = {
-    name: "Studio headphones",
-    pbrMetallicRoughness: { metallicFactor: 0.22, roughnessFactor: 0.51 },
-  }
-  if (asset.materials[headset.material].name === material.name)
-    asset.materials[headset.material] = material
-  else headset.material = asset.materials.push(material) - 1
-  const positions = asset.accessors[attributes.POSITION]
-  positions.min = model.boundingBox.min.toArray()
-  positions.max = model.boundingBox.max.toArray()
+  const nodeFor = (name) => asset.nodes.find((node) => node.name === name)
+  const parts = (name) => asset.meshes[nodeFor(name).mesh].primitives
   const replacements = new Map()
-  for (const [id, data] of [
-    [attributes.POSITION, model.attributes.position],
-    [attributes.NORMAL, model.attributes.normal],
-    [attributes.COLOR_0, model.attributes.color],
-    [headset.indices, model.index],
-  ]) {
+  function unpack(id) {
     const accessor = asset.accessors[id]
     const view = asset.bufferViews[accessor.bufferView]
-    accessor.count = data.count
-    accessor.type = data.itemSize === 1 ? "SCALAR" : "VEC3"
-    accessor.componentType = data.array instanceof Uint16Array ? 5123 : 5126
-    view.byteLength = data.array.byteLength
+    const ArrayType = { 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[
+      accessor.componentType
+    ]
+    const replacement = replacements.get(accessor.bufferView)
+    if (replacement)
+      return new ArrayType(
+        replacement.buffer,
+        replacement.byteOffset,
+        replacement.byteLength / ArrayType.BYTES_PER_ELEMENT,
+      )
+    const ext = view.extensions?.EXT_meshopt_compression
+    const bytes = new Uint8Array(view.byteLength)
+    if (ext)
+      MeshoptDecoder.decodeGltfBuffer(
+        bytes,
+        ext.count,
+        ext.byteStride,
+        source.subarray(ext.byteOffset, ext.byteOffset + ext.byteLength),
+        ext.mode,
+        ext.filter,
+      )
+    else bytes.set(source.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength))
+    return new ArrayType(bytes.buffer, accessor.byteOffset ?? 0)
+  }
+  function replace(id, array, size) {
+    if (id === undefined) {
+      const bufferView = asset.bufferViews.push({ target: size === 1 ? 34963 : 34962 }) - 1
+      id = asset.accessors.push({ bufferView }) - 1
+    }
+    const accessor = asset.accessors[id]
+    const view = asset.bufferViews[accessor.bufferView]
+    accessor.count = array.length / size
+    accessor.type = [null, "SCALAR", "VEC2", "VEC3"][size]
+    accessor.componentType =
+      array instanceof Uint16Array ? 5123 : array instanceof Uint32Array ? 5125 : 5126
+    view.byteLength = array.byteLength
     delete view.extensions
-    replacements.set(accessor.bufferView, Buffer.from(data.array.buffer))
+    replacements.set(
+      accessor.bufferView,
+      Buffer.from(array.buffer, array.byteOffset, array.byteLength),
+    )
+    return id
+  }
+
+  // Blender keeps editable placement proxies. Remove only those surfaces in
+  // the first packing pass. Preserve the order of all 36 removable books.
+  function compact(part, indices) {
+    const remap = new Map()
+    const faces = new Uint16Array(indices.length)
+    for (const [i, old] of indices.entries()) {
+      if (!remap.has(old)) remap.set(old, remap.size)
+      faces[i] = remap.get(old)
+    }
+    if (remap.size > 65535) throw Error("Too many vertices in study part")
+    for (const [semantic, id] of Object.entries(part.attributes)) {
+      const data = unpack(id)
+      const size = data.length / asset.accessors[id].count
+      const result = new data.constructor(remap.size * size)
+      for (const [old, index] of remap)
+        result.set(data.subarray(old * size, old * size + size), index * size)
+      replace(id, result, size)
+      if (semantic === "POSITION") {
+        asset.accessors[id].min = []
+        asset.accessors[id].max = []
+        for (let axis = 0; axis < 3; axis++) {
+          const values = result.filter((_, i) => i % 3 === axis)
+          asset.accessors[id].min[axis] = Math.min(...values)
+          asset.accessors[id].max[axis] = Math.max(...values)
+        }
+      }
+    }
+    part.indices = replace(part.indices, faces, 1)
+  }
+  if (!nodeFor("stoneware")) {
+    for (const name of ["room", "iris", "wall_back", "notes"]) {
+      const [part] = parts(name)
+      const pos = unpack(part.attributes.POSITION),
+        uv = unpack(part.attributes.TEXCOORD_0)
+      const indices = unpack(part.indices)
+      const proxy = (i) => {
+        const x = pos[3 * i],
+          y = pos[3 * i + 1],
+          z = pos[3 * i + 2]
+        if (name === "wall_back")
+          return x > 0.67 && x < 1.61 && y > 1.436 && y < 1.47 && z > -1.52 && z < -1.47
+        if (name === "notes")
+          return Math.abs(x) < 0.024 && y > -0.003 && z > -0.095 && Math.abs(z - 0.097) > 0.00001
+        if (uv[2 * i + 1] >= 0.75 && uv[2 * i + 1] < 0.8125) return true // both keyboards
+        if (name !== "room") return false
+        // Local coordinates include the room node's -22 mm / +150 mm offset.
+        return (
+          (x > -1.17 && x < -1.04 && y > 0.761 && y < 0.874 && z > -0.59 && z < -0.51) ||
+          (x > 0.387 && x < 0.537 && y > 0.761 && y < 0.774 && z > -0.397 && z < -0.347) ||
+          (x > -0.002 && x < 0.1 && y > 0.767 && y < 0.82 && z > -0.51 && z < -0.38) ||
+          (x > -0.47 && x < -0.08 && y > 0.794 && y < 0.8 && z > -0.61 && z < -0.34)
+        )
+      }
+      const keep = []
+      for (let i = 0; i < indices.length; i += 3) {
+        const a = indices[i],
+          b = indices[i + 1],
+          c = indices[i + 2]
+        if (!(proxy(a) && proxy(b) && proxy(c))) keep.push(a, b, c)
+      }
+      const removed = (indices.length - keep.length) / 3
+      if (removed !== { room: 6958, iris: 2220, wall_back: 1568, notes: 192 }[name])
+        throw Error(`Unexpected Blender proxy layout on ${name}: ${removed} faces`)
+      compact(part, keep)
+    }
+    // Reallocate sub-millimetre bevels on the cabinet and chair frame.
+    // Lock the UV island boundaries and keep all original surface attributes.
+    for (const part of parts("room")) {
+      if (
+        !["drawer_cabinet", "modern_arm_chair_01_legs"].includes(
+          asset.materials[part.material].name,
+        )
+      )
+        continue
+      const indices = unpack(part.indices)
+      const [reduced] = MeshoptSimplifier.simplify(
+        Uint32Array.from(indices),
+        unpack(part.attributes.POSITION),
+        3,
+        0,
+        0.0003,
+        ["LockBorder", "ErrorAbsolute"],
+      )
+      compact(part, reduced)
+    }
+  }
+
+  const { keys, surfaces } = JSON.parse(
+    await readFile(new URL("../design/projects-room/study-details.json", import.meta.url), "utf8"),
+  )
+  const props = studyProps(keys, surfaces)
+  props.push({
+    name: "headphones",
+    geometry: await headphones(),
+    finish: "Studio headphones",
+    metal: 0.22,
+    roughness: 0.51,
+  })
+  for (const { name, parent, geometry, finish, metal = 0, roughness = 0.55 } of props) {
+    if (!nodeFor(name)) {
+      const mesh = asset.meshes.push({ name, primitives: [{ attributes: {} }] }) - 1
+      const child = asset.nodes.push({ name, mesh }) - 1
+      ;(nodeFor(parent).children ??= []).push(child)
+    }
+    const [part] = parts(name)
+    const attrs = part.attributes
+    if (finish) {
+      const material = {
+        name: finish,
+        pbrMetallicRoughness: { metallicFactor: metal, roughnessFactor: roughness },
+      }
+      const index = asset.materials.findIndex((m) => m.name === finish)
+      if (index === -1) part.material = asset.materials.push(material) - 1
+      else {
+        asset.materials[index] = material
+        part.material = index
+      }
+    } else {
+      // Only the key legends use the atlas. Keep the case lighting off the
+      // key tops, and the keys out of the book-spine picking mesh.
+      const index = asset.materials.findIndex((m) => m.name === "Key legends")
+      const { baseColorTexture } = asset.materials[parts("room")[0].material].pbrMetallicRoughness
+      part.material =
+        index === -1
+          ? asset.materials.push({
+              name: "Key legends",
+              pbrMetallicRoughness: { baseColorTexture, metallicFactor: 0, roughnessFactor: 0.67 },
+            }) - 1
+          : index
+    }
+    // Reuse the Blender headset's UV accessor when replacing its proxy.
+    if (name === "headphones") {
+      attrs.COLOR_0 ??= attrs.TEXCOORD_0
+      delete attrs.TEXCOORD_0
+    }
+    for (const [semantic, attr] of [
+      ["POSITION", "position"],
+      ["NORMAL", "normal"],
+      ["COLOR_0", "color"],
+      ["TEXCOORD_0", "uv"],
+    ]) {
+      if (semantic === "TEXCOORD_0" && finish) continue
+      const data = geometry.attributes[attr]
+      attrs[semantic] = replace(attrs[semantic], data.array, data.itemSize)
+    }
+    // The axis of a lathe and the tip of a taper share positions.
+    // Discard collapsed triangles before shipping or building picking BVHs.
+    const faces = geometry.index.array,
+      p = geometry.attributes.position.array
+    const same = (a, b) =>
+      p[a * 3] === p[b * 3] && p[a * 3 + 1] === p[b * 3 + 1] && p[a * 3 + 2] === p[b * 3 + 2]
+    const keep = []
+    for (let i = 0; i < faces.length; i += 3) {
+      const a = faces[i],
+        b = faces[i + 1],
+        c = faces[i + 2]
+      if (!same(a, b) && !same(a, c) && !same(b, c)) keep.push(a, b, c)
+    }
+    compact(part, keep)
   }
   let fallbackLength = 0
   const chunks = []
@@ -888,6 +1107,12 @@ if (process.argv.includes("--surfaces")) {
   const binHeader = Buffer.alloc(8)
   binHeader.writeUInt32LE(binary.length + binPadding.length)
   binHeader.writeUInt32LE(0x004e4942, 4)
+  const triangles = asset.meshes
+    .flatMap((m) => m.primitives)
+    .reduce((n, p) => n + asset.accessors[p.indices].count / 3, 0)
+  console.log("Total triangles", triangles)
+  if (triangles >= 100000 || header.readUInt32LE(8) >= 8 * 1024 * 1024)
+    throw Error(`Room budget exceeded: ${triangles} triangles, ${header.readUInt32LE(8)} bytes`)
   await writeFile(path, Buffer.concat([header, json, jsonPadding, binHeader, binary, binPadding]))
   console.log(
     `PBR GLB: ${bytes.length} → ${header.readUInt32LE(8)} bytes; exact geometry and UV round trips`,

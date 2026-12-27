@@ -137,9 +137,190 @@ export function valleySite(x: number, z: number, above: number, slope: number) {
 
 type Species = NonNullable<ReturnType<typeof valleySite>["plant"]>
 
+// The two windows are close enough to see individual branch forks. A leader
+// with a flared foot carries swept limbs and their smaller, paired shoots.
+function windowTree(pine: boolean) {
+  let seed = pine ? 981 : 1023
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  const xyz: number[] = [],
+    rgb: number[] = [],
+    uv: number[] = [],
+    triangles: number[] = []
+  const up = new THREE.Vector3(0, 1, 0)
+  const radial = (a: number) => new THREE.Vector3(Math.sin(a), 0, Math.cos(a))
+
+  // Negative U identifies aspen bark, pine bark and wood respectively.
+  // Store the local bark normal in the same attribute as the leaf pigment.
+  function limb(points: THREE.Vector3[], radii: number[], sides: number, kind = -3) {
+    const normal = new THREE.Vector3(1, 0, 0)
+    for (const [i, p] of points.entries()) {
+      const axis = (points[i + 1] ?? p)
+        .clone()
+        .sub(points[i - 1] ?? p)
+        .normalize()
+      if (!i && Math.abs(axis.x) > 0.95) normal.set(0, 0, 1)
+      const across = new THREE.Vector3().crossVectors(axis, normal).normalize()
+      normal.crossVectors(across, axis).normalize()
+      const base = xyz.length / 3
+      for (let j = 0; j < sides; j++) {
+        const a = (2 * Math.PI * j) / sides
+        const n = normal.clone().multiplyScalar(Math.cos(a)).addScaledVector(across, Math.sin(a))
+        n.toArray(rgb, rgb.length)
+        p.clone().addScaledVector(n, radii[i]).toArray(xyz, xyz.length)
+        uv.push(kind, p.y)
+        if (i) {
+          const v = base + j,
+            next = base + ((j + 1) % sides)
+          triangles.push(v - sides, next - sides, v, v, next - sides, next)
+        }
+      }
+    }
+  }
+
+  // Fold each spray about its own stem. Roll the whole frame together so
+  // even a vertical shoot retains its width when viewed obliquely.
+  function spray(
+    p: THREE.Vector3,
+    yaw: number,
+    pitch: number,
+    size: number,
+    light: number,
+    needles = pine,
+  ) {
+    const dir = radial(yaw).multiplyScalar(Math.cos(pitch)).addScaledVector(up, Math.sin(pitch))
+    const across = radial(yaw + Math.PI / 2).applyAxisAngle(
+      dir,
+      (random() - 0.5) * (needles ? 1.77 : 2.5),
+    )
+    const face = new THREE.Vector3().crossVectors(dir, across)
+    const bend = needles ? 0.12 + random() * 0.2 : 0.08 + random() * 0.27
+    const base = xyz.length / 3
+    for (let row = 0; row <= 2; row++) {
+      const t = row * 0.5
+      for (let col = -1; col <= 1; col++) {
+        p.clone()
+          .addScaledVector(dir, size * (t - 0.12 * col * col))
+          .addScaledVector(across, size * 0.52 * col)
+          .addScaledVector(face, -size * (0.105 * col * col + bend * t * t))
+          .toArray(xyz, xyz.length)
+        rgb.push(light, t, needles ? 0 : 1)
+        // The cut stems on the 896px atlas are off-centre at their bases.
+        const u =
+          !row && !col ? (needles ? 665 : 207.5) / 896 : (needles ? 0.75 : 0.25) + 0.242 * col
+        uv.push(u, (needles ? 0.005 : 0.505) + 0.49 * t)
+        const v = base + row * 3 + col + 1
+        if (row && col > -1) triangles.push(v - 4, v - 3, v, v - 4, v, v - 1)
+      }
+    }
+  }
+  const radius = pine ? 0.021 : 0.016
+  const heights = [
+    -0.036,
+    0,
+    0.035,
+    0.09,
+    ...Array.from({ length: 15 }, (_, i) => 0.15 + 0.06 * i),
+    1,
+  ]
+  const trunk = heights.map((y) => {
+    const t = Math.max(0, y)
+    return new THREE.Vector3(
+      0.039 * t + 0.012 * Math.sin(13 * t) * t,
+      y,
+      0.008 * Math.sin(18 * t) * t,
+    )
+  })
+  limb(
+    trunk,
+    heights.map(
+      (y) => radius * (0.08 + 0.92 * (1 - Math.max(y, 0)) ** 0.74 + 0.88 * (1 - step(y, 0, 0.066))),
+    ),
+    12,
+    pine ? -2 : -1,
+  )
+  const limbs = pine ? 55 : 26
+  for (let i = 0; i < limbs; i++) {
+    // Whorls of descending pine branches, ascending alternate aspen forks.
+    const f = pine ? (Math.floor(i / 5) + random() * 0.65) / 11 : (i + random() * 0.52) / limbs
+    const y = pine ? 0.17 + 0.83 * f : 0.216 + 0.741 * f
+    const j = heights.findIndex((h) => h > y)
+    const root = trunk[j - 1]
+      .clone()
+      .lerp(trunk[j], (y - heights[j - 1]) / (heights[j] - heights[j - 1]))
+    const a = i * (pine ? 1.38 : 2.4) + 0.47 * random()
+    const length =
+      (pine
+        ? 0.204 * (1.04 - f) ** 0.78
+        : 0.153 * (0.5 + 0.5 * Math.sin(Math.PI * f)) * (1 - 0.5 * f * f)) *
+      (0.78 + 0.43 * random())
+    const lift = pine
+      ? -0.045 + 0.063 * f + 0.05 * random()
+      : (0.038 + 0.064 * random()) * (1 - 0.62 * f * f)
+    const mid = root
+      .clone()
+      .addScaledVector(radial(a), 0.51 * length)
+      .addScaledVector(up, lift * (pine ? 0.82 : 0.36))
+    const tip = root
+      .clone()
+      .addScaledVector(radial(a + (random() - 0.5) * 0.38), length)
+      .addScaledVector(up, lift)
+    const r = (pine ? 0.005 : 0.0045) * (1 - 0.65 * f)
+    limb([root, mid, tip], [r, 0.57 * r, 0.16 * r], 4)
+    const size =
+      (pine ? 0.115 * (1 - 0.61 * f) : 0.087 * (1 - 0.35 * f * f)) * (0.85 + 0.35 * random())
+    const sun = random()
+    for (const sign of [-1, 1]) {
+      const origin = sign === 1 ? mid : root.clone().lerp(mid, 0.61)
+      const yaw = a + sign * (0.57 + random() * 0.78)
+      const fork = origin
+        .clone()
+        .addScaledVector(radial(yaw), length * 0.36)
+        .addScaledVector(up, pine ? 0.006 : 0.036)
+      limb([origin, fork], [r * 0.5, r * 0.13], 3)
+      spray(origin, yaw + sign * 0.3, pine ? 0.11 : 0.69, size * 0.85, sun * 0.75)
+      spray(fork, yaw, pine ? 0.17 : 0.94, size, random())
+      spray(fork, yaw + sign * 1.21, pine ? 0.38 : 0.32, size * 0.78, sun)
+    }
+    for (const sign of [-1, 1])
+      spray(tip, a + sign * 0.56, pine ? 0.22 + 0.36 * f : 0.45 + random(), size, sun)
+    spray(mid, a, pine ? 0.4 : 1.24, size * 0.93, random())
+  }
+  // An upright terminal shoot, then exposed buttress roots and the low
+  // ground cover that breaks up the junction with the painted bank.
+  for (let i = 0; i < 5; i++) spray(trunk.at(-2)!, i * 2.4, 1.14, 0.048, 0.92)
+  for (let i = 0; i < 7; i++) {
+    const a = i * 0.898 + random() * 0.39
+    const elbow = radial(a).multiplyScalar(0.031).setY(0.012)
+    const toe = radial(a + 0.17)
+      .multiplyScalar(0.074)
+      .setY(-0.028)
+    limb([trunk[2], elbow, toe], [radius * 0.65, radius * 0.44, 0.002], 4)
+    for (let j = 0; j < 4; j++) {
+      const p = radial(a + 0.4 * random())
+        .multiplyScalar(0.028 + 0.043 * random())
+        .setY(-0.013)
+      spray(
+        p,
+        a + j * 1.68,
+        0.65 + random() * 0.8,
+        0.049 + 0.048 * random(),
+        0.6 + random() * 0.4,
+        false,
+      )
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(xyz, 3))
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3))
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2))
+  geometry.setIndex(triangles)
+  geometry.setDrawRange(0, triangles.length)
+  return { geometry, full: triangles.length, cuts: [] }
+}
+
 // Boughs follow the local branch frame, including the drooping pine tips.
 // Each texture quadrant contains one spray, not a whole tree.
-function crown(species: Species, close: boolean, distant: boolean) {
+function crown(species: Species, distant: boolean) {
   let state = { willow: 172, alder: 633, pine: 981, aspen: 1023 }[species]
   const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296
   const xyz: number[] = [],
@@ -166,7 +347,7 @@ function crown(species: Species, close: boolean, distant: boolean) {
     top: number,
   ) {
     const k = xyz.length / 3
-    const n = r < 0.007 ? (close ? 5 : 3) : close ? 10 : 5
+    const n = r < 0.007 ? 3 : 5
     for (let i = 0; i < n; i++) {
       const a = (2 * Math.PI * i) / n,
         dx = Math.cos(a),
@@ -188,7 +369,7 @@ function crown(species: Species, close: boolean, distant: boolean) {
     }
   }
   const stems = pine || white ? 1 : shrub ? 6 : 4
-  const boughs = pine ? (close ? 71 : 37) : white ? 29 : shrub ? 5 : 7
+  const boughs = pine ? 37 : white ? 29 : shrub ? 5 : 7
   for (let j = 0; j < stems; j++) {
     const spread = stems === 1 ? 0.038 : shrub ? 0.43 : 0.22
     const angle = j * 2.4
@@ -225,23 +406,23 @@ function crown(species: Species, close: boolean, distant: boolean) {
       const x = (tx * y) / top,
         z = (tz * y) / top
       const lift = pine ? -0.026 + 0.074 * random() : 0.029 + random() * 0.106
-      if (close || white || pine)
+      if (white || pine)
         stem(x, y - lift, z, x + dx * 0.8, y - 0.2 * lift, z + dz * 0.8, 0.004, 0.001)
-      const sprays = close ? 4 + Math.floor(3 * random()) : white ? 3 : 2
+      const sprays = white ? 3 : 2
       for (let k = 0; k < sprays; k++) {
-        const q = (k / sprays) * (close || white || pine ? 1 : 0.39)
+        const q = (k / sprays) * (white || pine ? 1 : 0.39)
         const yaw = a + (random() - 0.5) * 1.7
         const w =
           (pine ? 0.16 * (1.34 - f) : shrub ? 0.44 : white ? 0.19 : 0.26) *
           (0.74 + 0.41 * random()) *
-          (close ? 0.81 : white ? 0.83 : 1.06)
+          (white ? 0.83 : 1.06)
         const up = pine ? 0.04 + 0.67 * random() : 0.36 + 0.63 * random()
         const twist = (random() - 0.5) * (pine ? 1.65 : 2.57)
         const curl = shrub ? 0.64 : pine ? 0.39 : 0.09 + 0.2 * random()
         const spread = Math.sqrt(1 - up * up)
         const shade = (0.56 + 0.46 * f) * (0.69 + 0.58 * random())
         const b = xyz.length / 3
-        const segments = close ? 3 : 2
+        const segments = 2
         // Below a few pixels per spray retain its tip, bend and outer
         // silhouette. Reuse the exact vertices and alpha mask in both passes.
         if (distant)
@@ -303,8 +484,59 @@ export const coveProjection = `
   }
   vec2 coveUV(vec3 sight){
     vec3 d=normalize(sight);
-    vec2 st=vec2(.228-.334*atan(d.z,-d.x),.539+.93*asin(clamp(d.y,-1.,1.)));
-    return clamp(st,.045,.955)+.044*tanh((st-clamp(st,.045,.955))*22.);
+    float pitch=asin(clamp(d.y,-1.,1.));
+    vec2 st=vec2(.228-.334*atan(d.z,-d.x),.539+.93*pitch/(1.+.9*max(0.,pitch-.26)));
+    // Reserve enough image at the lake end for oblique views past the pine.
+    // Clamping to the last few columns smears the wooded shoreline into bands.
+    vec2 margin=vec2(.18,.125);
+    vec2 centre=clamp(st,margin,1.-margin);
+    vec2 offset=st-centre;
+    return centre+offset*margin*inversesqrt(margin*margin+offset*offset);
+  }`
+
+// Rings, horizontal lenticels and old knots stay on the stem in the wind.
+const windowBark = `
+  float grain(vec2 p) {
+    vec3 a=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
+    a+=dot(a,a.yzx+33.33);
+    return fract((a.x+a.y)*a.z);
+  }
+  vec3 bark(vec3 n,vec2 stem,float id){
+    n=normalize(n);
+    float sun=dot(n,vec3(-.84,.42,.17));
+    float v=stem.y;
+    float dapple=.16*sin(67.*v+id*8.)+.08*sin(174.*v+3.*n.x);
+    float light=smoothstep(-.11,.34,sun+dapple);
+    float foot=smoothstep(-.014,.092,v);
+    if(stem.x< -2.5)
+      return mix(vec3(.04,.025,.036),vec3(.29,.125,.044),light)*(.36+.64*foot);
+    float a=atan(n.z,n.x)*.159155+.5;
+    if(stem.x< -1.5){
+      vec2 p=vec2(a*32.+.25*sin(78.*v+35.*a)+.13*sin(142.*v),v*19.);
+      p.y+=grain(vec2(floor(p.x),id));
+      float plate=grain(floor(p));
+      float groove=smoothstep(.38,.5,abs(fract(p.x)-.5));
+      return mix(vec3(.047,.038,.077),vec3(.50,.166,.065),light)
+          *(.42+.74*plate+.14*grain(floor(p*3.))-.32*groove)*(.32+.68*foot);
+    }
+    vec3 ivory=mix(vec3(.16,.28,.47),vec3(.73,.77,.78),smoothstep(-.85,.13,sun+dapple));
+    ivory=mix(ivory,vec3(1.,.89,.69),light);
+    vec2 p=vec2(5.*a+id,v*76.+.16*sin(19.*a+v*58.));
+    p.x+=grain(vec2(floor(p.y),id));
+    float chip=grain(floor(p));
+    vec2 q=fract(p)-.5;
+    q.y+=.48*(grain(floor(p)+3.)-.5)+q.x*(.86-chip);
+    float fleck=smoothstep(.54,.87,chip)*(1.-smoothstep(.15,.36,abs(q.x)+2.6*abs(q.y)));
+    vec2 k=vec2(3.*a+id,v*21.);
+    k.x+=grain(vec2(floor(k.y),id));
+    vec2 s=fract(k)-.5;
+    s.y+=.36*abs(s.x);
+    float scar=step(.58,grain(floor(k)))*(1.-smoothstep(.18,.29,length(s*vec2(1.,2.2))));
+    float mottling=grain(floor(p*vec2(1.7,.66)));
+    float shadow=smoothstep(-.7,.34,sun+dapple+.25*mottling);
+    ivory*=mix(vec3(.52,.67,.92),vec3(1.),shadow);
+    ivory*=.9+.09*mottling+.06*sin(71.*a+v*39.);
+    return mix(vec3(.042,.068,.057),mix(ivory,vec3(.035,.046,.091),.85*max(fleck,scar)),foot);
   }`
 
 // In the study only rays through the two physical openings can reach the
@@ -334,7 +566,7 @@ export function woodland(
     let row = plots.get(kind)
     if (!row) plots.set(kind, (row = []))
     const { u, v } = spectralParameterAt(seed)
-    const width = height * (0.71 + 0.64 * u)
+    const width = height * (0.71 + 0.64 * u) * (cabin && kind === "pine" ? 1.16 : 1)
     const matrix = new THREE.Matrix4().makeRotationY(Math.PI * 2 * v)
     matrix.scale(new THREE.Vector3(width, height, width)).setPosition(x, y, z)
     row.push(matrix)
@@ -360,7 +592,13 @@ export function woodland(
           vec4 p=modelMatrix*instanceMatrix*vec4(branch,1.);
           float gust=.52*sin(seconds*1.47+p.x*.38+.22*p.z)+.31*sin(.64*seconds+p.z*.27)+.17*sin(seconds*3.24+p.y*1.4);
           p.xz+=vec2(1.,.42)*gust*position.y*position.y*min(.19,.023*length(instanceMatrix[1].xyz));
-          pigment=uv.x<0.?color*(.18+.82*smoothstep(.01,.34,rise)):color;
+          #ifdef CABIN_TREES
+            // Green is distance from the spray joint. Keep its base fixed.
+            if(uv.x>0.) p.xy+=vec2(.012,.017)*color.g*gust*sin(seconds*4.7+id+8.*p.y+color.r*5.);
+            pigment=uv.x<0.?normalize(mat3(modelMatrix*instanceMatrix)*color):color;
+          #else
+            pigment=uv.x<0.?color*(.18+.82*smoothstep(.01,.34,rise)):color;
+          #endif
           world=p.xyz; leaf=uv;
           vec3 side=mat3(modelMatrix*instanceMatrix)*vec3(position.x,0.,position.z);
           float west=dot(side.xz,vec2(-.92,-.39))/max(.01,length(side.xz));
@@ -373,19 +611,31 @@ export function woodland(
         in float crownLight, vigour;
         uniform sampler2D boughs;
         ${canopyShader}
-        ${cabin ? aperture : ""}
+        ${cabin ? aperture + windowBark : ""}
         vec3 shade(){
           ${cabin ? "if(!throughWindow(world)) discard;" : ""}
           float d=length(world-cameraPosition);
           vec4 spray=texture(boughs,leaf,.15);
           vec3 col;
           if(leaf.x<0.){
-            col=(pigment*vec3(.87,.96,1.18)+vec3(.013,.02,.036))*(.21+.91*smoothstep(.01,.48,crownLight));
+            #ifdef CABIN_TREES
+              col=bark(pigment,leaf,vigour);
+            #else
+              col=(pigment*vec3(.87,.96,1.18)+vec3(.013,.02,.036))*(.21+.91*smoothstep(.01,.48,crownLight));
+            #endif
           }else{
             if(spray.a<.31-.10*smoothstep(55.,180.,d)) discard;
-            float warmth=.055+.23*(1.-step(.5,leaf.x))+.16*step(.5,leaf.y)+.24*vigour;
-            float tone=crownLight+.24*pigment.g+.37*spray.g+.032*warmth-.11;
-            col=canopy(tone,warmth)*(.54+.58*spray.g+.22*spray.a);
+            #ifdef CABIN_TREES
+              float aspen=pigment.b;
+              float warmth=.19+.48*aspen+.19*vigour;
+              float tone=.038+.68*crownLight+.255*pigment.r+.29*pigment.g+.75*(spray.g-.37)+.008*aspen;
+              col=canopy(tone,warmth)*(.52+.71*spray.g+.14*spray.a);
+              col=mix(col,vec3(.87,.88,.19),aspen*.63*smoothstep(.85,1.12,tone));
+            #else
+              float warmth=.055+.23*(1.-step(.5,leaf.x))+.16*step(.5,leaf.y)+.24*vigour;
+              float tone=crownLight+.24*pigment.g+.37*spray.g+.032*warmth-.11;
+              col=canopy(tone,warmth)*(.54+.58*spray.g+.22*spray.a);
+            #endif
           }
           col*=mix(vec3(1.),vec3(.49,.62,.77),uWeather.x);
           float haze=.72*(1.-exp(-d*${cabin ? ".005" : ".00165"}));
@@ -396,9 +646,12 @@ export function woodland(
       time,
     )
     material.uniforms.boughs = atlas
+    if (cabin) material.defines.CABIN_TREES = 1
     Object.assign(material.uniforms, light)
     for (const [kind, matrices] of plots) {
-      const { geometry, full, cuts } = crown(kind, cabin, islandRadius > 0)
+      const { geometry, full, cuts } = cabin
+        ? windowTree(kind === "pine")
+        : crown(kind, islandRadius > 0)
       const batch = new THREE.InstancedMesh(geometry, material, matrices.length)
       batch.name = kind + "-stand"
       for (const [i, m] of matrices.entries()) batch.setMatrixAt(i, m)
@@ -446,17 +699,18 @@ export function cabinTerrace(
   const ground = new THREE.PlaneGeometry(28, 22, 84, 66)
   ground.rotateX(-Math.PI / 2).translate(-4, 0, -6)
   const vertices = ground.getAttribute("position")
+  const shade = new Float32Array(vertices.count)
   for (let i = 0; i < vertices.count; i++)
     vertices.setY(i, relief(vertices.getX(i), vertices.getZ(i)))
   // Keep the sightline across the cove clear, with the nearest stand on the
   // rocky corner and the second on the higher side of the trail.
   for (const [i, [x, z, h]] of [
     [-4.7, -5.3, 7.2],
-    [-5.8, -5.5, 6.1],
-    [-6.5, -6.7, 7.2],
+    [0.3, -5.85, 5.8],
+    [-6.7, -4, 7.2],
     [2.6, -6.3, 6.9],
     [-2.3, -8.6, 7.4],
-    [-9, 5.8, 7.5],
+    [-8.6, 3.82, 6.75],
   ].entries()) {
     const y = relief(x, z)
     const slope = Math.hypot(
@@ -464,32 +718,88 @@ export function cabinTerrace(
       relief(x, z + 0.5) - relief(x, z - 0.5),
     )
     const site = valleySite(x, z - 1430, y - LAKE_LEVEL, slope)
-    if (site.plant) trees.plant(site.plant, x, y, z, h, i)
+    if (!site.plant) continue
+    trees.plant(site.plant, x, y, z, h, i)
+    for (let j = 0; j < vertices.count; j++) {
+      const dx = vertices.getX(j) - x,
+        dz = vertices.getZ(j) - z
+      shade[j] = Math.max(shade[j], 1 - step(dx * dx + dz * dz, 0, 1.16))
+    }
   }
+  ground.setAttribute("shade", new THREE.BufferAttribute(shade, 1))
   const terrace = trees.build()
   terrace.name = "cabin-terrace"
+  // The lake painting extends to the bottom of the side window. Bring the
+  // near lip of the bank in front of it where the pine meets the hillside.
+  const ledge = lakeMaterial(
+    `
+      in vec3 normal;
+      in mat4 instanceMatrix;
+      out vec3 world, face;
+      void main(){
+        world=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+        face=normalize(normal / vec3(1.,.57,.89));
+        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+      }`,
+    `
+      in vec3 world, face;
+      ${aperture}
+      ${stoneShader}
+      vec3 shade(){
+        vec3 n=normalize(cross(dFdx(world),dFdy(world)));
+        if(!throughWindow(world)) discard;
+        float wash=stoneWash(world.xz*13.);
+        vec3 rock=stonePaint(normalize(n+face),vec3(.4),wash,.55);
+        float moss=smoothstep(.74,.89,face.y+.32*wash);
+        return mix(rock,turfPaint(.57+.46*wash),moss)*(.55+.45*smoothstep(.04,.55,face.y));
+      }`,
+  )
+  Object.assign(ledge.uniforms, { uWeather, uTwilight })
+  const stones = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), ledge, 12)
+  stones.name = "pine-outcrop"
+  for (let i = 0; i < stones.count; i++) {
+    const x = -6.48 + 0.85 * Math.sin(i * 2.4),
+      z = 1.92 + i * 0.25
+    const w = 0.33 + 0.15 * Math.cos(i * 1.85)
+    stones.setMatrixAt(
+      i,
+      new THREE.Matrix4().makeScale(w, 0.57 * w, 0.89 * w).setPosition(x, relief(x, z) - 0.04, z),
+    )
+  }
+  terrace.add(stones)
   const soil = new THREE.Mesh(
     ground,
     new THREE.ShaderMaterial({
       toneMapped: false,
       uniforms: { cove, uWeather, uTwilight },
       vertexShader: `
+      attribute float shade;
+      varying float contact;
       varying vec3 world;
       void main(){
+        contact=shade;
         world=position;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
       fragmentShader: `
       uniform sampler2D cove;
       uniform vec3 uWeather;
+      varying float contact;
       varying vec3 world;
       ${aperture}
       ${coveProjection}
+      ${stoneShader}
       void main(){
         if(!throughWindow(world)) discard;
         float blend=(1.-smoothstep(6.,14.,length(world)))*smoothstep(-8.,-3.,world.x-world.z);
         vec3 origin=mix(cameraPosition,vec3(0.,1.68,0.),.38*blend);
         vec3 field=texture2D(cove,coveUV(world-origin)).rgb;
+        if(world.z>0.){
+          float wash=stoneWash(world.xz*9.);
+          float bank=smoothstep(.94,1.65,world.z+.36*wash)*smoothstep(-10.,-8.,world.x);
+          field=mix(field,sqrt(turfPaint(.46+.49*wash)),bank);
+        }
+        field=mix(field,vec3(.085,.22,.19),.88*contact);
         gl_FragColor=vec4(coveLight(field),1.);
       }`,
     }),
