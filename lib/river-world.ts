@@ -650,19 +650,20 @@ export async function buildRiverWorld(
         vec3 view=normalize(cameraPosition-waterPoint);
         float fresnel=.02037+.97963*pow(1.-clamp(dot(normal,view),0.,1.),5.);
         vec2 uv=reflectionUv.xy/reflectionUv.w+
-          gradient*mix(.085,.121,vRiverPart)/(1.+length(cameraPosition-waterPoint)*.01);
+          reflectionOffset(gradient,length(cameraPosition-waterPoint));
         vec3 reflected=texture2D(tDiffuse,clamp(uv,vec2(.001),vec2(.999))).rgb;
         vec3 water=mix(lakeLight(gradient),
             mix(vec3(.008,.107,.143),vec3(.057,.241,.208),shoal),vRiverPart);
         float shallows=texture2D(siltMap,local.xz*vec2(.009,.005)).r;
         water=mix(water,mix(vec3(.014,.086,.147),vec3(.035,.215,.213),smoothstep(.18,.64,shallows)),plain);
-        vec3 color=mix(water,reflected,fresnel);
-        color+=vec3(.34,.52,.55)*glint;
-        color=mix(color,vec3(.18,.38,.42)+.08*current,.65*smoothstep(1070.,1220.,local.z));
+        vec3 color=waterColour(water,reflected,fresnel,glint,view,gradient);
+        float silver=smoothstep(.038,.069,gradient.y-.29*gradient.x)+.52*crest;
+        color+=vec3(.055,.104,.17)*silver*plain*uTwilight.y*(1.-.82*uWeather.x);
+        color=mix(color,outsideColour(vec3(.18,.38,.42)+.08*current),.65*smoothstep(1070.,1220.,local.z));
         float foam=smoothstep(1.48,1.95,flow+riffle)*rapid*(.045+.11*shoal);
-        color+=vRiverPart*detail*(vec3(.71,.9,.96)*(foam+.16*crest)
-          +vec3(.004,.008,.007)*(flow+.4*riffle)*rapid*(.33+.56*shoal)*(1.-.94*plain));
-        color+=plain*(current-.378)*vec3(.039,.074,.057);
+        color+=outsideColour(vRiverPart*detail*(vec3(.71,.9,.96)*(foam+.16*crest)
+          +vec3(.004,.008,.007)*(flow+.4*riffle)*rapid*(.33+.56*shoal)*(1.-.94*plain))
+          +plain*(current-.378)*vec3(.039,.074,.057));
         float transmission=vRiverPart*(.12+.48*shoal)*(1.-fresnel);
         gl_FragColor=linearToOutputTexel(vec4(max(color,vec3(0.)),1.-transmission));
       }`

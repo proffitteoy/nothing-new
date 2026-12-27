@@ -12,7 +12,13 @@ import {
   lakeRoute,
 } from "./world-camera"
 import { HOME_LAKE, HOME_ROOM, STUDIO_PRINT, homeWindowProjection } from "./home-scene"
-import { windowVertex, windowFragment, panoramaFragment } from "./home-window-shader"
+import {
+  windowVertex,
+  windowFragment,
+  panoramaFragment,
+  sunCenter,
+  moonCenter,
+} from "./home-window-shader"
 import { cabinWeather } from "./cabin-weather"
 import {
   dangoFamily,
@@ -794,11 +800,9 @@ export async function buildCabinWorld(
           float fresnel=.02037+.97963*pow(1.-incidence,5.);
           vec2 uv=reflectionUv.xy/reflectionUv.w;
           float distanceToEye=length(cameraPosition-waterPoint);
-          uv+=gradient*.085/(1.+distanceToEye*.01);
+          uv+=reflectionOffset(gradient,distanceToEye);
           vec3 reflected=texture2D(tDiffuse,clamp(uv,vec2(.001),vec2(.999))).rgb;
-          vec3 transmitted=lakeLight(gradient);
-          vec3 water=mix(transmitted,reflected,fresnel);
-          water+=vec3(.34,.52,.55)*glint;
+          vec3 water=waterColour(lakeLight(gradient),reflected,fresnel,glint,view,gradient);
           gl_FragColor=linearToOutputTexel(vec4(water,1.));
         }`,
     },
@@ -842,6 +846,11 @@ export async function buildCabinWorld(
   depth.needsUpdate = true
   waterMaterial.uniforms.shoalDepth = { value: depth }
   Object.assign(waterMaterial.uniforms, outdoor)
+  const sunRay = new THREE.Vector3(),
+    moonRay = new THREE.Vector3()
+  waterMaterial.uniforms.sunRay = { value: sunRay }
+  waterMaterial.uniforms.moonRay = { value: moonRay }
+  waterMaterial.uniforms.uLandscapeBlend = homeUniforms.uLandscapeBlend
   waterMaterial.uniforms.islandScale = { value: 1 }
   const splashes = Array.from({ length: MAX_SPLASHES }, () => new THREE.Vector4(0, 0, 0, 0))
   waterMaterial.uniforms.splashes = { value: splashes }
@@ -968,6 +977,17 @@ export async function buildCabinWorld(
       )
     reference.updateProjectionMatrix()
     projection.multiplyMatrices(reference.projectionMatrix, reference.matrixWorldInverse)
+    // Anchor specular paths to the same two points on the 10 km panorama.
+    for (const [ray, [x, y]] of [
+      [sunRay, sunCenter],
+      [moonRay, moonCenter],
+    ] as const) {
+      ray
+        .set((2 * (l.x + x * l.width)) / w - 1, 1 - (2 * (l.y + y * l.height)) / h, 0.5)
+        .unproject(reference)
+        .sub(reference.position)
+        .normalize()
+    }
     if (options.river) {
       const entry = mountainEntry(w, h)
       islands?.scale.setScalar(entry.z / 1430)

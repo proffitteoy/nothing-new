@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import type { OutdoorLight } from "./cabin-weather"
+import { outdoorLight, type OutdoorLight } from "./cabin-weather"
 import { acceleratedRaycast, MeshBVH } from "three-mesh-bvh"
 import { LAKE_LEVEL } from "./world-camera"
 import { weatheredRock } from "./river-shore"
@@ -11,7 +11,7 @@ export const MAX_SPLASHES = 6
 export const lakeWaves = `
         uniform sampler2D shoalDepth;
         uniform float islandScale;
-        uniform vec3 uWeather;
+        ${outdoorLight}
         uniform vec4 splashes[${MAX_SPLASHES}];
         // Newest first. Each impact stays in world space, even during a dive.
         float splashWaves(inout vec2 gradient){
@@ -62,9 +62,9 @@ export const lakeWaves = `
         vec2 waveSlope(){
           vec2 p=waterPoint.xz;
           float gust=.5+.27*cos(.092*p.x+.15*p.y-seconds*.47)+.23*sin(.42*p.y-.27*p.x+seconds*.64);
-          return slope(vec2(.64,.768),5.3,.012)+slope(vec2(.8,.6),1.8,.005)
-            +(.57+1.76*gust)*(slope(vec2(-.6,.8),.72,.0018)+slope(vec2(.28,-.96),.31,.00085)
-            +slope(vec2(.84,-.543),.4,.00097)+slope(vec2(.384,.923),.18,.00058));
+          return slope(vec2(.36,.933),5.3,.011)+slope(vec2(-.27,.963),1.8,.005)
+            +(.46+1.84*gust)*(slope(vec2(-.53,.848),.72,.00164)+slope(vec2(.28,-.96),.31,.00085)
+            +slope(vec2(.84,-.543),.4,.00067)+slope(vec2(.14,.990),.18,.00052));
         }
         vec3 lakeLight(vec2 waves){
           vec2 p=waterPoint.xz;
@@ -73,10 +73,37 @@ export const lakeWaves = `
           // Two-way light attenuation above the submerged shelves.
           float bottom=exp(-.58*islandScale*10.*(1.-shelf));
           float haze=.5+.27*sin(p.x*.061+p.y*.029+1.6*sin(.042*p.y))+.23*cos(.033*p.x-.08*p.y);
-          vec3 deep=mix(vec3(.015,.105,.256),vec3(.036,.27,.49),haze);
-          vec3 edge=mix(vec3(.04,.35,.38),vec3(.19,.44,.335),bottom);
+          vec3 deep=mix(vec3(.003,.048,.122),vec3(.01,.173,.221),haze);
+          vec3 edge=mix(vec3(.016,.273,.267),vec3(.115,.296,.23),bottom);
           float light=dot(waves,vec2(-.62,.78));
-          return (mix(deep,edge,bottom)*clamp(.98+3.1*light,.6,1.47)+.48*smoothstep(.062,.094,light))*(1.-.35*uWeather.x);
+          return mix(deep,edge,bottom)*clamp(.98+2.5*light,.65,1.37)*(1.-.35*uWeather.x);
+        }
+        uniform vec3 sunRay,moonRay;
+        uniform float uLandscapeBlend;
+        vec2 reflectionOffset(vec2 waves,float range){
+          return waves*vec2(.05,.26)/(1.+range*.006);
+        }
+        // The horizontal spread is much smaller than the spread along the
+        // sightline. Integrate the short, unresolved ripples into the lobe.
+        float glitter(vec3 source,vec3 view,vec2 waves){
+          float side=dot(view.xz,vec2(source.z,-source.x));
+          float across=side+.34*dot(waves,vec2(source.z,-source.x));
+          float height=source.y-view.y+1.65*dot(waves,source.xz);
+          float lobe=exp(-290.*across*across-33.*height*height);
+          float streak=exp(-1080.*across*across-1250.*height*height);
+          return (.064*lobe+.65*streak)*smoothstep(.5,.9,-dot(view.xz,source.xz));
+        }
+        vec3 waterColour(vec3 water,vec3 reflected,float fresnel,float glint,vec3 view,vec2 waves){
+          // The mirrored sky and trees already carry the time of day.
+          vec3 colour=mix(outsideColour(water),reflected,fresnel);
+          // Slivers of sky break across the lit faces of short wavelets.
+          float ripple=dot(waves,vec2(-.29,.957));
+          float crest=smoothstep(.047,.095,ripple)*(1.-fresnel)*smoothstep(4.,14.,distance(cameraPosition,waterPoint));
+          colour+=outsideColour(vec3(.081,.119,.14))*crest*(1.-.75*uWeather.x);
+          float clear=(1.-uWeather.x)*(1.-uLandscapeBlend);
+          if(clear*uTwilight.x>0.) colour+=vec3(1.27,.64,.235)*clear*uTwilight.x*glitter(sunRay,view,waves);
+          if(clear*uTwilight.y>0.) colour+=vec3(.32,.52,.74)*clear*uTwilight.y*glitter(moonRay,view,waves);
+          return colour+vec3(.34,.52,.55)*glint*(1.-.64*uTwilight.y);
         }`
 
 // Small rocky skerries below the painted range. Build them with
