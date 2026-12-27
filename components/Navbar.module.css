@@ -927,6 +927,8 @@
   content: "…";
 }
 .finder[data-compact]:not([data-short]) .recent ~ ol li strong + span,
+.finder[data-compact] li strong + span[data-duplicate],
+.finder[data-compact] li a:is([href^="/blog/"], [href^="/chatter/"])[href*="#"] strong + span,
 .finder[data-compact] li strong + span:has(mark) {
   display: -webkit-box;
   -webkit-line-clamp: 1;

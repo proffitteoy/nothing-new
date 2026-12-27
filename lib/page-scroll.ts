@@ -7,9 +7,18 @@ export const SCROLL_ROOT_ID = "app-scroll-root"
 export type PagePosition = {
   top: number
   horizontal?: Map<number, number>
+  wrappedCode?: Set<number>
   reading?: { position: ReadingPosition; width: number; font: string }
   match?: { term: string; index: number; top: number }
-  explorer?: { path: string; query: string; limit: number; href: string; top: number }
+  explorer?: {
+    path: string
+    query: string
+    limit: number
+    href: string
+    top: number
+    folders?: string[]
+    treeTop?: number
+  }
 }
 const scrollPositions = new Map<string, PagePosition>()
 
@@ -21,6 +30,22 @@ export function pageScroller(): Window | HTMLElement {
 
 export function scrollOffset(root = pageScroller()) {
   return root instanceof Window ? root.scrollY : root.scrollTop
+}
+
+// Preview controls sit outside their scrollable content. Leave some overlap
+// between pages so the reader can pick up the last visible line.
+export function scrollPreview(pane: HTMLElement, key: string) {
+  const page = Math.max(40, pane.clientHeight - 48)
+  let top = pane.scrollTop
+  if (key === "Home") top = 0
+  else if (key === "End") top = pane.scrollHeight
+  else if (key === "ArrowUp") top -= 40
+  else if (key === "ArrowDown") top += 40
+  else if (key === "PageUp") top -= page
+  else if (key === "PageDown") top += page
+  else return false
+  pane.scrollTo({ top, behavior: "instant" })
+  return true
 }
 
 // Multiple pushState calls can occur within the same millisecond.
