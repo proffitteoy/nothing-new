@@ -428,27 +428,47 @@ function createWindowInk(reference: THREE.PerspectiveCamera, invalidate: () => v
   }
 }
 
+// Batch differently coloured fittings into one draw per movable part.
+function fittings(parts: [number, THREE.BufferGeometry][]) {
+  const pieces = parts.map(([tint, geometry]) => {
+    const color = new THREE.Color(tint)
+    const count = geometry.getAttribute("position").count
+    const rgb = new Float32Array(count * 3)
+    for (let i = 0; i < count; i++) color.toArray(rgb, i * 3)
+    return geometry.setAttribute("color", new THREE.BufferAttribute(rgb, 3))
+  })
+  return new THREE.Mesh(
+    mergeGeometries(pieces),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.18 }),
+  )
+}
+
 // Each sheet is a pair of prints. Inset the UVs to keep the neighbouring
 // illustration out of the border when the camera is close to the desk.
 function animePrint(title: string, kind: "wall-scroll" | "shikishi", half: 0 | 1) {
   const scroll = kind === "wall-scroll"
   const width = scroll ? 0.39 : 0.19
   const height = scroll ? width * 2 : width
-  const sheet = new THREE.PlaneGeometry(width, height, scroll ? 24 : 1, 1)
+  const sheet = new THREE.PlaneGeometry(width, height, scroll ? 32 : 1, scroll ? 12 : 1)
   const { uv, position } = sheet.attributes
   const colors = []
   for (let i = 0; i < uv.count; i++) {
     const u = uv.getX(i)
     if (scroll) {
-      // Soft vertical folds catch light from the window on the left.
-      const angle = 6 * Math.PI * u
-      position.setZ(i, 0.003 * Math.sin(angle))
-      const light = 0.93 + 0.07 * Math.cos(angle)
+      // The hem is taut against both rods. Folds open up in the free fabric.
+      const v = uv.getY(i)
+      const slack = Math.sin(Math.PI * v)
+      const angle = 6 * Math.PI * u + 0.55 * slack * Math.sin(4 * u + half)
+      position.setZ(i, slack * (0.005 * Math.sin(angle) + 0.002 * Math.sin(2 * angle)))
+      const light = 0.96 + slack * (0.07 * Math.cos(angle) + 0.035 * Math.cos(2 * angle))
       colors.push(light, light, light)
     }
     uv.setX(i, 0.5 * half + 0.002 + 0.496 * u)
   }
-  if (scroll) sheet.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
+  if (scroll) {
+    sheet.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
+    sheet.computeVertexNormals()
+  }
   const art = new THREE.Mesh(
     sheet,
     new THREE.MeshBasicMaterial({ toneMapped: false, vertexColors: scroll }),
@@ -456,25 +476,114 @@ function animePrint(title: string, kind: "wall-scroll" | "shikishi", half: 0 | 1
   art.name = kind
   art.userData.title = title
   art.castShadow = true
+  const wood = 0x663a30,
+    brass = 0xd5a25f
+  const parts: [number, THREE.BufferGeometry][] = []
+  // Dimensions below are in mm, in the plane of the print.
   if (scroll) {
-    // Two weighted rods and a taut hanging cord share a single draw call.
-    const rods: THREE.BufferGeometry[] = [-1, 1].map((side) =>
-      new THREE.CylinderGeometry(0.008, 0.008, width + 0.04, 10)
-        .rotateZ(Math.PI / 2)
-        .translate(0, (side * height) / 2, 0),
-    )
+    for (const y of [-390, 390]) {
+      parts.push([
+        wood,
+        new THREE.CylinderGeometry(8, 8, 410, 12).rotateZ(Math.PI / 2).translate(0, y, 0),
+      ])
+      for (const side of [-1, 1]) {
+        parts.push(
+          [
+            brass,
+            new THREE.CylinderGeometry(9, 9, 6, 12)
+              .rotateZ(Math.PI / 2)
+              .translate(side * 202, y, 0),
+          ],
+          [wood, new THREE.SphereGeometry(10, 12, 8).scale(1.28, 1, 1).translate(side * 211, y, 0)],
+          [
+            brass,
+            new THREE.TorusGeometry(9, 1.3, 5, 12).rotateY(Math.PI / 2).translate(side * 216, y, 0),
+          ],
+        )
+      }
+    }
     for (const side of [-1, 1]) {
       const line = new THREE.LineCurve3(
-        new THREE.Vector3(0, height / 2 + 0.105, 0),
-        new THREE.Vector3((side * width) / 2, height / 2, 0),
+        new THREE.Vector3(0, 495, -6),
+        new THREE.Vector3(side * 186, 402, 0),
       )
-      rods.push(new THREE.TubeGeometry(line, 1, 0.002, 5))
+      parts.push(
+        [0x53292a, new THREE.TubeGeometry(line, 1, 2, 6)],
+        [brass, new THREE.TorusGeometry(6, 1.6, 5, 12).translate(side * 186, 398, 0)],
+      )
     }
-    art.add(
-      new THREE.Mesh(mergeGeometries(rods), new THREE.MeshStandardMaterial({ color: 0x342d35 })),
+    parts.push(
+      [wood, new THREE.CylinderGeometry(4, 4, 18, 10).rotateX(Math.PI / 2).translate(0, 491, -9)],
+      [brass, new THREE.SphereGeometry(7, 12, 8).scale(1, 1, 0.55).translate(0, 491, 0)],
     )
+  } else {
+    // Gold-edged card, recessed paper backing and a hinged easel. The
+    // front edge and the end of the open foot both rest on the desktop.
+    parts.push(
+      [brass, new THREE.BoxGeometry(194, 190, 4).translate(0, 0, -2.2)],
+      [0xf2dfbd, new THREE.BoxGeometry(189, 185, 1).translate(0, 0, -4.6)],
+      [brass, new THREE.BoxGeometry(32, 14, 1.5).translate(0, 31, -5.7)],
+      [wood, new THREE.BoxGeometry(40, 121.7, 4).rotateX(0.49).translate(0, -29, -36)],
+      [brass, new THREE.BoxGeometry(32, 14, 1.5).rotateX(0.49).translate(0, 17, -14)],
+      [brass, new THREE.CylinderGeometry(4, 4, 50, 10).rotateZ(Math.PI / 2).translate(0, 24, -8)],
+    )
+    for (const side of [-1, 1]) {
+      parts.push(
+        [brass, new THREE.BoxGeometry(194, 2.5, 1.4).translate(0, 93.75 * side, 0.3)],
+        [wood, new THREE.SphereGeometry(1.6, 8, 5).translate(side * 10, 33, -6.5)],
+        [wood, new THREE.SphereGeometry(1.6, 8, 5).translate(side * 10, 15, -16)],
+      )
+    }
   }
+  const mount = fittings(parts)
+  mount.scale.setScalar(0.001)
+  art.add(mount)
   return art
+}
+
+// The print has a transparent margin and a pressed flower at the top left.
+// Work in its original 460 × 368 coordinates so the backing stays inside it.
+function studioPrint() {
+  const sheet = new THREE.PlaneGeometry(1, 1, 9, 9)
+  const { position, uv } = sheet.attributes
+  for (let i = 0; i < position.count; i++) {
+    // Concentrate the grid in the flower's 104 × 92 px corner. The flat
+    // portion needs only one more row and column, with undistorted UVs.
+    const x = i % 10,
+      y = Math.floor(i / 10)
+    const u = x === 9 ? 1 : (104 * x) / (8 * 460)
+    const v = y === 9 ? 0 : 1 - (92 * y) / (8 * 368)
+    const dx = 460 * u - 52,
+      dy = 368 * v - 322
+    const petal = 37 + 7 * Math.sin(5 * Math.atan2(dy, dx))
+    uv.setXY(i, u, v)
+    position.setXYZ(i, u - 0.5, v - 0.5, Math.max(0, 1 - Math.hypot(dx, dy) / petal) * 0.025)
+  }
+  const photo = new THREE.Mesh(
+    sheet,
+    new THREE.MeshBasicMaterial({ alphaTest: 0.5, toneMapped: false }),
+  )
+  photo.name = "window-studio-print"
+  photo.rotation.set(0, Math.PI, 0.07)
+  // A small slotted walnut block stays level under the tilted card.
+  const stand = fittings([
+    [0xdbbb84, new THREE.BoxGeometry(414, 323, 4).translate(-1, -13, -2.8)],
+    [0x985630, new THREE.BoxGeometry(140, 29, 49).translate(89, -174, -7).rotateZ(-0.07)],
+    [0xd6a157, new THREE.BoxGeometry(143, 3, 51).translate(89, -181, -7).rotateZ(-0.07)],
+    [
+      0xd6a157,
+      new THREE.CylinderGeometry(2, 2, 139, 8)
+        .rotateZ(Math.PI / 2)
+        .translate(89, -160, 17)
+        .rotateZ(-0.07),
+    ],
+    [0xd6a157, new THREE.SphereGeometry(3, 8, 6).translate(33, -170, 17).rotateZ(-0.07)],
+    [0xd6a157, new THREE.SphereGeometry(3, 8, 6).translate(145, -170, 17).rotateZ(-0.07)],
+    [0xf3b847, new THREE.SphereGeometry(3.5, 8, 6).translate(-178, 138, 11)],
+  ])
+  stand.scale.set(1 / 460, 1 / 368, 1 / 460)
+  photo.add(stand)
+  return photo
 }
 
 // A blown-glass bell, a brass clapper and a bent paper sail. Dimensions
@@ -482,30 +591,39 @@ function animePrint(title: string, kind: "wall-scroll" | "shikishi", half: 0 | 1
 function windChime() {
   const hook = new THREE.Group()
   hook.name = "wind-chime"
-  const cord = new THREE.MeshBasicMaterial({ color: 0x9b331e, toneMapped: false })
-  const brass = new THREE.MeshBasicMaterial({ color: 0xe9a446, toneMapped: false })
-  const string = (length: number) => {
-    const thread = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, length, 7), cord)
-    thread.position.y = -length / 2
-    return thread
-  }
-  hook.add(string(83))
-  const bead = new THREE.Mesh(new THREE.SphereGeometry(7, 12, 8), brass)
-  bead.position.y = -78
-  hook.add(bead)
+  const cord = 0xbf442d,
+    brass = 0xe9a446
+  hook.add(
+    fittings([
+      [brass, new THREE.CylinderGeometry(10, 7, 6, 12)],
+      [brass, new THREE.TorusGeometry(7, 1.8, 6, 16).translate(0, -8, 0)],
+      [cord, new THREE.CylinderGeometry(1.6, 1.6, 64, 7).translate(0, -46, 0)],
+      [brass, new THREE.SphereGeometry(7, 12, 8).translate(0, -75, 0)],
+      [0x46838e, new THREE.CylinderGeometry(8, 13, 5, 16).translate(0, -80, 0)],
+      [brass, new THREE.TorusGeometry(13, 1.6, 6, 24).rotateX(Math.PI / 2).translate(0, -82, 0)],
+      [cord, new THREE.CylinderGeometry(1.4, 1.4, 16, 7).translate(0, -90, 0)],
+    ]),
+  )
   const shell = new THREE.Mesh(
     new THREE.LatheGeometry(
       [
-        [47, -65],
+        [46, -59],
+        [45, -63],
+        [46, -65],
+        [48, -65],
         [50, -62],
         [48, -59],
+        [49, -55],
         [53, -46],
         [54, -32],
         [50, -18],
         [42, -6],
         [26, 5],
-        [7, 9],
-        [0, 9],
+        [13, 8],
+        [5, 9],
+        [3, 8],
+        [3, 5],
+        [13, 5],
       ].map(([x, y]) => new THREE.Vector2(x, y)),
       48,
     ),
@@ -533,8 +651,8 @@ function windChime() {
           float spot=1.-smoothstep(8.,10.,length(vec2(48.*(arc+2.88),pos.y+21.)));
           vec3 color=mix(vec3(.65,.94,1.),vec3(.05,.34,.57),glaze);
           color=mix(color,vec3(1.,.54,.2),spot);
-          color+=vec3(.88,.92,.84)*(trim+sheen+edge);
-          if(pos.y< -59.)color=vec3(.95,.78,.38);
+          color+=vec3(.88,.92,.84)*(.72*trim+sheen+.68*edge);
+          if(pos.y< -59.)color=vec3(.92,.65,.29)*(.84+.16*sin(3.*arc))+.34*edge+sheen;
           float a=clamp(.22+.52*glaze+.68*edge+trim+sheen+spot,0.,1.);
           gl_FragColor=vec4(color*(1.-.39*night),a);
         }`,
@@ -546,11 +664,40 @@ function windChime() {
   hook.add(shell)
   const pendulum = new THREE.Group()
   pendulum.position.y = -97
-  const striker = new THREE.Mesh(new THREE.SphereGeometry(12, 16, 10), brass)
-  striker.position.y = -52
-  pendulum.add(string(106), striker)
+  const striker = new THREE.LatheGeometry(
+    [
+      [0, -14],
+      [5, -13],
+      [8, -9],
+      [12, -7],
+      [13, -4],
+      [12, -2],
+      [12, 2],
+      [10, 6],
+      [6, 8],
+      [5, 12],
+      [0, 12],
+    ].map(([r, y]) => new THREE.Vector2(r, y)),
+    16,
+  )
+  pendulum.add(
+    fittings([
+      [cord, new THREE.CylinderGeometry(1.4, 1.4, 108, 7).translate(0, -54, 0)],
+      [brass, striker.translate(0, -63, 0)],
+      [0x903f23, new THREE.TorusGeometry(12, 1, 6, 16).rotateX(Math.PI / 2).translate(0, -63, 0)],
+      [cord, new THREE.SphereGeometry(3.8, 10, 6).translate(0, -108, 0)],
+    ]),
+  )
+  const sail = new THREE.PlaneGeometry(35, 122, 6, 16)
+  const { position, uv } = sail.attributes
+  for (let i = 0; i < position.count; i++) {
+    const x = 2 * uv.getX(i) - 1,
+      y = uv.getY(i)
+    position.setZ(i, (1 - y) * (3 * x * x + 7 * x * Math.sin(5 * y)))
+    if (y === 0) position.setY(i, -61 + 7 * (1 - Math.abs(x)))
+  }
   const paper = new THREE.Mesh(
-    new THREE.PlaneGeometry(35, 122, 1, 12),
+    sail,
     new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
       uniforms: { time: { value: 0 }, night: { value: 0 } },
@@ -572,6 +719,7 @@ function windChime() {
           if(crest<.31)color=vec3(.23,.61,.68);
           if(crest+.07*cos(p.x*6.)<.25)color=vec3(.045,.25,.42);
           if(abs(crest-.35)<.012||p.y>.95)color=vec3(.52,.3,.115);
+          color*=.94+.06*cos(5.*p.x+3.*p.y);
           gl_FragColor=vec4(color*(1.-.35*night),1.);
         }`,
     }),
@@ -598,8 +746,9 @@ function windChime() {
       const t = time - struck
       const swing = t < 6 ? Math.exp(-t * 0.94) * Math.cos(8.8 * t) : 0
       hook.rotation.z = 0.034 * Math.sin(1.82 * time) + 0.088 * swing
-      pendulum.rotation.z =
-        0.17 + 0.09 * Math.sin(2.12 * time) + 0.045 * Math.cos(1.21 * time) + 0.55 * swing
+      // The broad striking ring just meets the inside of the rolled lip.
+      const rest = 0.17 + 0.09 * Math.sin(2.12 * time) + 0.045 * Math.cos(1.21 * time)
+      pendulum.rotation.z = rest + (0.5 - rest) * swing
       paper.rotation.y = 0.36 + 0.38 * Math.sin(time * 1.2)
       paper.material.uniforms.time.value = time
       shell.material.uniforms.night.value = paper.material.uniforms.night.value = night
@@ -692,12 +841,7 @@ export async function buildCabinWorld(
   const roomSurface = new THREE.Mesh(new THREE.BufferGeometry(), roomMaterial)
   roomSurface.name = "home-window-architecture"
   interior.add(roomSurface)
-  const photo = new THREE.Mesh(
-    new THREE.PlaneGeometry(),
-    new THREE.MeshBasicMaterial({ alphaTest: 0.5, toneMapped: false }),
-  )
-  photo.name = "window-studio-print"
-  photo.rotation.set(0, Math.PI, 0.07)
+  const photo = studioPrint()
   interior.add(photo)
   const bell = windChime()
   interior.add(bell.hook)
@@ -722,9 +866,9 @@ export async function buildCabinWorld(
   frieren.position.set(0.055, 1.79, -1.572)
   eightySix.position.set(2.142, 1.73, -0.88)
   eightySix.rotation.y = -Math.PI / 2
-  liz.rotation.set(-0.19, -0.29, 0)
+  liz.rotation.set(-0.19, -0.29, 0, "YXZ")
   liz.position.set(0.734, 0.834, -0.59)
-  bloom.rotation.set(-0.19, 0.28, 0)
+  bloom.rotation.set(-0.19, 0.28, 0, "YXZ")
   bloom.position.set(-0.98, 0.834, -0.645)
   if (deskWall) {
     collection.add(backHook, rightHook, liz, bloom, konataFigurine(), dangoFamily())
@@ -1037,7 +1181,7 @@ export async function buildCabinWorld(
     const centre = photoPoint(left + span * 0.075, top + rise * 1.024 - span * 0.06, photoDepth)
     const printWidth = 2 * (photoPoint(left, top, photoDepth).x - centre.x)
     photo.position.copy(centre)
-    photo.scale.set(printWidth, printWidth * 0.8, 1)
+    photo.scale.set(printWidth, printWidth * 0.8, printWidth)
     photo.updateMatrixWorld()
     const architecture: number[] = [],
       architectureIndices: number[] = []
