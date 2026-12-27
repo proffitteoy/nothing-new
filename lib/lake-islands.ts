@@ -2,6 +2,7 @@ import * as THREE from "three"
 import { outdoorLight, type OutdoorLight } from "./cabin-weather"
 import { acceleratedRaycast, MeshBVH } from "three-mesh-bvh"
 import { LAKE_LEVEL } from "./world-camera"
+import { spectralParameterAt } from "./spectral-field"
 import { weatheredRock } from "./river-shore"
 import { lakeMaterial, depositAt, valleySite, woodland, stoneShader } from "./valley"
 
@@ -127,35 +128,42 @@ export async function lakeIslands(
   const material = lakeMaterial(
     `
       in vec3 color;
-      in vec3 stoneNormal;
-      out vec3 tint, rock, bedding;
+      in vec3 stoneNormal, normal;
+      out vec3 tint, rock, bedding, slopeNormal;
       void main(){
         vec4 point=modelMatrix*vec4(position,1.);
         rock=point.xyz;
         tint=color;
         bedding=mat3(modelMatrix)*stoneNormal;
+        slopeNormal=mat3(modelMatrix)*normal;
         gl_Position=projectionMatrix*viewMatrix*point;
       }`,
     `
-      in vec3 tint, rock, bedding;
+      in vec3 tint, rock, bedding, slopeNormal;
       ${stoneShader}
       vec3 shade(){
         vec3 n=normalize(cross(dFdx(rock),dFdy(rock)));
         vec2 p=rock.xz+rock.y*vec2(.59,1.8);
         float wash=stoneWash(p);
+        float grain=stoneWash(p*vec2(3.1,5.6));
+        float detail=1.-smoothstep(38.,165.,length(cameraPosition-rock));
+        wash+=.42*grain*detail;
         float level=rock.y- ${LAKE_LEVEL.toFixed(2)};
         vec3 rgb;
         if(dot(bedding,bedding)>.0001){
-          n=normalize(mix(normalize(bedding),n,.23));
-          rgb=stonePaint(n,tint,wash,level);
+          n=normalize(mix(normalize(bedding),n,.37));
+          float seam=smoothstep(.1,.29,abs(wash+.18*grain));
+          rgb=stonePaint(n,tint,wash,level)*(.69+.43*grain*detail+.18*seam);
         }else{
+          n=normalize(mix(normalize(slopeNormal),n,.18));
           float soil=smoothstep(.48,.88,n.y+.24*wash)*smoothstep(.15,1.12,level+.31*wash);
-          float light=dot(n,normalize(vec3(-1.22,.94,-.52)))+.57*wash+.14*washAt(p*.13);
-          rgb=mix(stonePaint(n,tint,wash,level),turfPaint(light),soil)*(.64+1.91*tint.g);
+          float light=dot(n,normalize(vec3(-1.22,.94,-.52)))+.65*wash+.19*washAt(p*.13);
+          vec3 turf=turfPaint(light-.17)*(.6+.38*washAt(p*1.7)+.48*grain*detail);
+          rgb=mix(stonePaint(n,tint,wash,level),turf,soil)*(.33+3.36*tint.g);
         }
         rgb*=mix(vec3(1.),vec3(.49,.62,.77),uWeather.x);
-        float haze=.64*(1.-exp(-.0011*length(cameraPosition-rock)));
-        return mix(rgb,vec3(.129,.335,.594),haze);
+        float haze=.58*(1.-exp(-.0012*length(cameraPosition-rock)));
+        return mix(rgb,vec3(.063,.173,.334),haze);
       }`,
   )
   Object.assign(material.uniforms, light)
@@ -169,6 +177,9 @@ export async function lakeIslands(
     [41, 754, 20, 9, 2.1, 5],
     [-69, 939, 36, 26, 8, 29],
     [244, 1042, 193, 78, 23, 171],
+    // Continue the western shore behind the first skerry so the reflected
+    // canopy meets a broken tree line as the eye descends to lake level.
+    [222, 326, 108, 46, 23, 123],
   ]) {
     // Yield between headlands so the opening can continue to animate.
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -327,12 +338,35 @@ export async function lakeIslands(
         (kind === "willow" ? 1.3 : kind === "alder" ? 3.6 : kind === "aspen" ? 9.3 : 14.1) *
         (0.37 + 0.87 * random())
       grove.plant(kind, x, y, z, h, i)
-      for (let j = -1; j <= 1; j++)
-        for (let l = -1; l <= 1; l++) {
+      // Bake the contact shadow into the ground vertices, in metres so it
+      // scales with the crown rather than with the island's tessellation.
+      const stepX = (2.4 * rx) / divisions,
+        stepZ = (2.4 * rz) / divisions
+      const spanX = Math.ceil((0.78 * h) / stepX),
+        spanZ = Math.ceil((0.53 * h) / stepZ)
+      for (let j = Math.max(-row, -spanZ); j <= Math.min(divisions - row, spanZ); j++)
+        for (let l = Math.max(-col, -spanX); l <= Math.min(divisions - col, spanX); l++) {
           const p = k + 3 * (l + j * (divisions + 1))
-          const shade = j === 0 && l === 0 ? 0.34 : 0.88
+          const dx = (l * stepX) / h,
+            dz = (j * stepZ) / h
+          const shade = 1 - 0.79 * Math.exp(-9 * (dx - 0.17) ** 2 - 16 * (dz - 0.075) ** 2)
           for (let c = 0; c < 3; c++) colors[p + c] *= shade
         }
+    }
+    // Patches of low brush under the closest groves. Root them on the
+    // bench vertices without changing the seed used for the next island.
+    if (rx < 40) {
+      for (let k = 0; k < 3 * (divisions + 1) ** 2; k += 3) {
+        const x = points[k],
+          y = points[k + 1],
+          z = points[k + 2]
+        if (y < 0.53 || y > 4.6 || used.has(k)) continue
+        const patch = Math.cos(x * 0.68 + z * 0.43) + Math.sin(z * 0.86 - x * 0.21)
+        const { u, v } = spectralParameterAt(k + cz)
+        if (u > 0.11 + 0.18 * patch) continue
+        grove.plant("willow", x, y, z, 0.51 + 1.51 * v, k + cx)
+        for (let c = 0; c < 3; c++) colors[k + c] *= 0.42
+      }
     }
     // The lake is opaque and the reflection clips below its plane. Keep
     // every crossing triangle, but never submit fully submerged faces.
@@ -352,6 +386,7 @@ export async function lakeIslands(
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
     geometry.setIndex(faces)
+    geometry.computeVertexNormals()
     geometry.computeBoundingBox()
     const mesh = new THREE.Mesh(geometry, material)
     // A pointer crossing an island needs only its first hit before the water.

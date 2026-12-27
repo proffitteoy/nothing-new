@@ -44,10 +44,10 @@ const step = THREE.MathUtils.smoothstep
 // warmer accent on the exposed tips. The atlas supplies the silhouette.
 export const canopyShader = `
   vec3 canopy(float light,float warmth){
-    vec3 shade=mix(vec3(.012,.05,.116),vec3(.017,.184,.167),smoothstep(.13,.47,light));
-    vec3 leaf=mix(vec3(.054,.296,.151),vec3(.36,.563,.069),warmth);
-    vec3 paint=mix(shade,leaf,smoothstep(.44,.69,light));
-    return mix(paint,vec3(.63,.742,.125),smoothstep(.71,.94,light)*(.24+.76*warmth));
+    vec3 shade=mix(vec3(.007,.031,.072),vec3(.013,.114,.106),smoothstep(.13,.47,light));
+    vec3 leaf=mix(vec3(.042,.236,.117),vec3(.29,.482,.061),warmth);
+    vec3 paint=mix(shade,leaf,smoothstep(.39,.73,light));
+    return mix(paint,vec3(.65,.78,.144),smoothstep(.72,1.02,light)*(.25+.75*warmth));
   }
 `
 
@@ -70,18 +70,18 @@ export const stoneShader = `
     return washAt(.41*p)+.42*washAt(band*vec2(.92,2.37))-.71;
   }
   vec3 turfPaint(float light){
-    vec3 turf=mix(vec3(.019,.128,.15),vec3(.091,.29,.105),smoothstep(.09,.48,light));
-    return mix(turf,vec3(.356,.557,.085),smoothstep(.55,.78,light));
+    vec3 turf=mix(vec3(.015,.078,.089),vec3(.065,.216,.096),smoothstep(.09,.48,light));
+    return mix(turf,vec3(.322,.464,.075),smoothstep(.53,.87,light));
   }
   vec3 stonePaint(vec3 n,vec3 tint,float wash,float level){
     float light=dot(n,normalize(vec3(-1.22,.94,-.52)))+.33*wash;
     vec3 rock=mix(vec3(.055,.12,.218),vec3(.218,.316,.435),smoothstep(-.18,.15,light));
     rock=mix(rock,vec3(.451,.49,.505),smoothstep(.34,.53,light));
-    rock=mix(rock,vec3(.79,.732,.576),smoothstep(.65,.81,light));
+    rock=mix(rock,vec3(.71,.672,.524),smoothstep(.65,.86,light));
     rock*=mix(vec3(.63),vec3(1.15),smoothstep(vec3(.04),vec3(.39),tint));
-    float moss=smoothstep(.52,.89,n.y)*smoothstep(.16,.39,wash)*smoothstep(.05,.42,level);
-    rock=mix(rock,vec3(.27,.46,.102),moss*.8);
-    return rock*mix(vec3(.36,.58,.72),vec3(1.),smoothstep(.015,.29,level+.064*wash));
+    float moss=smoothstep(.41,.86,n.y)*smoothstep(.08,.37,wash)*smoothstep(.05,.42,level);
+    rock=mix(rock,vec3(.14,.26,.056),moss*.86);
+    return rock*mix(vec3(.17,.32,.43),vec3(1.),smoothstep(.035,.48,level+.13*wash));
   }
 `
 
@@ -147,6 +147,9 @@ function crown(species: Species, close: boolean, distant: boolean) {
     uv: number[] = [],
     triangles: number[] = [],
     silhouettes: number[] = []
+  // Keep both lists in branch order. A single draw can then take the tail
+  // of the fine list and the matching head of the coarse list.
+  const cuts = [[0, 0]]
   const paint = new THREE.Color()
   const pine = species === "pine",
     shrub = species === "willow",
@@ -193,7 +196,19 @@ function crown(species: Species, close: boolean, distant: boolean) {
       tz = spread * Math.sin(angle)
     const top = j === 0 ? 0.97 : 0.53 + 0.31 * random()
     const radius = shrub ? 0.017 : white ? 0.012 : 0.016
-    stem(0, -0.06, 0, tx * 0.46, 0.55 * top, tz * 0.46, radius, 0.64 * radius)
+    if (stems === 1) {
+      stem(0, -0.04, 0, tx * 0.08, 0.09, tz * 0.08, 1.72 * radius, 0.9 * radius)
+      stem(
+        tx * 0.08,
+        0.09,
+        tz * 0.08,
+        tx * 0.46,
+        0.55 * top,
+        tz * 0.46,
+        0.9 * radius,
+        0.64 * radius,
+      )
+    } else stem(0, -0.06, 0, tx * 0.46, 0.55 * top, tz * 0.46, radius, 0.64 * radius)
     stem(tx * 0.46, 0.55 * top, tz * 0.46, tx, top, tz, 0.64 * radius, 0.002)
     for (let i = 0; i < boughs; i++) {
       const f = (i + 0.8) / boughs
@@ -267,6 +282,7 @@ function crown(species: Species, close: boolean, distant: boolean) {
           }
         }
       }
+      if (distant) cuts.push([triangles.length, silhouettes.length])
     }
   }
   const geometry = new THREE.BufferGeometry()
@@ -275,7 +291,7 @@ function crown(species: Species, close: boolean, distant: boolean) {
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2))
   geometry.setIndex(triangles.concat(silhouettes))
   geometry.setDrawRange(0, triangles.length)
-  return { geometry, full: triangles.length, far: silhouettes.length }
+  return { geometry, full: triangles.length, cuts }
 }
 
 export const coveProjection = `
@@ -331,7 +347,7 @@ export function woodland(
         in mat4 instanceMatrix;
         in vec3 color; in vec2 uv;
         out vec3 world, pigment; out vec2 leaf;
-        out float light;
+        out float crownLight, vigour;
         void main(){
           float id=dot(instanceMatrix[3].xz,vec2(.83,.49));
           vec3 branch=position;
@@ -344,29 +360,32 @@ export function woodland(
           vec4 p=modelMatrix*instanceMatrix*vec4(branch,1.);
           float gust=.52*sin(seconds*1.47+p.x*.38+.22*p.z)+.31*sin(.64*seconds+p.z*.27)+.17*sin(seconds*3.24+p.y*1.4);
           p.xz+=vec2(1.,.42)*gust*position.y*position.y*min(.19,.023*length(instanceMatrix[1].xyz));
+          pigment=uv.x<0.?color*(.18+.82*smoothstep(.01,.34,rise)):color;
           world=p.xyz; leaf=uv;
-          pigment=color;
           vec3 side=mat3(modelMatrix*instanceMatrix)*vec3(position.x,0.,position.z);
           float west=dot(side.xz,vec2(-.92,-.39))/max(.01,length(side.xz));
-          light=.14+.28*rise+.13*west+.09*sin(id);
+          vigour=.5+.5*sin(id*.63);
+          crownLight=.043+.382*rise+.148*west+.103*sin(id);
           gl_Position=projectionMatrix*viewMatrix*p;
         }`,
       `
         in vec3 world,pigment; in vec2 leaf;
-        in float light;
+        in float crownLight, vigour;
         uniform sampler2D boughs;
         ${canopyShader}
         ${cabin ? aperture : ""}
         vec3 shade(){
           ${cabin ? "if(!throughWindow(world)) discard;" : ""}
           float d=length(world-cameraPosition);
-          vec3 col=pigment*vec3(.87,.96,1.18)+vec3(.026,.036,.069);
-          if(leaf.x>0.){
-            vec4 spray=texture(boughs,leaf,.55);
+          vec4 spray=texture(boughs,leaf,.15);
+          vec3 col;
+          if(leaf.x<0.){
+            col=(pigment*vec3(.87,.96,1.18)+vec3(.013,.02,.036))*(.21+.91*smoothstep(.01,.48,crownLight));
+          }else{
             if(spray.a<.31-.10*smoothstep(55.,180.,d)) discard;
-            float warmth=.17+.32*(1.-step(.5,leaf.x))+.27*step(.5,leaf.y);
-            float tone=light+.21*pigment.g+.19*spray.g+.03*warmth;
-            col=canopy(tone,warmth);
+            float warmth=.055+.23*(1.-step(.5,leaf.x))+.16*step(.5,leaf.y)+.24*vigour;
+            float tone=crownLight+.24*pigment.g+.37*spray.g+.032*warmth-.11;
+            col=canopy(tone,warmth)*(.54+.58*spray.g+.22*spray.a);
           }
           col*=mix(vec3(1.),vec3(.49,.62,.77),uWeather.x);
           float haze=.72*(1.-exp(-d*${cabin ? ".005" : ".00165"}));
@@ -379,12 +398,12 @@ export function woodland(
     material.uniforms.boughs = atlas
     Object.assign(material.uniforms, light)
     for (const [kind, matrices] of plots) {
-      const { geometry, full, far } = crown(kind, cabin, islandRadius > 0)
+      const { geometry, full, cuts } = crown(kind, cabin, islandRadius > 0)
       const batch = new THREE.InstancedMesh(geometry, material, matrices.length)
       batch.name = kind + "-stand"
       for (const [i, m] of matrices.entries()) batch.setMatrixAt(i, m)
       if (cabin) batch.frustumCulled = false
-      if (far) {
+      if (cuts.length > 1) {
         const centre = new THREE.Vector3()
         const height = matrices.reduce((h, m) => Math.max(h, m.elements[5]), 0)
         batch.onBeforeRender = (_renderer, _scene, camera) => {
@@ -392,8 +411,9 @@ export function woodland(
             .setFromMatrixPosition(batch.matrixWorld)
             .distanceTo(camera.position)
           const limit = (islandRadius + height * 19) * batch.matrixWorld.getMaxScaleOnAxis()
-          if (distance > limit) geometry.setDrawRange(full, far)
-          else geometry.setDrawRange(0, full)
+          const blend = step(distance / limit, 0.8, 1.19)
+          const [start, coarse] = cuts[Math.round(blend * (cuts.length - 1))]
+          geometry.setDrawRange(start, full - start + coarse)
         }
       }
       group.add(batch)
