@@ -26,13 +26,8 @@ export function homeProjectScroll(progress: number, height: number) {
 }
 
 export function isMobileHomeClient() {
-  if (/bot|crawler|spider/i.test(navigator.userAgent)) return false
-  return (
-    /Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle/i.test(navigator.userAgent) ||
-    (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ||
-    (!/Windows/i.test(navigator.userAgent) &&
-      matchMedia("(hover: none) and (pointer: coarse)").matches)
-  )
+  // The layout classifies this document before hydration, including touch iPads.
+  return document.documentElement.dataset.homeDevice === "mobile"
 }
 
 // Measured from the room asset alpha, not independent CSS offsets.

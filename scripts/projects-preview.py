@@ -863,7 +863,8 @@ def recovery_checks(browser):
     context = browser.new_context(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
     context.route('**/api/music?*', music_route)
     context.route('**/projects-check.wav', audio_route)
-    context.route('**/projects-room/study.glb', lambda route: route.abort())
+    # A proxy can return a successful HTML response for a missing model.
+    context.route('**/projects-room/study.glb', lambda route: route.fulfill(status=200, body='<html>not a model</html>'))
     page = context.new_page()
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.goto(args.url + '/projects', wait_until='domcontentloaded')
@@ -888,11 +889,19 @@ def recovery_checks(browser):
     poster = page.locator('[data-home-artwork-kind]')
     expect(poster).to_have_attribute('data-home-artwork-kind', 'scene', timeout=45000)
     expect(poster).to_have_attribute('data-home-artwork', 'ready', timeout=45000)
+    # Lose the renderer away from the window, while the navigation is inert.
+    ui = page.locator('[data-home-ui]')
+    page.mouse.move(720, 450)
+    page.mouse.wheel(0, 1320)
+    expect(ui).to_have_js_property('inert', True)
     canvas.evaluate(lose)
     expect(poster).to_have_attribute('data-home-artwork-kind', 'static-fallback')
     expect(poster).to_have_attribute('data-home-artwork', 'ready')
     expect(poster).to_be_visible()
     expect(poster).to_have_css('opacity', '1')
+    expect(ui).to_have_js_property('inert', False)
+    expect(ui).to_have_css('opacity', '1')
+    expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'window')
     shot(page, 'home-context-loss')
     page.get_by_role('button', name='重试 3D', exact=True).click()
     expect(poster).to_have_attribute('data-home-artwork-kind', 'scene', timeout=45000)
@@ -901,6 +910,31 @@ def recovery_checks(browser):
     expect(poster).to_be_hidden()
     results.append('home/context-loss/visible-poster/retry')
     context.close()
+
+    # Keep the original URL blocked until the context closes. Both the
+    # fallback and the retry must load independently of the first request.
+    for path in ['/', '/projects']:
+        context = browser.new_context(viewport={'width': 1440, 'height': 900})
+        context.route('**/api/music?*', music_route)
+        held = []
+        context.route('**/home-window/summer-window.webp', lambda route: held.append(route))
+        page = context.new_page()
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.goto(args.url + path, wait_until='domcontentloaded')
+        if path == '/projects':
+            expect(page.locator('[data-room-status]')).to_have_attribute('data-room-status', 'error', timeout=25000)
+            directory_checks(page)
+            page.get_by_role('button', name='进入 3D', exact=True).click()
+            ready(page)
+        else:
+            poster = page.locator('[data-home-artwork-kind=static-fallback]')
+            expect(poster).to_have_attribute('data-home-artwork', 'ready', timeout=25000)
+            expect(poster).to_be_visible()
+            page.get_by_role('button', name='重试 3D', exact=True).click()
+            expect(page.locator('[data-world-canvas]')).to_have_attribute('data-home-artwork', 'ready', timeout=20000)
+        assert held
+        results.append(path + '/stalled-window-texture/fallback/retry')
+        context.close()
 
 
 def loading_checks(browser):
@@ -1018,7 +1052,7 @@ def loading_checks(browser):
         context = browser.new_context(viewport={'width':1440, 'height':900})
         context.route('**/api/music?*', music_route)
         context.route('**/projects-check.wav', audio_route)
-        context.route('**/home-river/*.glb', lambda route: route.abort())
+        context.route('**/home-river/*.glb', lambda route: route.fulfill(status=200, body='truncated') if path == '/' else route.abort())
         page = context.new_page()
         watch(page)
         page.goto(args.url + path, wait_until='domcontentloaded')

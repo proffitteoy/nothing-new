@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { describe, it } from "node:test"
@@ -118,7 +118,6 @@ it("emits one public search index and resolves aliases, backlinks and paper link
     assert.match(body.cover, /^\/quartz-assets\/covers\/[a-f0-9]{20}\.webp$/)
     const preview = await sharp(await readFile(path.join("public", body.cover))).metadata()
     assert.deepEqual([preview.format, preview.width, preview.height], ["webp", 1080, 540])
-    assert.deepEqual(body.coverDimensions, { width: 1080, height: 540 })
     assert.equal((await sharp(await readFile(path.join("public", cover))).metadata()).width, 2160)
     assert.deepEqual(body.paperRefs, ["doi:10.1234/abc"])
     assert.match(body.html, /href="\/blog\/math\/原文#标题"/)
@@ -160,6 +159,19 @@ it("emits one public search index and resolves aliases, backlinks and paper link
     })
     assert.deepEqual(record.chapterParents, { 例子: "标题", "例子-1": "补充" })
     await assert.rejects(read(".quartz-cache/next/search/blog.json"), { code: "ENOENT" })
+    // A damaged JPEG can have a readable header but fail full decoding.
+    const bytes = await readFile(path.join("public", cover))
+    const damaged = "/chatter-covers/damaged.jpg"
+    await writeFile(path.join("public", damaged), bytes.subarray(0, Math.floor(bytes.length * 0.8)))
+    source[1].data.frontmatter = { title: "随想", socialImage: damaged }
+    await emit()
+    const fallback = await read(path.join(".quartz-cache/next", article.file))
+    assert.equal(fallback.cover, damaged)
+    assert.equal(fallback.html, edited.html)
+    assert.equal(
+      (await read(path.join(".quartz-cache/next", original.file))).route,
+      "/blog/math/原文",
+    )
     source[1].data.aliases = ["旧名" as FullSlug]
     await assert.rejects(emit(), /Ambiguous note alias/)
   } finally {

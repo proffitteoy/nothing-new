@@ -3,10 +3,57 @@ import test from "node:test"
 import * as THREE from "three"
 import {
   compileScene,
-  preloadRoomAssets,
-  preloadRiverModel,
+  roomModel,
+  riverModel,
   preloadRoomLight,
+  sceneImageUrl,
+  sceneTexture,
 } from "../../lib/scene-preload"
+
+test("a stalled texture fails in finite time and releases the late resource", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  let finish!: (texture: THREE.Texture) => void
+  const image = new THREE.Texture()
+  const dispose = t.mock.method(image, "dispose")
+  const loader = new THREE.TextureLoader()
+  const src = "/home-window/window.webp"
+  const replacement = new THREE.Texture()
+  t.mock.method(loader, "loadAsync", (url: string) =>
+    url === src
+      ? new Promise((resolve) => {
+          finish = resolve
+        })
+      : Promise.resolve(replacement),
+  )
+  const load = sceneTexture(loader, src)
+  assert.notEqual(sceneImageUrl(src), src, "the poster must not join a pending texture")
+  assert.equal(await sceneTexture(loader, src), replacement)
+  t.mock.timers.tick(15000)
+  await assert.rejects(load, /timed out/)
+  assert.equal(await sceneTexture(loader, src), replacement)
+  finish(image)
+  await Promise.resolve()
+  assert.equal(dispose.mock.callCount(), 1)
+})
+
+test("a shader that never links can be retried", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const now = t.mock.method(performance, "now", () => 0)
+  const renderer = {
+    getContext: () => ({ isContextLost: () => false }),
+    compile: () => new Set([{}]),
+    properties: { get: () => ({ currentProgram: { isReady: () => false } }) },
+  } as unknown as THREE.WebGLRenderer
+  const pending = compileScene(
+    renderer,
+    new THREE.Scene(),
+    new THREE.PerspectiveCamera(),
+    () => false,
+  )
+  now.mock.mockImplementation(() => 16000)
+  t.mock.timers.tick(10)
+  await assert.rejects(pending, /timed out/)
+})
 
 test("route cancellation stops the shader poll before disposed programs are queried", async () => {
   let cancelled = false,
@@ -37,20 +84,29 @@ test("route cancellation stops the shader poll before disposed programs are quer
 test("room prewarm shares compressed assets across visits and retries a failed download", async (t) => {
   let fail = true
   let calls = 0
-  t.mock.method(globalThis, "fetch", async () => {
+  t.mock.method(globalThis, "fetch", async (_: string, options: RequestInit) => {
     calls++
-    return fail ? new Response(null, { status: 503 }) : new Response(new Uint8Array([1, 2, 3]))
+    if (fail) return new Response(null, { status: 503 })
+    if (calls === 2) return new Response("<html>partial response</html>")
+    assert.equal(options.cache, "reload")
+    return new Response(JSON.stringify({ asset: { version: "2.0" }, scenes: [{}] }))
   })
-  const failed = preloadRoomAssets()
-  assert.equal(preloadRoomAssets(), failed)
+  const failed = roomModel.preload()
+  assert.equal(roomModel.preload(), failed)
   await assert.rejects(failed)
   fail = false
-  const pending = preloadRoomAssets()
-  assert.equal(preloadRoomAssets(), pending)
-  const model = await pending
-  assert.equal(model.byteLength, 3)
-  assert.equal(await preloadRoomAssets(), await pending)
-  assert.equal(calls, 2, "only the self-contained model downloads per attempt")
+  await assert.rejects(roomModel.parse(() => false))
+  const pending = roomModel.preload()
+  assert.equal(roomModel.preload(), pending)
+  await assert.rejects(
+    roomModel.parse(() => true),
+    /cancelled/,
+  )
+  const first = await roomModel.parse(() => false)
+  const second = await roomModel.parse(() => false)
+  assert.notEqual(first.scene, second.scene)
+  assert.equal(roomModel.preload(), pending)
+  assert.equal(calls, 3, "retry bad bytes but share a successful download")
 })
 
 test("a failed river prefetch can retry without invalidating the room lighting", async (t) => {
@@ -67,11 +123,11 @@ test("a failed river prefetch can retry without invalidating the room lighting",
     if (river && calls.length === 1) throw new Error("offline")
     return new Response(new Uint8Array([1, 2]))
   })
-  const river = preloadRiverModel()
+  const river = riverModel.preload()
   const light = preloadRoomLight()
-  assert.equal(preloadRiverModel(), river)
+  assert.equal(riverModel.preload(), river)
   await assert.rejects(river, /offline/)
-  await preloadRiverModel()
+  await riverModel.preload()
   assert.equal(await preloadRoomLight(), await light)
   assert.equal(calls.length, 3)
   assert.equal(calls[0], calls[2])

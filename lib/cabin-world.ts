@@ -20,6 +20,7 @@ import {
   moonCenter,
 } from "./home-window-shader"
 import { cabinWeather } from "./cabin-weather"
+import { sceneTexture } from "./scene-preload"
 import {
   dangoFamily,
   flights,
@@ -797,7 +798,6 @@ export async function buildCabinWorld(
   scene: THREE.Scene,
   invalidate = () => {},
   options: {
-    river?: boolean
     isCancelled?: () => boolean
     onInteract?: (target: "bird" | "water" | "chime") => void
   } = {},
@@ -808,10 +808,8 @@ export async function buildCabinWorld(
   world.name = "home-interior-world"
   const outside = new THREE.Group()
   outside.name = "lake-environment"
-  if (options.river) {
-    outside.scale.setScalar(LAKE_SCALE)
-    outside.position.copy(HOME_POSITION).multiplyScalar(1 - LAKE_SCALE)
-  }
+  outside.scale.setScalar(LAKE_SCALE)
+  outside.position.copy(HOME_POSITION).multiplyScalar(1 - LAKE_SCALE)
   world.add(outside)
   const interior = new THREE.Group()
   interior.name = "rear-floor-window"
@@ -905,7 +903,7 @@ export async function buildCabinWorld(
     uniforms: exteriorUniforms,
     vertexShader: windowVertex,
     fragmentShader: panoramaFragment,
-    side: options.river ? THREE.BackSide : THREE.DoubleSide,
+    side: THREE.BackSide,
     toneMapped: false,
   })
   // Reflect the actual scene about y=0. No photographed reflection, mirrored
@@ -985,12 +983,10 @@ export async function buildCabinWorld(
   }
   // Keep the same depth ordering along island edges before and after the
   // river extends the lake mesh and changes its bounding sphere.
-  if (options.river) lake.renderOrder = 2
+  lake.renderOrder = 2
   const waterMaterial = lake.material as THREE.ShaderMaterial
   waterMaterial.toneMapped = false
-  const depth = options.river
-    ? new THREE.DataTexture(new Uint8Array(512 * 640), 512, 640, THREE.RedFormat)
-    : new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat)
+  const depth = new THREE.DataTexture(new Uint8Array(512 * 640), 512, 640, THREE.RedFormat)
   depth.magFilter = depth.minFilter = THREE.LinearFilter
   depth.needsUpdate = true
   waterMaterial.uniforms.shoalDepth = { value: depth }
@@ -1003,30 +999,27 @@ export async function buildCabinWorld(
   waterMaterial.uniforms.islandScale = { value: 1 }
   const splashes = Array.from({ length: MAX_SPLASHES }, () => new THREE.Vector4(0, 0, 0, 0))
   waterMaterial.uniforms.splashes = { value: splashes }
-  const mountains = new THREE.Mesh(new THREE.BufferGeometry(), exteriorMaterial)
-  // Draw the distant sky after opaque foregrounds so depth rejects covered pixels.
-  if (options.river) mountains.renderOrder = 1
-  if (options.river) mountains.frustumCulled = false
-  if (options.river)
-    mountains.onBeforeRender = (renderer) => {
-      exteriorUniforms.uLinearOutput.value = renderer.getRenderTarget() ? 1 : 0
-    }
+  // Keep the whole panorama on a fixed plane behind the valley. Only the lake
+  // reaches a different distance when the viewport changes.
+  const farZ = 10000 / LAKE_SCALE
+  const horizon = new THREE.BufferGeometry()
+  horizon.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(
+      [1200, 550, farZ, -1200, 550, farZ, 1200, -550, farZ, -1200, -550, farZ],
+      3,
+    ),
+  )
+  horizon.setIndex([0, 1, 2, 1, 3, 2])
+  const mountains = new THREE.Mesh(horizon, exteriorMaterial)
+  mountains.renderOrder = 1
+  mountains.frustumCulled = false
+  mountains.onBeforeRender = (renderer) => {
+    exteriorUniforms.uLinearOutput.value = renderer.getRenderTarget() ? 1 : 0
+  }
   mountains.name = "distant-mountains"
   lake.name = "lake-water"
-  outside.rotation.y = 0
   outside.add(mountains, lake)
-  const bankX = [0, 103, 252, 459, 802, 1118, 1414, 1672]
-  const bankY = [579, 558, 552, 549, 548, 545, 546, 544]
-  const bank = (x: number) => {
-    const p = THREE.MathUtils.clamp(x * 1672, 0, 1672)
-    for (let i = 0; i < bankX.length - 1; i++)
-      if (p <= bankX[i + 1])
-        return (
-          THREE.MathUtils.lerp(bankY[i], bankY[i + 1], (p - bankX[i]) / (bankX[i + 1] - bankX[i])) /
-          877
-        )
-    return bankY[7] / 877
-  }
   let width = 1,
     height = 1,
     homeProjection = homeWindowProjection(1, 1)
@@ -1047,13 +1040,12 @@ export async function buildCabinWorld(
     homeUniforms.uRoomRect.value.set(r.x, r.y, r.width, r.height)
     homeUniforms.uLakeRect.value.set(l.x, l.y, l.width, l.height)
     reference.aspect = w / h
-    if (options.river)
-      reference.fov = Math.min(
-        HOME_FOV,
-        THREE.MathUtils.radToDeg(
-          2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(48)) / reference.aspect),
-        ),
-      )
+    reference.fov = Math.min(
+      HOME_FOV,
+      THREE.MathUtils.radToDeg(
+        2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(48)) / reference.aspect),
+      ),
+    )
     reference.updateProjectionMatrix()
     projection.multiplyMatrices(reference.projectionMatrix, reference.matrixWorldInverse)
     // Anchor specular paths to the same two points on the 10 km panorama.
@@ -1067,14 +1059,12 @@ export async function buildCabinWorld(
         .sub(reference.position)
         .normalize()
     }
-    if (options.river) {
-      const entry = mountainEntry(w, h)
-      islands?.scale.setScalar(entry.z / 1430)
-      waterMaterial.uniforms.islandScale.value = entry.z / 1430
-      homeUniforms.uRiverEntry.value.copy(entry)
-      route = lakeRoute(entry)
-      river?.place(entry)
-    }
+    const entry = mountainEntry(w, h)
+    islands?.scale.setScalar(entry.z / 1430)
+    waterMaterial.uniforms.islandScale.value = entry.z / 1430
+    homeUniforms.uRiverEntry.value.copy(entry)
+    route = lakeRoute(entry)
+    river?.place(entry)
     const photoPoint = (x: number, y: number, z: number) => {
       const direction = new THREE.Vector3(
         (2 * (r.x + (x / HOME_ROOM.width) * r.width)) / w - 1,
@@ -1160,74 +1150,25 @@ export async function buildCabinWorld(
         Math.max(1, Math.round(w * reflectionScale)),
         Math.max(1, Math.round(h * reflectionScale)),
       )
-    for (const [mesh, water] of [
-      [mountains, false],
-      [lake, true],
-    ] as const) {
-      const positions: number[] = [],
-        indices: number[] = []
-      const columns = options.river ? 1 : 80,
-        rows = options.river ? 1 : water ? 24 : 32
-      for (let y = 0; y <= rows; y++) {
-        for (let x = 0; x <= columns; x++) {
-          const px = -1 + (3 * x) / columns
-          const edge = bank(px)
-          if (options.river) {
-            // A fixed far plane beyond the entire valley. The photograph never
-            // folds down towards the camera or intersects the physical banks.
-            const z = (homeUniforms.uRiverEntry.value.z + 2.6 - outside.position.z) / LAKE_SCALE
-            if (water) positions.push((0.5 - x / columns) * 2.6 * z, y ? -0.5 : -z, 0)
-            else positions.push((0.5 - x / columns) * 2400, y ? -550 : 550, 10000 / LAKE_SCALE)
-            if (x < columns && y === 0) {
-              const i = x,
-                j = i + columns + 1
-              if (water) indices.push(i, j, i + 1, i + 1, j, j + 1)
-              else indices.push(i, i + 1, j, i + 1, j + 1, j)
-            }
-            continue
-          }
-          const py = water
-            ? THREE.MathUtils.lerp(edge, 3, y / rows)
-            : THREE.MathUtils.lerp(-2, edge, y / rows)
-          const screen = new THREE.Vector3(
-            (2 * (l.x + px * l.width)) / w - 1,
-            1 - (2 * (l.y + py * l.height)) / h,
-            0.5,
-          )
-            .unproject(reference)
-            .sub(reference.position)
-            .normalize()
-          // Keep terrain above the lake. At the photographed waterline these
-          // two surfaces share exactly the same vertices, with no overlapping
-          // water photograph underneath the mountains.
-          const groundDistance = screen.y < 0 ? -HOME_POSITION.y / screen.y : Infinity
-          const distance = water ? groundDistance : Math.min(180 / screen.z, groundDistance)
-          const point = reference.position.clone().addScaledVector(screen, distance)
-          if (water) positions.push(point.x, -point.z, 0)
-          else positions.push(point.x, point.y, point.z)
-          if (x < columns && y < rows) {
-            const i = y * (columns + 1) + x
-            if (water)
-              indices.push(i, i + columns + 1, i + 1, i + 1, i + columns + 1, i + columns + 2)
-            else indices.push(i, i + 1, i + columns + 1, i + 1, i + columns + 2, i + columns + 1)
-          }
-        }
-      }
-      mesh.geometry.dispose()
-      mesh.geometry = new THREE.BufferGeometry()
-      mesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
-      mesh.geometry.setIndex(indices)
-      mesh.geometry.computeBoundingSphere()
-      if (water && options.river) {
-        // The appended river makes the bounding sphere span kilometres.
-        // Read the quad directly, leaving no lake-only boundingBox on the
-        // shared geometry that would reject upstream picking rays.
-        lake.position.y = 0
-        lake.updateWorldMatrix(true, false)
-        lakeBounds.setFromObject(lake, true)
-        if (riverReady) river?.resizeWater(mesh.geometry)
-      }
-    }
+    const z = (entry.z + 2.6 - outside.position.z) / LAKE_SCALE
+    const halfWidth = 1.3 * z
+    lake.geometry.dispose()
+    lake.geometry = new THREE.BufferGeometry()
+    lake.geometry.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(
+        [halfWidth, -z, 0, -halfWidth, -z, 0, halfWidth, -0.5, 0, -halfWidth, -0.5, 0],
+        3,
+      ),
+    )
+    lake.geometry.setIndex([0, 2, 1, 1, 2, 3])
+    lake.geometry.computeBoundingSphere()
+    // Measure the lake before appending the river, without storing a lake-only
+    // bounding box on the shared mesh that would reject upstream picking rays.
+    lake.position.y = 0
+    lake.updateWorldMatrix(true, false)
+    lakeBounds.setFromObject(lake, true)
+    if (riverReady) river?.resizeWater(lake.geometry)
     ink?.refresh()
   }
   const loaded = new Set<THREE.Texture>([inkTexture, depth])
@@ -1248,8 +1189,9 @@ export async function buildCabinWorld(
     [homeUniforms.uPanorama, HOME_LAKE.image],
     [homeUniforms.uBoughs, "boughs.webp"],
   ] as const
+  const loader = new THREE.TextureLoader()
   async function loadPrint(url: string, ...prints: (typeof photo)[]) {
-    const map = await new THREE.TextureLoader().loadAsync(url).catch(() => null)
+    const map = await sceneTexture(loader, url).catch(() => null)
     if (failed || !map) {
       map?.dispose()
       for (const print of prints) print.visible = false
@@ -1260,7 +1202,7 @@ export async function buildCabinWorld(
     for (const print of prints) print.material.map = map
   }
   async function loadTexture(uniform: { value: THREE.Texture | null }, file: string) {
-    const texture = await new THREE.TextureLoader().loadAsync("/home-window/" + file)
+    const texture = await sceneTexture(loader, "/home-window/" + file)
     if (failed) {
       texture.dispose()
       return
@@ -1419,12 +1361,11 @@ export async function buildCabinWorld(
     await Promise.all([
       loadPrint(STUDIO_PRINT, photo),
       // Start the downloads alongside the island mesh jobs, before compilation.
-      options.river &&
-        lakeIslands(homeUniforms.uWorldTime, homeUniforms.uBoughs, outdoor, depth).then((group) => {
-          islands = group
-          if (failed) disposeModel(group)
-          else world.add(group)
-        }),
+      lakeIslands(homeUniforms.uWorldTime, homeUniforms.uBoughs, outdoor, depth).then((group) => {
+        islands = group
+        if (failed) disposeModel(group)
+        else world.add(group)
+      }),
       ...textures.map(([uniform, file]) => loadTexture(uniform, file)),
     ])
   } catch (error) {
@@ -1432,7 +1373,7 @@ export async function buildCabinWorld(
     throw error
   }
   scene.add(world)
-  const flock = options.river ? flights(world, homeUniforms.uWorldTime, outdoor) : null
+  const flock = flights(world, homeUniforms.uWorldTime, outdoor)
   const pickRay = new THREE.Raycaster()
   pickRay.firstHitOnly = true
   const hop = sillBird.getObjectByName("xuanling-hop")!
@@ -1509,7 +1450,7 @@ export async function buildCabinWorld(
     homeUniforms.uAmbientBlend.value = Math.min(1, seconds / 1.2)
     waterMaterial.uniforms.seconds.value = seconds
     const entry = homeUniforms.uRiverEntry.value
-    if (camera) flock?.update(entry, camera, openingCorner)
+    if (camera) flock.update(entry, camera, openingCorner)
     const landscapeBlend =
       riverReady && camera
         ? THREE.MathUtils.smootherstep(
@@ -1521,7 +1462,7 @@ export async function buildCabinWorld(
     homeUniforms.uLandscapeBlend.value = landscapeBlend
     if (riverReady && camera) river?.update(camera, seconds, landscapeBlend)
     lake.visible = true
-    if (options.river && camera && progress < 0) {
+    if (camera && progress < 0) {
       inverseView.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
       viewBounds.min.set(-1, -1, -1)
       viewBounds.max.set(1, 1, 1)
@@ -1587,7 +1528,7 @@ export async function buildCabinWorld(
     pick,
     interact,
     async loadRiver(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
-      if (!options.river || failed || riverReady) return
+      if (failed || riverReady) return
       const cancelled = () => failed || options.isCancelled?.() === true
       const { buildRiverWorld } = await import("./river-world")
       if (cancelled()) return

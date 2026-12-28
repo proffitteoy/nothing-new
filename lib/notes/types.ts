@@ -30,7 +30,6 @@ export type NoteArtifact = {
   // Generated from rendered content only; explicit author descriptions stay plain text.
   descriptionHtml?: string
   cover?: string
-  coverDimensions?: ImageDimensions
   dates: {
     created?: string
     modified?: string

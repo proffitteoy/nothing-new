@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 import { test } from "node:test"
 import ts from "typescript"
+import { sceneImageUrl } from "../lib/scene-preload"
 import {
   HOME_LAKE,
   HOME_ROOM,
@@ -253,12 +254,14 @@ test("the pre-hydration guard redirects both scenes for touch iPads and keeps de
       ["Googlebot", true, false],
     ] as const) {
       const redirects: string[] = []
+      const dataset: DOMStringMap = {}
       runInNewContext(guard, {
         location: { pathname, replace: (href: string) => redirects.push(href) },
         navigator: { userAgent, maxTouchPoints },
         matchMedia: () => ({ matches: coarse }),
-        document: { documentElement: { dataset: {} } },
+        document: { documentElement: { dataset } },
       })
+      assert.equal(dataset.homeDevice === "mobile", mobile, `${pathname}: ${userAgent}`)
       const scene = pathname === "/" || pathname === "/projects"
       assert.deepEqual(redirects, scene && mobile ? ["/blog"] : [], `${pathname}: ${userAgent}`)
     }
@@ -500,10 +503,19 @@ test("only a failed scene admits the static fallback and its decode retry", asyn
   }
   let first = deferred(),
     second = deferred()
+  let expire: (() => void) | undefined
   const exports: { default?: () => Node } = {}
   runInNewContext(code, {
     exports,
     Promise,
+    window: {
+      setTimeout: (callback: () => void) => {
+        expire = callback
+      },
+      clearTimeout: () => {
+        expire = undefined
+      },
+    },
     require: (name: string) => {
       if (name === "react/jsx-runtime") return { jsx: element, jsxs: element }
       if (name === "react")
@@ -529,6 +541,7 @@ test("only a failed scene admits the static fallback and its decode retry", asyn
           },
         }
       if (name.endsWith("/home-scene")) return { HOME_LAKE, HOME_ROOM }
+      if (name.endsWith("/scene-preload")) return { sceneImageUrl }
       if (name.endsWith("HomeProjectContext"))
         return { useHomeProjectState: () => ({ enabled: true, sceneStatus }) }
       if (name.endsWith(".webp")) return { __esModule: true, default: { src: "/image.webp" } }
@@ -579,6 +592,17 @@ test("only a failed scene admits the static fallback and its decode retry", asyn
   second.resolve()
   await flush()
   assert.equal(states[0], "loading", "late decodes cannot update an unmounted poster")
+  first = deferred()
+  second = deferred()
+  render()
+  cleanup = effects[0]()
+  expire!()
+  assert.equal(render().props["data-home-artwork"], "error")
+  first.resolve()
+  second.resolve()
+  await flush()
+  assert.equal(states[0], "error", "a late image cannot take away the retry button")
+  cleanup()
   sceneStatus = "ready"
   assert.equal(render().props["data-home-artwork"], "ready")
   assert.equal(render().props.hidden, true)

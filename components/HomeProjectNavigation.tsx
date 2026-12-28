@@ -9,7 +9,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from "react"
 import { usePathname, useRouter } from "next/navigation"
@@ -18,13 +17,17 @@ import {
   HOME_UI_END,
   homeProjectProgress,
   homeProjectScroll,
-  isMobileHomeClient,
   LAKE_LOADING_LIMIT,
   LAKE_SCREENS,
 } from "../lib/home-scene"
-import { preloadRoomAssets, preloadRoomLight } from "../lib/scene-preload"
+import { roomModel, preloadRoomLight } from "../lib/scene-preload"
 import type { RoomTarget } from "../app/projects/projects"
-import { HomeProjectContext, type Mode, type SceneStatus } from "./HomeProjectContext"
+import {
+  HomeProjectContext,
+  useHomeDevice,
+  type Mode,
+  type SceneStatus,
+} from "./HomeProjectContext"
 
 const UnifiedScene = dynamic(
   () => import("../app/projects/RoomScene").then((module) => module.UnifiedScene),
@@ -36,19 +39,28 @@ const RoomDetail = dynamic(
 )
 
 type Stage = "window" | "room" | "landscape" | "transition"
-const subscribe = () => () => {}
-const capable = () => !isMobileHomeClient()
 const smooth = (value: number) => {
   const t = Math.max(0, Math.min(1, value))
   return t * t * (3 - 2 * t)
 }
 
 // The shared layout owns one renderer, scene and camera across both URLs.
-export default function HomeProjectNavigator({ children }: { children: ReactNode }) {
+export default function HomeProjectNavigator({
+  children,
+  blogHref,
+}: {
+  children: ReactNode
+  blogHref: string
+}) {
   const pathname = usePathname(),
     router = useRouter()
-  const desktop = useSyncExternalStore(subscribe, capable, () => false)
-  const active = desktop && (pathname === "/" || pathname === "/projects")
+  const device = useHomeDevice()
+  const sceneRoute = pathname === "/" || pathname === "/projects"
+  const active = device === "desktop" && sceneRoute
+  const redirect = device === "mobile" && sceneRoute
+  useEffect(() => {
+    if (redirect) location.replace("/blog")
+  }, [redirect])
   const progress = useRef(pathname === "/projects" ? -1 : 0)
   const modeRef = useRef<Mode>("narrative")
   const [mode, updateMode] = useState<Mode>("narrative")
@@ -90,9 +102,11 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
   if (!active && preview) setPreview(null)
   const statusRef = useRef(sceneStatus)
   const roomRef = useRef(roomStatus)
+  const riverStatus = useRef<SceneStatus>("idle")
+  const syncStatus = useRef<() => void>(null)
   const requestRoom = useCallback(() => {
     if (roomRef.current === "loading" || roomRef.current === "ready") return
-    void preloadRoomAssets().catch(() => {})
+    void roomModel.preload().catch(() => {})
     void preloadRoomLight().catch(() => {})
     setRoomStatus("loading")
   }, [])
@@ -105,6 +119,8 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
   useLayoutEffect(() => {
     statusRef.current = sceneStatus
     roomRef.current = roomStatus
+    if (sceneStatus === "idle" || sceneStatus === "error") riverStatus.current = "idle"
+    if (sceneStatus !== "idle") syncStatus.current?.()
   }, [sceneStatus, roomStatus])
   const height = useRef(1),
     frame = useRef(0),
@@ -145,11 +161,21 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     setSceneStatus("error")
   }, [setFreeView])
   useEffect(() => {
-    // A stalled chunk or texture must not leave an empty window forever.
-    // The study has its own request timeout and can retry independently.
-    if (sceneStatus !== "loading" || roomStatus !== "idle") return
-    const timeout = window.setTimeout(failed, 15000)
-    return () => window.clearTimeout(timeout)
+    if (sceneStatus !== "loading" && roomStatus !== "loading") return
+    // Allow the study's 60 s download plus first draw. Hidden tabs suspend
+    // animation frames, so only wait for a draw while the tab is visible.
+    let timeout: number
+    const arm = () => {
+      window.clearTimeout(timeout)
+      if (!document.hidden)
+        timeout = window.setTimeout(failed, roomStatus === "loading" ? 75000 : 15000)
+    }
+    arm()
+    document.addEventListener("visibilitychange", arm)
+    return () => {
+      window.clearTimeout(timeout)
+      document.removeEventListener("visibilitychange", arm)
+    }
   }, [sceneStatus, roomStatus, failed])
   const returnWindow = useCallback(
     (delay = 0) => {
@@ -254,8 +280,6 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       previousTime = 0
     const reduced = matchMedia("(prefers-reduced-motion: reduce)")
     let savedRiverProgress = Math.max(0, progress.current)
-    const riverState = () =>
-      root.querySelector("[data-world-canvas]")?.getAttribute("data-river-state")
     let pendingScroll = 0
     const inputBlocked = () =>
       navigating.current ||
@@ -276,6 +300,19 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       if (locked && frame.current && performance.now() >= lockUntil.current) cancelReturn()
       if (!locked && !motionFrame) motionFrame = requestAnimationFrame(sync)
     }
+    const statusChanged = () => {
+      if (statusRef.current === "error") {
+        // Reset only after blocking motion. A queued frame could otherwise
+        // restore the old scroll target and hide the fallback links again.
+        cancelAnimationFrame(motionFrame)
+        progress.current = currentPath.current === "/projects" ? -1 : 0
+        automatic.current = null
+        savedRiverProgress = pendingScroll = 0
+        root.scrollTop = homeProjectScroll(progress.current, height.current)
+        sync()
+      }
+      updateLock()
+    }
     const sync = (now = performance.now()) => {
       motionFrame = 0
       // A Link owns the next URL once clicked, including while its RSC response is pending.
@@ -291,7 +328,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
         if (roomRef.current === "idle" && statusRef.current === "ready") requestRoom()
         target = 0
       }
-      const river = riverState()
+      const river = riverStatus.current
       const ready = river === "ready"
       if (!ready && target > 0) {
         target = Math.min(target, LAKE_LOADING_LIMIT)
@@ -368,12 +405,12 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
         // Reverse from the visible camera, not an unreachable queued destination.
         const target = homeProjectProgress(root.scrollTop, height.current)
         if (
-          (amount < 0 && target > LAKE_LOADING_LIMIT && riverState() !== "ready") ||
+          (amount < 0 && target > LAKE_LOADING_LIMIT && riverStatus.current !== "ready") ||
           (amount > 0 && target < 0 && roomRef.current !== "ready")
         )
           root.scrollTop = homeProjectScroll(progress.current, height.current)
         root.scrollTop += amount
-        if (amount > 0 && root.scrollTop > 2 * height.current && riverState() === "error")
+        if (amount > 0 && root.scrollTop > 2 * height.current && riverStatus.current === "error")
           root.dispatchEvent(new Event("home-river-request"))
       } else if (statusRef.current === "idle" || statusRef.current === "loading") {
         // Remember one gesture without accumulating a trackpad's entire momentum.
@@ -481,7 +518,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     root.addEventListener("click", navigate)
     root.addEventListener("wheel", wheel, { passive: false })
     root.addEventListener("home-project-mode", updateLock)
-    root.addEventListener("home-project-status", updateLock)
+    syncStatus.current = statusChanged
     root.addEventListener("home-river-ready", outdoorReady)
     window.addEventListener("keydown", keyboard)
     window.addEventListener("resize", resize)
@@ -505,7 +542,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       root.removeEventListener("click", navigate)
       root.removeEventListener("wheel", wheel)
       root.removeEventListener("home-project-mode", updateLock)
-      root.removeEventListener("home-project-status", updateLock)
+      syncStatus.current = null
       root.removeEventListener("home-river-ready", outdoorReady)
       window.removeEventListener("keydown", keyboard)
       window.removeEventListener("resize", resize)
@@ -513,13 +550,11 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       document.removeEventListener("visibilitychange", visibility)
     }
   }, [active, router, cancelReturn, requestScene, requestRoom])
-  useEffect(() => {
-    document.getElementById("app-scroll-root")?.dispatchEvent(new Event("home-project-status"))
-  }, [sceneStatus, roomStatus])
   const value = useMemo(
     () => ({
       enabled: active,
       progress,
+      riverStatus,
       mode,
       setFreeView,
       returnWindow,
@@ -542,6 +577,18 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     ],
   )
 
+  if (redirect) {
+    return (
+      <main
+        aria-label="阿の宝藏之地"
+        className="min-h-dvh grid place-content-center gap-6 text-center"
+      >
+        <h1>阿の宝藏之地</h1>
+        <Link href={blogHref}>进入笔记</Link>
+        <Link href="/about">关于</Link>
+      </main>
+    )
+  }
   return (
     <HomeProjectContext.Provider value={value}>
       {active ? (

@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import { preload } from "react-dom"
-import HomeDeviceGate from "../components/HomeDeviceGate"
+import HomeScene from "../components/HomeScene"
 import { HOME_LAKE, HOME_ROOM } from "../lib/home-scene"
 import { getBlogEntryRoute } from "../lib/notes/server"
 
@@ -11,5 +11,5 @@ export default async function Home() {
   for (const image of [HOME_ROOM.image, HOME_LAKE.image, "boughs.webp", "ambient-clouds.webp"])
     preload(`/home-window/${image}`, { as: "image", crossOrigin: "anonymous" })
   const blogHref = await getBlogEntryRoute()
-  return <HomeDeviceGate blogHref={blogHref} />
+  return <HomeScene blogHref={blogHref} />
 }

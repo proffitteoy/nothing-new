@@ -3,6 +3,7 @@
 import Image from "next/image"
 import { useEffect, useRef, useState } from "react"
 import { homeWindowProjection, HOME_LAKE, HOME_ROOM } from "../lib/home-scene"
+import { sceneImageUrl } from "../lib/scene-preload"
 import { useHomeProjectState } from "./HomeProjectContext"
 import styles from "./HomeScene.module.css"
 
@@ -17,19 +18,23 @@ export default function HomeScenePoster() {
   useEffect(() => {
     if (!fallback) return
     let active = true
+    const finish = (status: "ready" | "error") => {
+      if (!active) return
+      active = false
+      window.clearTimeout(timeout)
+      setPosterStatus(status)
+    }
+    const timeout = window.setTimeout(() => finish("error"), 15000)
     const images = Array.from(artwork.current?.querySelectorAll("img") ?? [])
     // The poster may be hidden by the startup CSS. Visibility is not evidence
     // that its two images have downloaded or decoded.
     void Promise.all(images.map((image) => image.decode())).then(
-      () => {
-        if (active && images.length === 2) setPosterStatus("ready")
-      },
-      () => {
-        if (active) setPosterStatus("error")
-      },
+      () => finish(images.length === 2 ? "ready" : "error"),
+      () => finish("error"),
     )
     return () => {
       active = false
+      window.clearTimeout(timeout)
     }
   }, [retry, fallback])
   const status = fallback ? posterStatus : sceneStatus === "ready" ? "ready" : "loading"
@@ -98,7 +103,7 @@ export default function HomeScenePoster() {
           <div className={styles.windowViewport} data-home-viewport>
             <Image
               className={styles.landscapeImage}
-              src={`/home-window/${HOME_LAKE.image}${retry ? `?retry=${retry}` : ""}`}
+              src={sceneImageUrl(`/home-window/${HOME_LAKE.image}`, retry)}
               width={2172}
               height={724}
               crossOrigin="anonymous"
@@ -112,7 +117,7 @@ export default function HomeScenePoster() {
           <Image
             className={styles.roomImage}
             data-home-room
-            src={`/home-window/${HOME_ROOM.image}${retry ? `?retry=${retry}` : ""}`}
+            src={sceneImageUrl(`/home-window/${HOME_ROOM.image}`, retry)}
             width={HOME_ROOM.width}
             height={HOME_ROOM.height}
             crossOrigin="anonymous"
