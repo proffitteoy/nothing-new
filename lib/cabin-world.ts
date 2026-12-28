@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { Reflector } from "three/addons/objects/Reflector.js"
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
 import {
   HOME_POSITION,
   HOME_TARGET,
@@ -30,7 +31,7 @@ import {
   xuanling,
 } from "./cabin-wildlife"
 import { lakeIslands, lakeWaves, MAX_SPLASHES } from "./lake-islands"
-import { cabinTerrace, coveProjection } from "./valley"
+import { aperture, cabinTerrace, coveProjection } from "./valley"
 
 export function disposeModel(root: THREE.Object3D, extraTextures: Iterable<THREE.Texture> = []) {
   const geometries = new Set<THREE.BufferGeometry>()
@@ -59,15 +60,50 @@ export function disposeModel(root: THREE.Object3D, extraTextures: Iterable<THREE
   }
 }
 
-// These unlabelled props are merged into the room mesh. Clear only the reading
-// chair and standing lamp in front of the rear opening; keep the floor and desk.
+// Fit the studio set to the four wall faces before indexing it for picking.
 export function clearRearWindow(model: THREE.Group) {
   model.updateMatrixWorld(true)
+  const back = model.getObjectByName("wall_back")
+  if (back instanceof THREE.Mesh) {
+    // The original 7 m plaster backdrop and skirting overhang both side walls.
+    const p = back.geometry.getAttribute("position")
+    const normal = back.geometry.getAttribute("normal")
+    const uv = back.geometry.getAttribute("uv")
+    for (let i = 0; i < p.count; i++) {
+      const x = THREE.MathUtils.clamp(p.getX(i), -2.28, 2.28)
+      const y = Math.min(3, p.getY(i))
+      // The front atlas island is rotated, with 0.19493 UV units over 7 m.
+      // Crop its baked shadows along with the edge instead of stretching them.
+      if (uv && normal.getZ(i) > 0.999 && Math.abs(p.getZ(i) + 1.59) < 0.0001)
+        uv.setXY(
+          i,
+          uv.getX(i) + (y - p.getY(i)) * 0.027847,
+          uv.getY(i) + (x - p.getX(i)) * 0.027847,
+        )
+      p.setXY(i, x, y)
+    }
+    back.geometry.computeBoundingBox()
+    back.geometry.computeBoundingSphere()
+  }
   model.getObjectByName("room")!.traverse((room) => {
     if (!(room instanceof THREE.Mesh)) return
     const geometry = room.geometry,
       positions = geometry.getAttribute("position"),
       index = geometry.index!
+    if (room.material.name === "Pale oak floor") {
+      // The exported tile is 1.7 m square. Preserve that grain and its phase
+      // when bringing the two exposed edges in under the plaster.
+      const uv = geometry.getAttribute("uv1")
+      for (let i = 0; i < positions.count; i++) {
+        const z = positions.getZ(i) < 0 ? -1.71 : REAR_WINDOW_Z + 0.06
+        positions.setZ(i, z - room.matrixWorld.elements[14])
+        uv.setY(i, 1 + z / 1.7)
+      }
+      geometry.computeBoundingBox()
+      geometry.computeBoundingSphere()
+      return
+    }
+    // The reading chair and standing lamp are merged into the room mesh.
     const remove = new Uint8Array(positions.count),
       point = new THREE.Vector3()
     for (let i = 0; i < positions.count; i++) {
@@ -145,6 +181,126 @@ export function floorOcclusion(floor: THREE.Mesh) {
   texture.minFilter = THREE.LinearMipmapLinearFilter
   texture.generateMipmaps = texture.needsUpdate = true
   return texture
+}
+
+// Local +Z faces into the room. Batch each wall separately so its joinery
+// disappears with the plaster when the orbit camera passes outside.
+function studyJoinery(model: THREE.Group, details: THREE.Group, rear: THREE.Group) {
+  let oak: THREE.Texture | null = null
+  model.getObjectByName("room")?.traverse((mesh) => {
+    if (mesh instanceof THREE.Mesh && mesh.material.name === "Pale oak floor")
+      oak = mesh.material.map
+  })
+  const parts: THREE.BufferGeometry[] = []
+  const honey = 0xffe4c9,
+    walnut = 0x996747
+  function board(x: number, y: number, z: number, w: number, h: number, d: number, tint = honey) {
+    const g = new RoundedBoxGeometry(w, h, d, 1, 0.0035)
+    const p = g.getAttribute("position")
+    const uv = g.getAttribute("uv")
+    const colour = new THREE.Color(tint)
+    const rgb = new Float32Array(p.count * 3)
+    // Run the existing oak grain along each board, including the end returns.
+    for (let i = 0; i < p.count; i++) {
+      const long = h > w ? p.getY(i) : p.getX(i)
+      const across = h > w ? p.getX(i) : p.getY(i)
+      uv.setXY(i, 0.73 * long, parts.length * 0.273 + (across + p.getZ(i)) * 0.73)
+      colour.toArray(rgb, i * 3)
+    }
+    g.setAttribute("uv1", uv)
+    g.setAttribute("color", new THREE.BufferAttribute(rgb, 3))
+    parts.push(g.translate(x, y, z))
+  }
+  function assemble(name: string) {
+    const mesh = new THREE.Mesh(
+      mergeGeometries(parts),
+      new THREE.MeshStandardMaterial({ map: oak, vertexColors: true, roughness: 0.62 }),
+    )
+    parts.length = 0
+    mesh.name = name
+    mesh.receiveShadow = true
+    details.add(mesh)
+    return mesh
+  }
+  // A stepped plinth finishes the exposed 40 mm floor edge in cutaway views.
+  board(0, -0.06, 0.1, 4.57, 0.094, 3.64, walnut)
+  board(0, -0.111, 0.1, 4.53, 0.016, 3.6)
+  board(0, -0.15, 0.1, 4.48, 0.063, 3.55, 0x5a4030)
+  assemble("oak-plinth")
+  const trim: { mesh: ReturnType<typeof assemble>; wall: THREE.Object3D }[] = []
+  for (const [name, x, z, angle] of [
+    ["wall_back", 0, -1.59, 0],
+    ["wall_left", -2.16, 0.1, Math.PI / 2],
+    ["wall_right", 2.16, 0.1, -Math.PI / 2],
+    ["rear", 0, REAR_WINDOW_Z, Math.PI],
+  ] as const) {
+    const wall = name === "rear" ? rear : model.getObjectByName(name)
+    if (!wall) continue
+    const span = x ? 3.44 : 4.32
+    const cap = x ? span : span + 0.26
+    board(0, 3.023, -0.05, cap, 0.048, 0.17)
+    board(0, 2.954, 0.012, span, 0.09, 0.049, walnut)
+    board(0, 2.9, 0.023, span, 0.018, 0.041)
+    board(0, 0.058, 0.018, span, 0.116, 0.036, walnut)
+    board(0, 0.121, 0.022, span, 0.016, 0.041)
+    for (const side of [-1, 1]) {
+      board(side * (span / 2 - 0.033), 1.51, 0.013, 0.066, 2.762, 0.033)
+      // Cap the end grain revealed when the adjoining wall retracts.
+      if (name === "rear") board(side * 2.22, 1.5, -0.06, 0.125, 3, 0.126, walnut)
+      else {
+        const edge = x ? 1.75 : 2.28
+        const extra = name === "wall_right" && side > 0 ? 0.04 : 0
+        board(side * (edge + extra), 1.5, -0.06, 0.024, 3, 0.126, walnut)
+      }
+    }
+    if (name === "wall_back" || name === "wall_left") {
+      const [cx, half, sill, head] = x ? [0, 1.49, 0.86, 2.8] : [-0.99, 0.71, 1.28, 2.56]
+      // Close the reveal between the side window's metal frame and the lintel.
+      if (x) board(cx, head - 0.026, -0.04, half * 2, 0.056, 0.08, walnut)
+      for (const side of [-1, 1]) {
+        // Line the full depth of the jambs, visible from the ends of the desk.
+        board(cx + side * half, (head + sill) / 2, -0.061, 0.033, head - sill, 0.125, walnut)
+        board(cx + side * (half + 0.029), (head + sill) / 2, 0.01, 0.062, head - sill, 0.029)
+        board(
+          cx + side * (half + 0.003),
+          (head + sill) / 2,
+          0.024,
+          0.012,
+          head - sill,
+          0.018,
+          walnut,
+        )
+      }
+      if (!x) {
+        board(cx, 1.92, -0.052, 0.029, 1.28, 0.073, 0x563424)
+        board(cx, sill + 0.005, -0.061, half * 2, 0.01, 0.125, walnut)
+      }
+      board(cx, head + 0.022, 0.012, half * 2 + 0.15, 0.054, 0.04)
+      board(cx, head + 0.055, 0.023, half * 2 + 0.18, 0.014, 0.052, walnut)
+      board(cx, sill - 0.058, 0.014, half * 2 + 0.105, 0.055, 0.028)
+    }
+    if (name === "rear") {
+      // Recessed panels below the sill, clear of the projecting print and ink.
+      board(0, 0.408, 0.005, 4.2, 0.558, 0.012, 0xd2aa88)
+      for (let i = -4; i <= 4; i++) board(i * 0.515, 0.408, 0.018, 0.045, 0.558, 0.024)
+      board(0, 0.695, 0.018, span, 0.058, 0.031)
+      board(0, 0.73, 0.026, span, 0.018, 0.062, walnut)
+    }
+    const mesh = assemble(name + "-trim")
+    mesh.position.set(x, 0, z)
+    mesh.rotation.y = angle
+    trim.push({ mesh, wall })
+  }
+  return () => {
+    for (const { mesh, wall } of trim) {
+      mesh.visible = wall.visible
+      if (wall instanceof THREE.Mesh) {
+        mesh.material.opacity = wall.material.opacity
+        mesh.material.transparent = wall.material.transparent
+        mesh.material.depthWrite = wall.material.depthWrite
+      }
+    }
+  }
 }
 
 // Draw the existing accessible controls into the architectural material. There
@@ -1080,8 +1236,8 @@ export async function buildCabinWorld(
     // A flush plaster surround, projecting oak lip and recessed jamb. Each
     // bevel has its own depth while keeping the ink on the same projected grain.
     const outer = [
-      new THREE.Vector3(2.22, 3.15, REAR_WINDOW_Z),
-      new THREE.Vector3(-2.22, 3.15, REAR_WINDOW_Z),
+      new THREE.Vector3(2.22, 3, REAR_WINDOW_Z),
+      new THREE.Vector3(-2.22, 3, REAR_WINDOW_Z),
       new THREE.Vector3(-2.22, 0, REAR_WINDOW_Z),
       new THREE.Vector3(2.22, 0, REAR_WINDOW_Z),
     ]
@@ -1222,6 +1378,38 @@ export async function buildCabinWorld(
     const details = new THREE.Group()
     details.visible = false
     world.add(details)
+    const showJoinery = studyJoinery(model, details, interior)
+    // A depth-only surround stops the lake showing beyond the open cutaway.
+    // Keep the sightlines through the other two windows and the mirrored eye.
+    const border = new THREE.Shape()
+    border.moveTo(-80, -80).lineTo(80, -80).lineTo(80, 80).lineTo(-80, 80).closePath()
+    const opening = new THREE.Path()
+    opening.moveTo(-2.15, 0.1).lineTo(-2.15, 2.95).lineTo(2.15, 2.95).lineTo(2.15, 0.1).closePath()
+    border.holes.push(opening)
+    const surround = new THREE.Mesh(
+      new THREE.ShapeGeometry(border),
+      new THREE.ShaderMaterial({
+        colorWrite: false,
+        side: THREE.BackSide,
+        vertexShader: `
+          varying vec3 point;
+          void main(){
+            point=(modelMatrix*vec4(position,1.)).xyz;
+            gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
+          }`,
+        fragmentShader: `
+          varying vec3 point;
+          ${aperture}
+          void main(){
+            if(cameraPosition.y<0. || throughWindow(point)) discard;
+            gl_FragColor=vec4(0.);
+          }`,
+      }),
+    )
+    surround.name = "lake-window-mask"
+    surround.position.z = REAR_WINDOW_Z + 0.19
+    surround.renderOrder = -1
+    details.add(surround)
     const deskBird = sillBird.clone()
     deskBird.name = "desk-xuanling"
     deskBird.position.set(-0.58, 1.293, -1.64)
@@ -1232,11 +1420,10 @@ export async function buildCabinWorld(
     collection.name = "anime-collection"
     const frieren = animePrint("葬送的芙莉莲", "wall-scroll", 0)
     const eightySix = animePrint("86 · 蕾娜与辛", "wall-scroll", 1)
-    const backHook = new THREE.Group().add(frieren)
+    const backHook = new THREE.Group().add(frieren, dangoFamily())
     const rightHook = new THREE.Group().add(eightySix)
     const liz = animePrint("莉兹与青鸟 · 霙与希美", "shikishi", 0)
     const bloom = animePrint("终将成为你 · 侑与灯子", "shikishi", 1)
-    frieren.position.set(0.055, 1.79, -1.572)
     eightySix.position.set(2.142, 1.73, -0.88)
     eightySix.rotation.y = -Math.PI / 2
     liz.rotation.set(-0.19, -0.29, 0, "YXZ")
@@ -1244,7 +1431,7 @@ export async function buildCabinWorld(
     bloom.rotation.set(-0.19, 0.28, 0, "YXZ")
     bloom.position.set(-0.98, 0.834, -0.645)
     if (deskWall) {
-      collection.add(backHook, rightHook, liz, bloom, konataFigurine(), dangoFamily())
+      collection.add(backHook, rightHook, liz, bloom, konataFigurine())
       details.add(deskBird, collection)
     }
     const sideWall = model.getObjectByName("wall_left")
@@ -1282,10 +1469,11 @@ export async function buildCabinWorld(
         varying vec3 sight;
         void main(){
           vec4 point=modelMatrix*vec4(position,1.);
-          // Project the aperture beyond the birds but inside the desk camera's
-          // 35 m far plane. Rays through the physical mullions stay unchanged.
-          sight=normalize(point.xyz-cameraPosition);
-          gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+34.*sight,1.);
+          // Keep the real aperture's perspective even at grazing angles.
+          // Only its depth moves behind the trees, inside the 35 m far plane.
+          sight=point.xyz-cameraPosition;
+          gl_Position=projectionMatrix*viewMatrix*point;
+          gl_Position.z=gl_Position.w*(-projectionMatrix[2][2]+projectionMatrix[3][2]/34.);
         }`,
         fragmentShader: `
         uniform float seconds, fade, lakeLevel;
@@ -1328,15 +1516,17 @@ export async function buildCabinWorld(
     function resize(w: number, h: number) {
       // Keep the cords below the fixed header and the side print in frame.
       const drop = THREE.MathUtils.clamp((800 - h) * 0.00065, 0, 0.21)
-      backHook.position.y = rightHook.position.y = -drop
+      frieren.position.set(0.055, 1.79 - drop, -1.572)
+      rightHook.position.y = -drop
       rightHook.position.z = -0.44 * THREE.MathUtils.smoothstep(1.3 - w / h, 0, 0.5)
     }
     resize(width, height)
     function update(seconds: number, camera?: THREE.PerspectiveCamera) {
       details.visible = model.visible
       if (!details.visible) return false
-      deskBird.visible = !!deskWall?.visible
-      backHook.visible = !!deskWall?.visible
+      showJoinery()
+      surround.visible = interior.visible
+      backHook.visible = deskBird.visible = !!deskWall?.visible
       rightHook.visible = !!rightWall?.visible
       const deskHop = deskBird.visible && animateDesk(seconds + 2.3)
       if (terrace)
@@ -1355,7 +1545,7 @@ export async function buildCabinWorld(
       }
       return squirrelHop || (deskHop && inView(deskBird, camera))
     }
-    return { resize, update }
+    return { resize, update, deskWall }
   }
   try {
     await Promise.all([
@@ -1450,7 +1640,6 @@ export async function buildCabinWorld(
     homeUniforms.uAmbientBlend.value = Math.min(1, seconds / 1.2)
     waterMaterial.uniforms.seconds.value = seconds
     const entry = homeUniforms.uRiverEntry.value
-    if (camera) flock.update(entry, camera, openingCorner)
     const landscapeBlend =
       riverReady && camera
         ? THREE.MathUtils.smootherstep(
@@ -1474,6 +1663,11 @@ export async function buildCabinWorld(
     // it never fades or swaps materials while viewed from inside the room.
     interior.visible = !camera || camera.position.z <= REAR_WINDOW_Z
     sillBird.visible = interior.visible
+    if (camera) {
+      // Keep the lake flight on the way out, but not on the viewer's side of a cutaway.
+      const lakeWindow = progress >= 0 || interior.visible ? openingCorner : null
+      flock.update(entry, camera, lakeWindow, progress < 0 && !!study?.deskWall?.visible)
+    }
     const watching = camera && seconds > 0 && Math.abs(progress) < 0.18 && pointer.lengthSq() > 0
     if (watching) {
       // Convert the damped pointer to millimetres on the bird's perch.

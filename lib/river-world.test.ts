@@ -8,7 +8,7 @@ import { buildShore, floodplainHeight, RIVER_COLUMNS, riverLevel, spreadBank } f
 import { buildIrises } from "./river-irises"
 import { streamBanks } from "./river-world"
 import { depositAt, valleySite } from "./valley"
-import { mallard, paddle, rainbowTrout } from "./cabin-wildlife"
+import { mallard, paddle, rainbowTrout, riverPool } from "./cabin-wildlife"
 
 test("drainage, sediment transport and bedrock vary through the basin", () => {
   assert.equal(valleySite(14, -43, -0.1, 0).plant, null)
@@ -92,7 +92,7 @@ test("iris roots meet the triangulated bars and leave two open channels at the f
   }
   const light = {
     uWeather: { value: new THREE.Vector3() },
-    uTwilight: { value: new THREE.Vector2() },
+    uTwilight: { value: new THREE.Vector3(0, 0, 1) },
   }
   const { meadow, reeds, rushes, showRushes, showIrises } = await buildIrises(
     { value: 0 },
@@ -189,6 +189,41 @@ test("iris roots meet the triangulated bars and leave two open channels at the f
     wet = below
   }
   assert.equal(channels, 2)
+})
+
+test("pool wildlife follows the light and precipitation without leaving wakes behind", () => {
+  const uTwilight = { value: new THREE.Vector3(0, 0, 1) }
+  const uWeather = { value: new THREE.Vector3() }
+  const pool = riverPool({ value: 4.1 }, { uTwilight, uWeather })
+  const visible = (name: string) => pool.animals.filter((a) => a.name === name && a.visible)
+  pool.update(1000)
+  assert.ok(pool.ducks.every((duck) => duck.visible))
+  assert.equal(visible("rainbow-trout").length, 1)
+  assert.ok(pool.ripples[0].z > 0)
+  assert.equal(visible("bank-fireflies").length, 0)
+  uTwilight.value.y = 1
+  pool.update(1000)
+  assert.equal(visible("bank-fireflies").length, 1)
+  assert.ok(pool.ducks.every((duck) => !duck.visible))
+  assert.ok(pool.wakes.every((wake) => wake.lengthSq() === 0))
+  assert.ok(pool.ripples.every((ring) => ring.z < 0))
+  uWeather.value.set(0.73, 0.55, 0)
+  pool.update(1000)
+  assert.equal(visible("bank-fireflies").length, 0)
+  assert.equal(visible("pond-frog").length, 2)
+  for (const frog of visible("pond-frog")) {
+    const { x, y, z } = frog.position
+    assert.ok(floodplainHeight(x, z) < -0.1)
+    assert.ok(Math.abs(y - riverLevel(z)) < 0.01)
+  }
+  uWeather.value.set(0.53, 0, 1)
+  pool.update(1000)
+  assert.deepEqual(
+    pool.animals.filter((a) => a.visible),
+    pool.ducks,
+  )
+  pool.update(600)
+  assert.ok(pool.animals.every((a) => !a.visible))
 })
 
 test("the pool contains both orbits, with tangent wakes and ripples at water crossings", () => {

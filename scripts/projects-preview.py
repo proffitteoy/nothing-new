@@ -57,7 +57,8 @@ if args.cabin_only:
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, executable_path=args.browser,
                                     args=['--enable-unsafe-swiftshader'])
-        page = browser.new_page(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
+        page = browser.new_page(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce',
+                                timezone_id='Asia/Shanghai')
         page.clock.set_fixed_time("2000-01-01T04:00:00Z")
         page.route('**/*', lambda route: route.continue_() if route.request.url.startswith(
             args.url + '/') else route.abort())
@@ -205,7 +206,8 @@ if args.posters:
         if args.browser: options['executable_path'] = args.browser
         browser = p.chromium.launch(**options)
         for name, width, height in [('day',1430,1000),('detail',1430,1000),('mobile',750,1100)]:
-            page = browser.new_page(viewport={'width':width,'height':height}, device_scale_factor=1)
+            page = browser.new_page(viewport={'width':width,'height':height}, device_scale_factor=1,
+                                    timezone_id='Asia/Shanghai')
             # Day zero is sunny in cabin-weather.ts. Leave animation timing live.
             page.clock.set_fixed_time("2000-01-01T04:00:00Z")
             page_errors = []
@@ -442,7 +444,8 @@ def compare_original_project_camera(browser, page):
     actual = Image.open(capture_canvas(page, 'project-canvas')).convert('RGBA')
     # Compare the direct desktop entry with the shared-scene handoff. Mobile
     # clients intentionally redirect to notes and cannot supply a room reference.
-    reference = browser.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1)
+    reference = browser.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1,
+                                    timezone_id='Asia/Shanghai')
     reference.route('**/api/music?*', music_route)
     reference.route(re.compile(r'.*/(?:anime/latest\.json|api/anime)$'), lambda route: route.fulfill(status=503, json={}))
     original = reference.new_page()
@@ -507,7 +510,8 @@ def return_window(page):
 
 
 def connection_checks(browser):
-    context = browser.new_context(viewport={'width': 1440, 'height': 900}, device_scale_factor=1)
+    context = browser.new_context(viewport={'width': 1440, 'height': 900}, device_scale_factor=1,
+                                  timezone_id='Asia/Shanghai')
     context.add_init_script("""(() => {
         window.worldContexts = new Set();
         const original = HTMLCanvasElement.prototype.getContext;

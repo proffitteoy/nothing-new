@@ -7,7 +7,7 @@ import { outdoorLight, type OutdoorLight } from "./cabin-weather"
 import { buildIrises } from "./river-irises"
 import { woodland, valleySite, canopyShader, stoneShader, rockBelt, depositAt } from "./valley"
 import { spectralParameterAt } from "./spectral-field"
-import { mallard, paddle, rainbowTrout } from "./cabin-wildlife"
+import { riverPool } from "./cabin-wildlife"
 import manifest from "../public/home-river/manifest.json"
 import { compileScene, riverModel, sceneTexture } from "./scene-preload"
 
@@ -604,14 +604,14 @@ export async function buildRiverWorld(
     waterMaterial.uniforms = { ...originalMaterial.uniforms }
     waterMaterial.uniforms.riverEntry = entry
     waterMaterial.uniforms.siltMap = { value: soilHeight }
-    const ducks = [mallard(true), mallard(false)]
-    const wakes = ducks.map((duck) => {
+    const pool = riverPool(time, light)
+    for (const duck of pool.ducks) {
       // A grazing reflection on the feathers carries the silhouette across
       // the shaded bank. The head and back share one material.
       duck.material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, light)
         shader.fragmentShader =
-          "uniform vec2 uTwilight; uniform vec3 uWeather;\n" +
+          "uniform vec3 uTwilight, uWeather;\n" +
           shader.fragmentShader.replace(
             "#include <opaque_fragment>",
             `float rim=smoothstep(.14,.93,dot(normal,vec3(.47,.83,-.31)));
@@ -619,21 +619,18 @@ export async function buildRiverWorld(
              #include <opaque_fragment>`,
           )
       }
-      duck.traverse((part) => {
-        if (part instanceof THREE.Mesh) {
+    }
+    for (const animal of pool.animals) {
+      animal.traverse((part) => {
+        if (part instanceof THREE.Mesh || part instanceof THREE.Points) {
           own(part.geometry)
           own(part.material)
         }
       })
-      root!.add(duck)
-      return new THREE.Vector4()
-    })
-    waterMaterial.uniforms.wakes = { value: wakes }
-    const trout = rainbowTrout(time)
-    own(trout.fish.geometry)
-    own(trout.fish.material)
-    root.add(trout.fish)
-    waterMaterial.uniforms.ripples = { value: trout.ripples }
+      root.add(animal)
+    }
+    waterMaterial.uniforms.wakes = { value: pool.wakes }
+    waterMaterial.uniforms.ripples = { value: pool.ripples }
     const reflectionHeight = { value: 0 }
     waterMaterial.uniforms.reflectionHeight = reflectionHeight
     waterMaterial.vertexShader = `
@@ -683,7 +680,7 @@ export async function buildRiverWorld(
             vec2 side=vec2(-forward.y,forward.x);
             float aft=-dot(offset,forward), across=dot(offset,side);
             float edge=abs(across)-.11-.34*aft;
-            float trail=smoothstep(-.2,.1,aft)*(1.-smoothstep(.15,1.95,aft));
+            float trail=dot(forward,forward)*smoothstep(-.2,.1,aft)*(1.-smoothstep(.15,1.95,aft));
             float ripple=trail*exp(-abs(edge)*12.)*cos(59.*edge-seconds*3.);
             gradient+=.07*ripple*(sign(across)*side+.34*forward);
             crest+=max(0.,ripple);
@@ -1110,18 +1107,14 @@ export async function buildRiverWorld(
         water.updateMatrixWorld()
         if (!root!.visible) return
         sun.color.copy(daylight).lerp(moonlight, uTwilight.value.y)
-        sun.intensity = 3.6 * (1 - 0.78 * uWeather.value.x) * (1 - 0.58 * uTwilight.value.y)
-        hemisphere.intensity = 2.12 * (1 - 0.74 * uTwilight.value.y)
+        sun.intensity =
+          3.6 * uTwilight.value.z * (1 - 0.78 * uWeather.value.x) * (1 - 0.58 * uTwilight.value.y)
+        hemisphere.intensity = 2.12 * uTwilight.value.z * (1 - 0.74 * uTwilight.value.y)
         localCamera.copy(camera.position).sub(entry.value)
         meadow.visible = localCamera.z > 760
         showIrises(localCamera.z)
         reeds.visible = localCamera.z > -225 && localCamera.z < 12
-        trout.fish.visible = localCamera.z > 895
-        if (trout.fish.visible) trout.update()
-        for (const [i, duck] of ducks.entries()) {
-          duck.visible = localCamera.z > 895
-          if (duck.visible) paddle(duck, wakes[i], seconds, i)
-        }
+        pool.update(localCamera.z)
         if (
           localCamera.distanceToSquared(lastTrees) > 2.25 ||
           1 - Math.abs(camera.quaternion.dot(lastTreeLook)) > 0.00005

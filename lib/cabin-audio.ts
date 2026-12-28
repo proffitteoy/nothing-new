@@ -14,9 +14,9 @@ export function cabinAmbience(weather: string, now: number) {
   if (weather === "雪") return "snow"
   if (weather === "小雨") return "drizzle"
   if (weather.endsWith("雨")) return "rain"
-  const local = new Date(now + 8 * 3600000)
-  const hour = local.getUTCHours()
-  const month = local.getUTCMonth()
+  const local = new Date(now)
+  const hour = local.getHours()
+  const month = local.getMonth()
   return month >= 4 && month <= 8 && (hour >= 19 || hour < 5) ? "night" : "leaves"
 }
 

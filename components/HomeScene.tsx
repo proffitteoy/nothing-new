@@ -329,7 +329,7 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
             )}
             {navigation.enabled && navigation.sceneStatus === "ready" && (
               <div className={styles.sceneActions}>
-                <span className={styles.forecast} title="每天北京时间零点更新">
+                <span className={styles.forecast} title="每天按设备当地时间零点更新">
                   <svg
                     viewBox="0 0 84 24"
                     width="84"

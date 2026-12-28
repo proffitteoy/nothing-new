@@ -553,6 +553,33 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       camera.updateMatrixWorld()
       const outdoors = progress >= 0
       if (model) model.visible = !outdoors
+      // Resolve cutaways before positioning the sill animals and window views.
+      let changing = false
+      if (!outdoors) {
+        const wallCamera = camera.position
+        for (const wall of walls) {
+          const outside = wallCamera[wall.axis] * wall.sign > (wall.axis === "x" ? 1.95 : 1.5)
+          const goal = outside ? 0 : 1
+          const previousOpacity = wall.material.opacity
+          const difference = goal - wall.material.opacity
+          wall.material.opacity =
+            isReduced() || windowPhase === "compiled"
+              ? goal
+              : Math.abs(difference) < 0.015
+                ? goal
+                : wall.material.opacity + difference * Math.min(dt * 12, 1)
+          const transparent = wall.material.opacity < 0.995
+          if (wall.material.transparent !== transparent) {
+            wall.material.transparent = transparent
+            wall.material.depthWrite = !transparent
+            wall.material.needsUpdate = true
+          }
+          wall.object.visible = wall.material.opacity > 0.005
+          if (wall.axis === "z") garland.wire.visible = wall.object.visible && !!model?.visible
+          if (wall.material.opacity !== previousOpacity) daylight.shadow.needsUpdate = true
+          changing ||= Math.abs(goal - wall.material.opacity) > 0.005
+        }
+      }
       const pose = world.update(
         navigationRef.current.progress.current,
         visibleTime,
@@ -566,12 +593,13 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         },
       )
       // A 180 ms hop would fit in only three or four idle frames.
-      let changing = Boolean(!isReduced() && pose.hopping)
-      // Beijing time, like the weather calendar. Keep the desk readable even at midnight.
+      changing ||= !isReduced() && pose.hopping
+      // The room and both views through the glass share the visitor's clock.
       const light = 1 - pose.twilight.y
       const dusk = pose.twilight.x
+      const irradiance = pose.twilight.z
       const inside = THREE.MathUtils.smoothstep(-navigationRef.current.progress.current, 0.07, 0.83)
-      const sun = light * (1 - pose.shade)
+      const sun = light * irradiance * (1 - pose.shade)
       sunWash.value = inside * sun
       daylight.color
         .copy(daylightColor)
@@ -581,14 +609,15 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const dark = inside * (1 - light)
       const lights = inside * Math.max(1 - light, dusk * 0.56, pose.shade * 0.32)
       garland.update(lights, canvas!.height)
-      // Match the cool plaster to the moonlight without dimming the lamp or the displays.
+      // Keep the desk lamp and the displays independent of the sky.
       nightMix.value.set(
-        0.625 * dark,
+        dark,
         0.176 * dark,
         0.26 * dark,
         pad.current?.open ? Math.max(dark, pose.shade * 0.45) : 0,
       )
-      daylight.intensity = sunIntensity * (1 - 0.74 * pose.shade) * (0.139 + 0.861 * light)
+      daylight.intensity =
+        sunIntensity * irradiance * (1 - 0.74 * pose.shade) * (0.139 + 0.861 * light)
       scene.environmentIntensity = 0.42 - inside * (0.13 + 0.05 * pose.shade * light) - dark * 0.188
       if (canvas!.dataset.weather !== pose.weather) {
         canvas!.dataset.weather = pose.weather
@@ -621,31 +650,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           finishInspection()
           daylight.shadow.needsUpdate = true
           update()
-        }
-      }
-      if (!outdoors) {
-        const wallCamera = camera.position
-        for (const wall of walls) {
-          const outside = wallCamera[wall.axis] * wall.sign > (wall.axis === "x" ? 1.95 : 1.5)
-          const goal = outside ? 0 : 1
-          const previousOpacity = wall.material.opacity
-          const difference = goal - wall.material.opacity
-          wall.material.opacity =
-            isReduced() || windowPhase === "compiled"
-              ? goal
-              : Math.abs(difference) < 0.015
-                ? goal
-                : wall.material.opacity + difference * Math.min(dt * 12, 1)
-          const transparent = wall.material.opacity < 0.995
-          if (wall.material.transparent !== transparent) {
-            wall.material.transparent = transparent
-            wall.material.depthWrite = !transparent
-            wall.material.needsUpdate = true
-          }
-          wall.object.visible = wall.material.opacity > 0.005
-          if (wall.axis === "z") garland.wire.visible = wall.object.visible && !!model?.visible
-          if (wall.material.opacity !== previousOpacity) daylight.shadow.needsUpdate = true
-          changing ||= Math.abs(goal - wall.material.opacity) > 0.005
         }
       }
       const selection = latest.current.paused ? null : highlighted
@@ -1313,6 +1317,25 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             if (mat.name === "desk_lamp_arm_01_light") bulb = mat
             if (mat.aoMap) mat.aoMapIntensity = 1.35
             if (mat.emissiveMap) mat.emissiveIntensity = 0.42
+            if (mat.aoMap && ["competitions", "topp", "iris"].includes(object.parent?.name ?? "")) {
+              // The LCDs use their own unlit material. Soft light from the
+              // desk window picks out the vents and hinge on the dark cases.
+              mat.aoMapIntensity = 0.85
+              mat.onBeforeCompile = (shader) => {
+                shader.uniforms.nightMix = nightMix
+                shader.fragmentShader =
+                  "uniform vec4 nightMix;\n" +
+                  shader.fragmentShader.replace(
+                    "#include <opaque_fragment>",
+                    `vec3 nWorld=inverseTransformDirection(normal,viewMatrix);
+                  float back=smoothstep(.05,.94,-nWorld.z+.35*nWorld.y);
+                  float edge=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+                  float skylight=(.022*back+.036*edge*edge)*(1.-.64*nightMix.x);
+                  outgoingLight+=skylight*vec3(.82,.93,1.)*ambientOcclusion;
+                  #include <opaque_fragment>`,
+                  )
+              }
+            }
             if (mat.name === "Pale oak floor") {
               mat.color.set(0xc3a784)
               mat.aoMap = floorOcclusion(object)
@@ -1330,8 +1353,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
                 shader.fragmentShader = shader.fragmentShader.replace(
                   "#include <opaque_fragment>",
                   `vec3 wallPoint=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
-                    // Omit the two sky boards and the end of the 7 m back wall
-                    // that would otherwise project across the open side window.
+                    // Omit the two baked sky boards behind the live views.
                     if(wallPoint.z < -1.74 || wallPoint.x < -2.32) discard;
                     float dx=abs(abs(wallPoint.x)-2.16);
                     float dz=min(abs(wallPoint.z-1.85),abs(wallPoint.z+1.59));
@@ -1349,7 +1371,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
                     float plaster=step(wallPoint.z,-1.575)*(1.-smoothstep(.12,.7,wallPoint.x));
                     outgoingLight+=sunWash*plaster*stripes*(.12+.3*leaf)*vec3(1.,.66,.29);
                     // Moonlit plaster, warm bounce off the desk and the cold spill behind the screens.
-                    outgoingLight*=1.-nightMix.x*vec3(.87,.53,.03);
+                    outgoingLight*=1.-.625*nightMix.x*vec3(.87,.53,.03);
                     if(wallPoint.z < -1.49){
                       vec2 lamp=wallPoint.xy-vec2(-1.15,.91);
                       vec2 screens=wallPoint.xy-vec2(.05,1.03);

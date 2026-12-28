@@ -1874,6 +1874,145 @@ export function rainbowTrout(seconds: { value: number }) {
   }
 }
 
+// A folded hind leg, webbed toes and gold-rimmed eyes above a notched lily pad.
+function pondFrog() {
+  const { part, joint, profile } = animalParts()
+  const leaf = new THREE.CylinderGeometry(1, 0.96, 1, 36, 1, false, 0.17, 2 * Math.PI - 0.34)
+  const rim = leaf.getAttribute("position")
+  for (let i = 0; i < rim.count; i++) {
+    const angle = Math.atan2(rim.getX(i), rim.getZ(i))
+    const radius = Math.hypot(rim.getX(i), rim.getZ(i))
+    rim.setY(i, rim.getY(i) + radius * (0.6 + 0.48 * Math.sin(angle * 5)))
+  }
+  leaf.computeVertexNormals()
+  part(0x598947, 0, 0, 0, 156, 7, 142, 0, leaf)
+  const green = leaf.getAttribute("color")
+  for (let i = 0; i < rim.count; i++) {
+    const edge = Math.hypot(rim.getX(i), rim.getZ(i)) > 90
+    const tint = edge ? 1 + 0.25 * Math.sin(i * 1.71) : 0.43
+    green.setXYZ(i, green.getX(i) * tint, green.getY(i) * tint, green.getZ(i) * tint)
+  }
+  for (let i = 0; i < 11; i++) {
+    const angle = 0.34 + i * 0.56
+    const vein = new THREE.SphereGeometry(1, 6, 4).scale(1.8, 1.5, 64).rotateY(angle)
+    part(0x91ac55, 70 * Math.sin(angle), 8, 70 * Math.cos(angle), 1, 1, 1, 0, vein)
+  }
+  profile(
+    [
+      [-78, 24, 25, 1],
+      [-63, 14, 45, 25],
+      [-28, 6, 64, 41],
+      [18, 10, 82, 48],
+      [51, 24, 84, 44],
+      [76, 42, 66, 31],
+      [85, 51, 54, 1],
+    ],
+    0x75ac38,
+    0xffedab,
+  )
+  for (const side of [-1, 1]) {
+    part(0x497c32, -41, 33, side * 43, 43, 23, 23, 0.35)
+    part(0x78ab36, -48, 16, side * 55, 40, 10, 12, -0.12)
+    part(0x91c74a, 27, 28, side * 39, 30, 10, 11, -0.9)
+    for (let toe = -1; toe <= 1; toe++) {
+      const finger = new THREE.SphereGeometry(1, 8, 5).scale(17, 3, 3).rotateY(toe * 0.45)
+      part(0xe2ba52, 55, 10, side * 45 - toe * 6, 1, 1, 1, 0, finger)
+      part(0xffd572, 70, 10, side * 45 - toe * 13, 5, 4, 5)
+    }
+    part(0x34572d, 23, 55, side * 43, 35, 7, 7, 0.25)
+    part(0x86b841, 46, 75, side * 31, 22, 24, 19)
+    part(0xffcb62, 56, 78, side * 41, 14, 15, 12)
+    part(0x151f13, 61, 79, side * 46, 12, 6, 9)
+    part(0xffffe8, 66, 83, side * 50, 3, 3, 3)
+    part(0x304321, 76, 61, side * 22, 3, 2, 3)
+  }
+  const frog = joint()
+  frog.name = "pond-frog"
+  return frog
+}
+
+export function riverPool(time: { value: number }, light: OutdoorLight) {
+  const ducks = [mallard(true), mallard(false)]
+  const wakes = ducks.map(() => new THREE.Vector4())
+  const trout = rainbowTrout(time)
+  const frog = pondFrog()
+  const frogs = [frog, frog.clone()]
+  for (const [i, animal] of frogs.entries()) {
+    const z = i ? 1007.68 : 1006.1
+    animal.position.set(i ? -76.75 : -73.62, riverLevel(z) + 0.003, z)
+    animal.scale.setScalar(i ? 0.00122 : 0.00144)
+    animal.rotation.y = i ? 0.65 : 2.3
+  }
+  // One draw for both banks. Pulse and drift use the same pausable clock as the water.
+  const points = []
+  for (let i = 0; i < 58; i++) {
+    const z = 1004.3 + 12 * ((i * 0.618034) % 1)
+    points.push(
+      -75 + (i % 2 ? -1 : 1) * (2 + 2 * Math.sin(i * 5) ** 2),
+      riverLevel(z) + 0.54 + 1.13 * Math.sin(i * 3.72) ** 2,
+      z,
+    )
+  }
+  const fireflies = new THREE.Points(
+    new THREE.BufferGeometry().setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(points, 3),
+    ),
+    new THREE.ShaderMaterial({
+      uniforms: { seconds: time, ...light },
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      vertexShader: `
+        uniform float seconds;
+        uniform vec3 uTwilight;
+        varying float pulse;
+        void main(){
+          float phase=position.z*13.+position.x;
+          float t=seconds*(.7+.24*sin(phase))+phase;
+          vec3 p=position+vec3(.42*sin(t),.19*cos(t*1.67),.28*cos(t));
+          vec4 eye=modelViewMatrix*vec4(p,1.);
+          pulse=smoothstep(.1,.86,uTwilight.y)*(.12+.88*pow(.5+.5*cos(2.7*t),3.));
+          gl_PointSize=clamp((135.+120.*pulse)/max(1.,-eye.z),2.,44.);
+          gl_Position=projectionMatrix*eye;
+        }`,
+      fragmentShader: `
+        varying float pulse;
+        void main(){
+          vec2 p=gl_PointCoord-.5;
+          float r=dot(p,p);
+          vec3 glow=vec3(.76,1.,.14)*.4*exp(-26.*r)+vec3(1.,.94,.53)*exp(-460.*r);
+          gl_FragColor=vec4(glow,pulse);
+        }`,
+    }),
+  )
+  fireflies.name = "bank-fireflies"
+  return {
+    animals: [...ducks, trout.fish, ...frogs, fireflies],
+    ducks,
+    wakes,
+    ripples: trout.ripples,
+    update(z: number) {
+      const near = z > 895
+      const night = light.uTwilight.value.y
+      const { y: rain, z: snow } = light.uWeather.value
+      fireflies.visible = near && night > 0.1 && rain < 0.1 && snow < 0.1
+      for (const [i, animal] of frogs.entries()) {
+        animal.visible = near && rain > 0.1
+        if (animal.visible) animal.rotation.z = 0.018 * Math.sin(time.value * 2.3 + i * 4)
+      }
+      trout.fish.visible = near && night < 0.75 && snow < 0.1
+      if (trout.fish.visible) trout.update()
+      else for (const ring of trout.ripples) ring.z = -1
+      for (const [i, duck] of ducks.entries()) {
+        duck.visible = near && rain < 0.5 && (night < 0.7 || snow > 0.1)
+        if (duck.visible) paddle(duck, wakes[i], time.value, i)
+        else wakes[i].set(0, 0, 0, 0)
+      }
+    },
+  }
+}
+
 // Birds face +Z. Span, camber and chord of each wing section.
 function flyingBirds(time: { value: number }, swallow: boolean) {
   const positions: number[] = [],
@@ -2275,7 +2414,15 @@ export function flights(world: THREE.Group, time: { value: number }, light?: Out
   }
   function flutter(x: number, y: number, z: number, r: number, phase: number, size: number) {
     // Monarchs settle below the sill and among the reeds before dark.
-    const rest = THREE.MathUtils.smoothstep(light?.uTwilight.value.y ?? 0, 0.05, 0.68)
+    const rest = THREE.MathUtils.smoothstep(
+      Math.max(
+        light?.uTwilight.value.y ?? 0,
+        3 * (light?.uWeather.value.y ?? 0),
+        light?.uWeather.value.z ?? 0,
+      ),
+      0.05,
+      0.68,
+    )
     if (rest === 1) return
     const cycle = 1.43 * time.value + phase
     const a = 1.74 * time.value + phase + 0.61 * Math.sin(cycle)
@@ -2302,12 +2449,21 @@ export function flights(world: THREE.Group, time: { value: number }, light?: Out
     [-71, 1025, 6],
   ]
   return {
-    update(entry: THREE.Vector3, camera: THREE.PerspectiveCamera, opening: THREE.Vector3) {
+    update(
+      entry: THREE.Vector3,
+      camera: THREE.PerspectiveCamera,
+      opening: THREE.Vector3 | null,
+      deskWindow = false,
+    ) {
       for (const mesh of groups) mesh.count = 0
+      if (light && (light.uTwilight.value.y >= 0.7 || light.uWeather.value.y > 0.8)) {
+        for (const mesh of groups) mesh.visible = false
+        return
+      }
       const z = camera.position.z
       if (z < 16) {
-        flutter(0.57 * opening.x, opening.y + 0.23, 2.39, 0.29 * opening.x, 0.65, 1)
-        flutter(-1.31, 1.69, -2.06, 0.29, 2.7, 0.88)
+        if (opening) flutter(0.57 * opening.x, opening.y + 0.23, 2.39, 0.29 * opening.x, 0.65, 1)
+        if (deskWindow) flutter(-1.31, 1.69, -2.06, 0.29, 2.7, 0.88)
         skim(0.8, 2.32, 8.5, 6.7, 0.83)
         skim(-0.9, 1.89, -6.7, 5.2, 2.34)
         // A smaller flock wheels around the house, crossing all three openings.
