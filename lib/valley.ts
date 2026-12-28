@@ -44,10 +44,10 @@ const step = THREE.MathUtils.smoothstep
 // warmer accent on the exposed tips. The atlas supplies the silhouette.
 export const canopyShader = `
   vec3 canopy(float light,float warmth){
-    vec3 shade=mix(vec3(.007,.031,.072),vec3(.013,.114,.106),smoothstep(.13,.47,light));
-    vec3 leaf=mix(vec3(.042,.236,.117),vec3(.29,.482,.061),warmth);
-    vec3 paint=mix(shade,leaf,smoothstep(.39,.73,light));
-    return mix(paint,vec3(.65,.78,.144),smoothstep(.72,1.02,light)*(.25+.75*warmth));
+    vec3 shade=mix(vec3(.012,.05,.116),vec3(.017,.184,.167),smoothstep(.13,.47,light));
+    vec3 leaf=mix(vec3(.054,.296,.151),vec3(.36,.563,.069),warmth);
+    vec3 paint=mix(shade,leaf,smoothstep(.44,.69,light));
+    return mix(paint,vec3(.63,.742,.125),smoothstep(.71,.94,light)*(.24+.76*warmth));
   }
 `
 
@@ -70,18 +70,18 @@ export const stoneShader = `
     return washAt(.41*p)+.42*washAt(band*vec2(.92,2.37))-.71;
   }
   vec3 turfPaint(float light){
-    vec3 turf=mix(vec3(.015,.078,.089),vec3(.065,.216,.096),smoothstep(.09,.48,light));
-    return mix(turf,vec3(.322,.464,.075),smoothstep(.53,.87,light));
+    vec3 turf=mix(vec3(.019,.128,.15),vec3(.091,.29,.105),smoothstep(.09,.48,light));
+    return mix(turf,vec3(.356,.557,.085),smoothstep(.55,.78,light));
   }
   vec3 stonePaint(vec3 n,vec3 tint,float wash,float level){
     float light=dot(n,normalize(vec3(-1.22,.94,-.52)))+.33*wash;
     vec3 rock=mix(vec3(.055,.12,.218),vec3(.218,.316,.435),smoothstep(-.18,.15,light));
     rock=mix(rock,vec3(.451,.49,.505),smoothstep(.34,.53,light));
-    rock=mix(rock,vec3(.71,.672,.524),smoothstep(.65,.86,light));
+    rock=mix(rock,vec3(.79,.732,.576),smoothstep(.65,.81,light));
     rock*=mix(vec3(.63),vec3(1.15),smoothstep(vec3(.04),vec3(.39),tint));
-    float moss=smoothstep(.41,.86,n.y)*smoothstep(.08,.37,wash)*smoothstep(.05,.42,level);
-    rock=mix(rock,vec3(.14,.26,.056),moss*.86);
-    return rock*mix(vec3(.17,.32,.43),vec3(1.),smoothstep(.035,.48,level+.13*wash));
+    float moss=smoothstep(.52,.89,n.y)*smoothstep(.16,.39,wash)*smoothstep(.05,.42,level);
+    rock=mix(rock,vec3(.27,.46,.102),moss*.8);
+    return rock*mix(vec3(.36,.58,.72),vec3(1.),smoothstep(.015,.29,level+.064*wash));
   }
 `
 
@@ -640,7 +640,7 @@ export function woodland(
           col*=mix(vec3(1.),vec3(.49,.62,.77),uWeather.x);
           float haze=.72*(1.-exp(-d*${cabin ? ".005" : ".00165"}));
           ${!cabin && !islandRadius ? "haze=mix(haze,.82,smoothstep(145.,415.,d));" : ""}
-          col=mix(col,vec3(.063,.173,.334),haze);
+          col=mix(col,vec3(.129,.335,.594),haze);
           return col;
         }`,
       time,

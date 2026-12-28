@@ -432,14 +432,23 @@ function createWindowInk(reference: THREE.PerspectiveCamera, invalidate: () => v
 function fittings(parts: [number, THREE.BufferGeometry][]) {
   const pieces = parts.map(([tint, geometry]) => {
     const color = new THREE.Color(tint)
-    const count = geometry.getAttribute("position").count
-    const rgb = new Float32Array(count * 3)
-    for (let i = 0; i < count; i++) color.toArray(rgb, i * 3)
+    // Bake the small bevels into the painted colours. The window is lit
+    // even before the study's environment map or shadow pass exists.
+    const normal = geometry.getAttribute("normal")
+    const rgb = new Float32Array(normal.count * 3)
+    const shade = new THREE.Color()
+    for (let i = 0; i < normal.count; i++) {
+      const light = 0.86 + 0.36 * normal.getY(i) - 0.22 * normal.getX(i)
+      shade
+        .copy(color)
+        .multiplyScalar(light)
+        .toArray(rgb, i * 3)
+    }
     return geometry.setAttribute("color", new THREE.BufferAttribute(rgb, 3))
   })
   return new THREE.Mesh(
     mergeGeometries(pieces),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.18 }),
+    new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
   )
 }
 
