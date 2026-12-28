@@ -9,7 +9,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from "react"
 import { usePathname, useRouter } from "next/navigation"
@@ -18,13 +17,17 @@ import {
   HOME_UI_END,
   homeProjectProgress,
   homeProjectScroll,
-  isMobileHomeClient,
   LAKE_LOADING_LIMIT,
   LAKE_SCREENS,
 } from "../lib/home-scene"
 import { roomModel, preloadRoomLight } from "../lib/scene-preload"
 import type { RoomTarget } from "../app/projects/projects"
-import { HomeProjectContext, type Mode, type SceneStatus } from "./HomeProjectContext"
+import {
+  HomeProjectContext,
+  useHomeDevice,
+  type Mode,
+  type SceneStatus,
+} from "./HomeProjectContext"
 
 const UnifiedScene = dynamic(
   () => import("../app/projects/RoomScene").then((module) => module.UnifiedScene),
@@ -36,19 +39,28 @@ const RoomDetail = dynamic(
 )
 
 type Stage = "window" | "room" | "landscape" | "transition"
-const subscribe = () => () => {}
-const capable = () => !isMobileHomeClient()
 const smooth = (value: number) => {
   const t = Math.max(0, Math.min(1, value))
   return t * t * (3 - 2 * t)
 }
 
 // The shared layout owns one renderer, scene and camera across both URLs.
-export default function HomeProjectNavigator({ children }: { children: ReactNode }) {
+export default function HomeProjectNavigator({
+  children,
+  blogHref,
+}: {
+  children: ReactNode
+  blogHref: string
+}) {
   const pathname = usePathname(),
     router = useRouter()
-  const desktop = useSyncExternalStore(subscribe, capable, () => false)
-  const active = desktop && (pathname === "/" || pathname === "/projects")
+  const device = useHomeDevice()
+  const sceneRoute = pathname === "/" || pathname === "/projects"
+  const active = device === "desktop" && sceneRoute
+  const redirect = device === "mobile" && sceneRoute
+  useEffect(() => {
+    if (redirect) location.replace("/blog")
+  }, [redirect])
   const progress = useRef(pathname === "/projects" ? -1 : 0)
   const modeRef = useRef<Mode>("narrative")
   const [mode, updateMode] = useState<Mode>("narrative")
@@ -564,6 +576,18 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     ],
   )
 
+  if (redirect) {
+    return (
+      <main
+        aria-label="阿の宝藏之地"
+        className="min-h-dvh grid place-content-center gap-6 text-center"
+      >
+        <h1>阿の宝藏之地</h1>
+        <Link href={blogHref}>进入笔记</Link>
+        <Link href="/about">关于</Link>
+      </main>
+    )
+  }
   return (
     <HomeProjectContext.Provider value={value}>
       {active ? (

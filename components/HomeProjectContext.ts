@@ -1,7 +1,14 @@
 "use client"
 
-import { createContext, useContext } from "react"
+import { createContext, useContext, useSyncExternalStore } from "react"
 import type { RoomTarget } from "../app/projects/projects"
+import { isMobileHomeClient } from "../lib/home-scene"
+
+const subscribe = () => () => {}
+const clientDevice = () => (isMobileHomeClient() ? "mobile" : "desktop")
+export function useHomeDevice() {
+  return useSyncExternalStore<"mobile" | "desktop" | null>(subscribe, clientDevice, () => null)
+}
 
 // Navigation owns the state. Lazy scene and panel chunks only consume it.
 export type Mode = "narrative" | "free" | "returning"

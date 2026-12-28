@@ -109,7 +109,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               data-scroll-root
               data-site-ui
             >
-              <HomeProjectNavigator>{children}</HomeProjectNavigator>
+              <HomeProjectNavigator blogHref={blogHref}>{children}</HomeProjectNavigator>
             </div>
 
             <div className="md:hidden block" data-site-ui>

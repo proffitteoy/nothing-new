@@ -253,12 +253,14 @@ test("the pre-hydration guard redirects both scenes for touch iPads and keeps de
       ["Googlebot", true, false],
     ] as const) {
       const redirects: string[] = []
+      const dataset: DOMStringMap = {}
       runInNewContext(guard, {
         location: { pathname, replace: (href: string) => redirects.push(href) },
         navigator: { userAgent, maxTouchPoints },
         matchMedia: () => ({ matches: coarse }),
-        document: { documentElement: { dataset: {} } },
+        document: { documentElement: { dataset } },
       })
+      assert.equal(dataset.homeDevice === "mobile", mobile, `${pathname}: ${userAgent}`)
       const scene = pathname === "/" || pathname === "/projects"
       assert.deepEqual(redirects, scene && mobile ? ["/blog"] : [], `${pathname}: ${userAgent}`)
     }

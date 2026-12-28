@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import dynamic from "next/dynamic"
-import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react"
+import { useState, useEffect, useLayoutEffect, useRef } from "react"
 import { usePathname } from "next/navigation"
 import { pagePaletteForPath } from "../lib/site-palette"
 import contours from "../data/opening-contours.json"
@@ -19,12 +19,10 @@ import { navigationLinks, resolveNavigationHref, siteConfig } from "../siteConfi
 import styles from "./Navbar.module.css"
 import EulerBridgeMark from "./EulerBridgeMark"
 import { Menu, Monitor, Search, X } from "lucide-react"
-import { isMobileHomeClient } from "../lib/home-scene"
+import { useHomeDevice } from "./HomeProjectContext"
 import { isCompositionKey } from "../lib/search"
 
 const SiteSearch = dynamic(() => import("./SiteSearch"), { ssr: false })
-const subscribe = () => () => {}
-const clientDevice = () => (isMobileHomeClient() ? "mobile" : "desktop")
 
 const getMobileDragConstraints = (inRoom: boolean) => {
   if (typeof window === "undefined") return { top: 0, bottom: 0 }
@@ -49,11 +47,7 @@ function PageNavbar({ blogHref, pathname }: { blogHref: string; pathname: string
       return true
     }
   })
-  const device = useSyncExternalStore<"mobile" | "desktop" | null>(
-    subscribe,
-    clientDevice,
-    () => null,
-  )
+  const device = useHomeDevice()
   const mobileDevice = device === "mobile"
   const inRoom = pathname === "/projects"
   const reducedMotion = useReducedMotion()
