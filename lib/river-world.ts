@@ -588,7 +588,7 @@ export async function buildRiverWorld(
             float damp=1.-smoothstep(.02,.26,above+.12*brush+.17*chips);
             paint=mix(paint,vec3(.035,.109,.11)*(.81+grain),.63*damp);
             shade=clamp(shade*(1.37-.58*grain),0.,1.);
-            diffuseColor.rgb=paint*(.53+.47*vRiverSky)*mix(vec3(1.),vec3(.14,.27,.48),shade);`,
+            diffuseColor.rgb=paint*(.56+.44*vRiverSky)*mix(vec3(1.),vec3(.25,.43,.68),shade);`,
           )
         }
         materials.set(key, material)

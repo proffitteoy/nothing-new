@@ -60,10 +60,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               // Native links in the server HTML work even while React is downloading.
               if (location.pathname === '/') {
                 document.documentElement.dataset.startupPhase = 'loading';
-                window.setTimeout(function () {
-                  if (!document.querySelector('[data-opening-mode]')) revealSite();
-                }, 1500);
-                window.setTimeout(revealSite, 4750);
+                window.setTimeout(revealSite, 3000);
               } else revealSite();
             `,
           }}

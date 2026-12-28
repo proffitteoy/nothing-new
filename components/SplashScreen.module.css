@@ -4,7 +4,7 @@
   z-index: 100000;
   overflow: hidden;
   color: var(--journal-lake);
-  --outro-duration: 1550ms;
+  --outro-duration: 320ms;
 }
 .opening:not([data-opening-mode]) {
   background: var(--journal-canvas);
@@ -84,9 +84,6 @@
 :global(html[data-startup-phase="exiting"]) .lines {
   animation: lines var(--outro-duration) ease-out both;
 }
-.opening[data-opening-mode="static"] {
-  --outro-duration: 150ms;
-}
 @keyframes draw {
   to {
     stroke-dashoffset: 0;
@@ -116,9 +113,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .opening {
-    --outro-duration: 150ms;
-  }
   .opening .ink path {
     animation: none !important;
     stroke-dashoffset: 0 !important;

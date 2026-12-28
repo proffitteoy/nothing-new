@@ -118,9 +118,6 @@ void main(){
   // One fixed panorama from the first frame, rather than a rectangular
   // original image that changes into its extension as scrolling starts.
   vec3 exterior=texture(uPanorama,vec2(panoramaUv.x,1.-panoramaUv.y)).rgb;
-  // Fold the yellow foliage at the painted waterline into the distant grove.
-  float grove=rise(.53,.617,p.y)*(1.-rise(.635,.7,p.y))*rise(.04,.32,exterior.g-exterior.b);
-  exterior=mix(exterior,vec3(.156,.36,.371),.74*grove);
   float coverage=skyCoverage(p)*uAmbientBlend
     *rise(0.,.12,p.x)*(1.-rise(.88,1.,p.x))
     *rise(0.,.08,p.y)*(1.-rise(.85,1.,p.y));

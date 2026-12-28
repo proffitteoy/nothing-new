@@ -300,17 +300,13 @@ test("opening follows the scroll viewport projection and releases its resize obs
   assert.equal(h.isObservingViewport(), false)
 })
 
-test("home keeps the complete 2.4s presentation even when ready immediately", async () => {
+test("a rendered window starts its reveal immediately without a minimum delay", async () => {
   const h = await startup()
-  await h.advance(849)
-  assert.equal(h.dataset.startupPhase, "loading")
-  await h.advance(850)
   assert.equal(h.dataset.startupPhase, "exiting")
   assert.equal(h.ui.inert, true)
+  await h.advance(319)
   assert.equal(h.classes.has("splash-seen"), false)
-  await h.advance(2399)
-  assert.equal(h.classes.has("splash-seen"), false)
-  await h.advance(2400)
+  await h.advance(320)
   assert.equal(h.dataset.startupPhase, "ready")
   assert.equal(h.ui.inert, false)
   assert.equal(h.marks.filter((mark) => mark.name === "site:ready").length, 1)
@@ -322,7 +318,7 @@ test("home waits for usable artwork independently of stalled background preloads
   await h.advance(2000)
   assert.equal(h.dataset.startupPhase, "loading")
   h.settleArtwork()
-  assert.equal(h.dataset.startupPhase, "exiting", "poster readiness wakes the opening immediately")
+  assert.equal(h.dataset.startupPhase, "exiting", "first draw wakes the opening immediately")
   await h.advance(3600)
   assert.equal(h.dataset.startupPhase, "ready")
   h.cleanup()
@@ -336,29 +332,23 @@ test("failed artwork exposes retry as soon as the normal opening ends", async ()
   h.cleanup()
 })
 
-test("pending artwork fails open by 4.75s", async () => {
-  const h = await startup({ artwork: "loading" })
-  await h.advance(3199)
-  assert.equal(h.dataset.startupPhase, "loading")
-  await h.advance(3200)
-  assert.equal(h.dataset.startupPhase, "exiting")
-  await h.advance(4750)
-  assert.equal(h.dataset.startupPhase, "ready")
-  assert.equal(h.timers.size, 0)
-  h.cleanup()
-})
-
-test("a missing SVG cannot prevent the independent 4.75s fail-open", async () => {
-  const h = await startup({ missingSvg: true })
-  await h.advance(4750)
-  assert.equal(h.dataset.startupPhase, "ready")
-  assert.equal(h.frames.size, 0)
-  assert.equal(h.timers.size, 0)
-  h.cleanup()
+test("the layout watchdog can unlock a stalled scene or a missing SVG", async () => {
+  for (const missingSvg of [false, true]) {
+    const h = await startup({ artwork: "loading", missingSvg })
+    await h.advance(2900)
+    assert.equal(h.dataset.startupPhase, "loading")
+    assert.equal(h.timers.size, 0, "one deadline belongs to the layout")
+    h.dataset.startupPhase = "ready"
+    h.listeners.get("site-startup-phase")?.()
+    assert.equal(h.classes.has("splash-seen"), true)
+    assert.equal(h.frames.size, 0)
+    assert.equal(h.listeners.size, 0)
+    h.cleanup()
+  }
 })
 
 test("skip works on the first frame and midway through the crossfade", async () => {
-  for (const at of [0, 1800]) {
+  for (const at of [0, 160]) {
     const h = await startup({ artwork: at ? "ready" : "loading" })
     await h.advance(at)
     h.skip()
@@ -373,13 +363,11 @@ test("skip works on the first frame and midway through the crossfade", async () 
   }
 })
 
-test("reduced motion and Save-Data use a static plate and 150ms fade", async () => {
+test("reduced motion and Save-Data release immediately on the first frame", async () => {
   for (const option of [{ reduced: true }, { saveData: true }]) {
     const h = await startup(option)
     await h.advance(0)
     assert.equal(h.states[1], "static")
-    assert.equal(h.dataset.startupPhase, "exiting")
-    await h.advance(150)
     assert.equal(h.dataset.startupPhase, "ready")
     h.cleanup()
   }
@@ -447,7 +435,6 @@ test("the pre-hydration watchdog releases input even if the crossfade is interru
       timers: (() => void)[] = []
     const dataset: Record<string, string> = {}
     const ui = { inert: true, removeAttribute() {} }
-    let openingMounted = true
     runInNewContext(bootstrap, {
       document: {
         documentElement: {
@@ -458,13 +445,12 @@ test("the pre-hydration watchdog releases input even if the crossfade is interru
           },
         },
         querySelectorAll: () => [ui],
-        querySelector: () => (openingMounted ? {} : null),
       },
       location: { pathname },
       Event,
       window: {
         setTimeout: (fn: () => void, delay: number) => {
-          assert.equal(delay, [1500, 4750][timers.length])
+          assert.equal(delay, 3000)
           timers.push(fn)
         },
         dispatchEvent: (event: Event) => events.push(event.type),
@@ -472,9 +458,8 @@ test("the pre-hydration watchdog releases input even if the crossfade is interru
     })
     assert.equal(dataset.startupEntry, pathname === "/" ? "home" : "page")
     if (pathname === "/") {
-      timers[0]()
+      assert.equal(timers.length, 1)
       assert.equal(classes.has("splash-seen"), false)
-      openingMounted = false
       timers[0]()
       assert.ok(classes.has("splash-seen"))
       timers.at(-1)!()
@@ -491,7 +476,7 @@ test("the pre-hydration watchdog releases input even if the crossfade is interru
   assert.match(layout, /not\(\[data-startup-phase="exiting"\]\)/)
 })
 
-test("poster readiness requires both decoded images, or an actually drawn 3D scene", async () => {
+test("only a failed scene admits the static fallback and its decode retry", async () => {
   const source = readFileSync(new URL("./HomeScenePoster.tsx", import.meta.url), "utf8")
   const code = ts.transpileModule(source, {
     compilerOptions: {
@@ -556,18 +541,16 @@ test("poster readiness requires both decoded images, or an actually drawn 3D sce
     return exports.default!()
   }
   assert.equal(render().props["data-home-artwork"], "loading")
+  assert.equal(render().props["data-home-artwork-kind"], "scene")
+  assert.equal(effects[0](), undefined, "a pending scene never starts a poster decode")
+  sceneStatus = "error"
+  assert.equal(render().props["data-home-artwork-kind"], "static-fallback")
   let cleanup = effects[0]()
   first.resolve()
   await flush()
   assert.equal(render().props["data-home-artwork"], "loading")
   second.resolve()
   await flush()
-  assert.equal(
-    render().props["data-home-artwork"],
-    "ready",
-    "a decoded poster can cover a slow renderer",
-  )
-  sceneStatus = "error"
   assert.equal(
     render().props["data-home-artwork"],
     "ready",
@@ -599,6 +582,7 @@ test("poster readiness requires both decoded images, or an actually drawn 3D sce
   sceneStatus = "ready"
   assert.equal(render().props["data-home-artwork"], "ready")
   assert.equal(render().props.hidden, true)
+  assert.equal(effects[0](), undefined)
 })
 
 test("late artwork events cannot restart an interrupted opening", async () => {

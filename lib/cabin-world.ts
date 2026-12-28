@@ -31,6 +31,33 @@ import {
 import { lakeIslands, lakeWaves, MAX_SPLASHES } from "./lake-islands"
 import { cabinTerrace, coveProjection } from "./valley"
 
+export function disposeModel(root: THREE.Object3D, extraTextures: Iterable<THREE.Texture> = []) {
+  const geometries = new Set<THREE.BufferGeometry>()
+  const materials = new Set<THREE.Material>()
+  const textures = new Set(extraTextures)
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh || object instanceof THREE.Points)) return
+    if (object instanceof THREE.InstancedMesh) object.dispose()
+    if (object instanceof Reflector) object.getRenderTarget().dispose()
+    geometries.add(object.geometry)
+    for (const mat of Array.isArray(object.material) ? object.material : [object.material]) {
+      materials.add(mat)
+      for (const value of Object.values(mat))
+        if (value instanceof THREE.Texture) textures.add(value)
+      if (mat instanceof THREE.ShaderMaterial)
+        for (const uniform of Object.values(mat.uniforms))
+          if (uniform.value instanceof THREE.Texture) textures.add(uniform.value)
+    }
+  })
+  for (const geometry of geometries) geometry.dispose()
+  for (const mat of materials) mat.dispose()
+  for (const texture of textures) {
+    const bitmap = texture.source.data
+    if (typeof ImageBitmap !== "undefined" && bitmap instanceof ImageBitmap) bitmap.close()
+    texture.dispose()
+  }
+}
+
 // These unlabelled props are merged into the room mesh. Clear only the reading
 // chair and standing lamp in front of the rear opening; keep the floor and desk.
 export function clearRearWindow(model: THREE.Group) {
@@ -432,14 +459,23 @@ function createWindowInk(reference: THREE.PerspectiveCamera, invalidate: () => v
 function fittings(parts: [number, THREE.BufferGeometry][]) {
   const pieces = parts.map(([tint, geometry]) => {
     const color = new THREE.Color(tint)
-    const count = geometry.getAttribute("position").count
-    const rgb = new Float32Array(count * 3)
-    for (let i = 0; i < count; i++) color.toArray(rgb, i * 3)
+    // Bake the small bevels into the painted colours. The window is lit
+    // even before the study's environment map or shadow pass exists.
+    const normal = geometry.getAttribute("normal")
+    const rgb = new Float32Array(normal.count * 3)
+    const shade = new THREE.Color()
+    for (let i = 0; i < normal.count; i++) {
+      const light = 0.86 + 0.36 * normal.getY(i) - 0.22 * normal.getX(i)
+      shade
+        .copy(color)
+        .multiplyScalar(light)
+        .toArray(rgb, i * 3)
+    }
     return geometry.setAttribute("color", new THREE.BufferAttribute(rgb, 3))
   })
   return new THREE.Mesh(
     mergeGeometries(pieces),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.18 }),
+    new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
   )
 }
 
@@ -759,7 +795,6 @@ function windChime() {
 
 export async function buildCabinWorld(
   scene: THREE.Scene,
-  model: THREE.Group,
   invalidate = () => {},
   options: {
     river?: boolean
@@ -771,7 +806,6 @@ export async function buildCabinWorld(
   let riverReady = false
   const world = new THREE.Group()
   world.name = "home-interior-world"
-  scene.add(world)
   const outside = new THREE.Group()
   outside.name = "lake-environment"
   if (options.river) {
@@ -849,33 +883,7 @@ export async function buildCabinWorld(
   sillBird.name = "window-xuanling"
   sillBird.rotation.y = 0.22
   world.add(sillBird)
-  const deskBird = sillBird.clone()
-  deskBird.name = "desk-xuanling"
-  deskBird.position.set(-0.58, 1.293, -1.64)
-  deskBird.rotation.y = Math.PI + 0.28
-  const deskWall = model.getObjectByName("wall_back")
-  const rightWall = model.getObjectByName("wall_right")
-  const collection = new THREE.Group()
-  collection.name = "anime-collection"
-  const frieren = animePrint("葬送的芙莉莲", "wall-scroll", 0)
-  const eightySix = animePrint("86 · 蕾娜与辛", "wall-scroll", 1)
-  const backHook = new THREE.Group().add(frieren)
-  const rightHook = new THREE.Group().add(eightySix)
-  const liz = animePrint("莉兹与青鸟 · 霙与希美", "shikishi", 0)
-  const bloom = animePrint("终将成为你 · 侑与灯子", "shikishi", 1)
-  frieren.position.set(0.055, 1.79, -1.572)
-  eightySix.position.set(2.142, 1.73, -0.88)
-  eightySix.rotation.y = -Math.PI / 2
-  liz.rotation.set(-0.19, -0.29, 0, "YXZ")
-  liz.position.set(0.734, 0.834, -0.59)
-  bloom.rotation.set(-0.19, 0.28, 0, "YXZ")
-  bloom.position.set(-0.98, 0.834, -0.645)
-  if (deskWall) {
-    collection.add(backHook, rightHook, liz, bloom, konataFigurine(), dangoFamily())
-    world.add(deskBird, collection)
-  }
   const animateSill = perchMotion(sillBird)
-  const animateDesk = perchMotion(deskBird, 1)
   const gaze = new THREE.Vector2()
   let greetedAt = -Infinity
   const perchScreen = new THREE.Vector3()
@@ -884,9 +892,6 @@ export async function buildCabinWorld(
     const { x, y, z } = perchScreen.copy(bird.position).project(camera)
     return Math.abs(x) <= 1 && Math.abs(y) <= 1 && Math.abs(z) <= 1
   }
-  const sideWall = model.getObjectByName("wall_left")
-  const squirrel = sideWall && redSquirrel()
-  if (squirrel) world.add(squirrel.animal)
   const exteriorUniforms = {
     ...projectionUniforms,
     uSkyRegion: homeUniforms.uSkyRegion,
@@ -1010,73 +1015,6 @@ export async function buildCabinWorld(
   lake.name = "lake-water"
   outside.rotation.y = 0
   outside.add(mountains, lake)
-  // These apertures look across the near shore, away from the snowy range.
-  const terrace =
-    sideWall || deskWall
-      ? cabinTerrace(
-          homeUniforms.uWorldTime,
-          homeUniforms.uBoughs,
-          homeUniforms.uCove,
-          climate.weather,
-          climate.twilight,
-        )
-      : null
-  if (terrace) world.add(terrace)
-  const panes: { pane: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; wall: THREE.Mesh }[] =
-    []
-  for (const side of [false, true]) {
-    const wall = model.getObjectByName(side ? "wall_left" : "wall_back")
-    if (!(wall instanceof THREE.Mesh)) continue
-    const material = new THREE.ShaderMaterial({
-      uniforms: {
-        seconds: homeUniforms.uWorldTime,
-        uWeather: climate.weather,
-        uTwilight: climate.twilight,
-        lakeLevel: { value: LAKE_LEVEL },
-        cove: homeUniforms.uCove,
-        fade: { value: 1 },
-      },
-      vertexShader: `
-        varying vec3 sight;
-        void main(){
-          vec4 point=modelMatrix*vec4(position,1.);
-          // Project the aperture beyond the birds but inside the desk camera's
-          // 35 m far plane. Rays through the physical mullions stay unchanged.
-          sight=normalize(point.xyz-cameraPosition);
-          gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+34.*sight,1.);
-        }`,
-      fragmentShader: `
-        uniform float seconds, fade, lakeLevel;
-        uniform vec3 uWeather;
-        uniform sampler2D cove;
-        ${coveProjection}
-        varying vec3 sight;
-        void main(){
-          vec3 ray=normalize(sight);
-          vec2 st=coveUV(ray);
-          if(st.x<.4 && st.y<.445 && ray.y<0.){
-            vec2 water=cameraPosition.xz+ray.xz*(lakeLevel-cameraPosition.y)/ray.y;
-            float mask=(1.-smoothstep(.24,.4,st.x))*(1.-smoothstep(.35,.445,st.y));
-            st.y+=mask*.0014*sin(.47*water.x+.11*water.y+seconds*1.85);
-          }
-          vec3 hill=texture2D(cove,st).rgb;
-          gl_FragColor=vec4(coveLight(hill),fade);
-        }`,
-      transparent: true,
-      toneMapped: false,
-    })
-    const pane = new THREE.Mesh(
-      new THREE.PlaneGeometry(side ? 3.26 : 1.66, side ? 2.06 : 1.5),
-      material,
-    )
-    pane.name = side ? "side-window-view" : "desk-window-view"
-    if (side) {
-      pane.rotation.y = Math.PI / 2
-      pane.position.set(-2.295, 1.8, 0.1)
-    } else pane.position.set(-0.99, 1.92, -1.716)
-    panes.push({ pane, wall })
-    world.add(pane)
-  }
   const bankX = [0, 103, 252, 459, 802, 1118, 1414, 1672]
   const bankY = [579, 558, 552, 549, 548, 545, 546, 544]
   const bank = (x: number) => {
@@ -1101,10 +1039,7 @@ export async function buildCabinWorld(
     reflectedAt = -Infinity
     width = w
     height = h
-    // Keep the cords below the fixed header and the side print in frame.
-    const drop = THREE.MathUtils.clamp((800 - h) * 0.00065, 0, 0.21)
-    backHook.position.y = rightHook.position.y = -drop
-    rightHook.position.z = -0.44 * THREE.MathUtils.smoothstep(1.3 - w / h, 0, 0.5)
+    study?.resize(w, h)
     homeProjection = homeWindowProjection(w, h)
     const r = homeProjection.room,
       l = homeProjection.lake
@@ -1297,14 +1232,21 @@ export async function buildCabinWorld(
   }
   const loaded = new Set<THREE.Texture>([inkTexture, depth])
   let failed = false
+  function dispose() {
+    if (failed) return
+    failed = true
+    river?.dispose()
+    ink?.dispose()
+    world.removeFromParent()
+    disposeModel(world, loaded)
+  }
   const textures = [
     [homeUniforms.uRoom, HOME_ROOM.image],
     [homeUniforms.uClouds, "ambient-clouds.webp"],
     [homeUniforms.uSkyRegion, "ambient-sky-region.png"],
     [homeUniforms.uRoomLight, "ambient-room-light.png"],
     [homeUniforms.uPanorama, HOME_LAKE.image],
-    [homeUniforms.uCove, terrace && "wooded-cove.webp"],
-    [homeUniforms.uBoughs, (options.river || terrace) && "boughs.webp"],
+    [homeUniforms.uBoughs, "boughs.webp"],
   ] as const
   async function loadPrint(url: string, ...prints: (typeof photo)[]) {
     const map = await new THREE.TextureLoader().loadAsync(url).catch(() => null)
@@ -1317,50 +1259,179 @@ export async function buildCabinWorld(
     loaded.add(map)
     for (const print of prints) print.material.map = map
   }
+  async function loadTexture(uniform: { value: THREE.Texture | null }, file: string) {
+    const texture = await new THREE.TextureLoader().loadAsync("/home-window/" + file)
+    if (failed) {
+      texture.dispose()
+      return
+    }
+    texture.colorSpace = THREE.NoColorSpace
+    const mipmaps = uniform === homeUniforms.uBoughs
+    texture.minFilter = mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter
+    texture.magFilter = THREE.LinearFilter
+    texture.generateMipmaps = mipmaps
+    loaded.add(texture)
+    uniform.value = texture
+  }
+  // The study faces away from the lake. Add its geometry to this world only
+  // when the camera needs it. The window, water and clock stay alive.
+  let study: Awaited<ReturnType<typeof attachStudy>> | undefined
+  async function attachStudy(model: THREE.Group) {
+    const details = new THREE.Group()
+    details.visible = false
+    world.add(details)
+    const deskBird = sillBird.clone()
+    deskBird.name = "desk-xuanling"
+    deskBird.position.set(-0.58, 1.293, -1.64)
+    deskBird.rotation.y = Math.PI + 0.28
+    const deskWall = model.getObjectByName("wall_back")
+    const rightWall = model.getObjectByName("wall_right")
+    const collection = new THREE.Group()
+    collection.name = "anime-collection"
+    const frieren = animePrint("葬送的芙莉莲", "wall-scroll", 0)
+    const eightySix = animePrint("86 · 蕾娜与辛", "wall-scroll", 1)
+    const backHook = new THREE.Group().add(frieren)
+    const rightHook = new THREE.Group().add(eightySix)
+    const liz = animePrint("莉兹与青鸟 · 霙与希美", "shikishi", 0)
+    const bloom = animePrint("终将成为你 · 侑与灯子", "shikishi", 1)
+    frieren.position.set(0.055, 1.79, -1.572)
+    eightySix.position.set(2.142, 1.73, -0.88)
+    eightySix.rotation.y = -Math.PI / 2
+    liz.rotation.set(-0.19, -0.29, 0, "YXZ")
+    liz.position.set(0.734, 0.834, -0.59)
+    bloom.rotation.set(-0.19, 0.28, 0, "YXZ")
+    bloom.position.set(-0.98, 0.834, -0.645)
+    if (deskWall) {
+      collection.add(backHook, rightHook, liz, bloom, konataFigurine(), dangoFamily())
+      details.add(deskBird, collection)
+    }
+    const sideWall = model.getObjectByName("wall_left")
+    const squirrel = sideWall && redSquirrel()
+    if (squirrel) details.add(squirrel.animal)
+    // These apertures look across the near shore, away from the snowy range.
+    const terrace =
+      sideWall || deskWall
+        ? cabinTerrace(
+            homeUniforms.uWorldTime,
+            homeUniforms.uBoughs,
+            homeUniforms.uCove,
+            climate.weather,
+            climate.twilight,
+          )
+        : null
+    if (terrace) details.add(terrace)
+    const panes: {
+      pane: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
+      wall: THREE.Mesh
+    }[] = []
+    for (const side of [false, true]) {
+      const wall = model.getObjectByName(side ? "wall_left" : "wall_back")
+      if (!(wall instanceof THREE.Mesh)) continue
+      const material = new THREE.ShaderMaterial({
+        uniforms: {
+          seconds: homeUniforms.uWorldTime,
+          uWeather: climate.weather,
+          uTwilight: climate.twilight,
+          lakeLevel: { value: LAKE_LEVEL },
+          cove: homeUniforms.uCove,
+          fade: { value: 1 },
+        },
+        vertexShader: `
+        varying vec3 sight;
+        void main(){
+          vec4 point=modelMatrix*vec4(position,1.);
+          // Project the aperture beyond the birds but inside the desk camera's
+          // 35 m far plane. Rays through the physical mullions stay unchanged.
+          sight=normalize(point.xyz-cameraPosition);
+          gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+34.*sight,1.);
+        }`,
+        fragmentShader: `
+        uniform float seconds, fade, lakeLevel;
+        uniform vec3 uWeather;
+        uniform sampler2D cove;
+        ${coveProjection}
+        varying vec3 sight;
+        void main(){
+          vec3 ray=normalize(sight);
+          vec2 st=coveUV(ray);
+          if(st.x<.4 && st.y<.445 && ray.y<0.){
+            vec2 water=cameraPosition.xz+ray.xz*(lakeLevel-cameraPosition.y)/ray.y;
+            float mask=(1.-smoothstep(.24,.4,st.x))*(1.-smoothstep(.35,.445,st.y));
+            st.y+=mask*.0014*sin(.47*water.x+.11*water.y+seconds*1.85);
+          }
+          vec3 hill=texture2D(cove,st).rgb;
+          gl_FragColor=vec4(coveLight(hill),fade);
+        }`,
+        transparent: true,
+        toneMapped: false,
+      })
+      const pane = new THREE.Mesh(
+        new THREE.PlaneGeometry(side ? 3.26 : 1.66, side ? 2.06 : 1.5),
+        material,
+      )
+      pane.name = side ? "side-window-view" : "desk-window-view"
+      if (side) {
+        pane.rotation.y = Math.PI / 2
+        pane.position.set(-2.295, 1.8, 0.1)
+      } else pane.position.set(-0.99, 1.92, -1.716)
+      panes.push({ pane, wall })
+      details.add(pane)
+    }
+    const animateDesk = perchMotion(deskBird, 1)
+    await Promise.all([
+      deskWall && loadPrint("/projects-room/wall-scrolls.webp", frieren, eightySix),
+      deskWall && loadPrint("/projects-room/shikishi.webp", liz, bloom),
+      terrace && loadTexture(homeUniforms.uCove, "wooded-cove.webp"),
+    ])
+    function resize(w: number, h: number) {
+      // Keep the cords below the fixed header and the side print in frame.
+      const drop = THREE.MathUtils.clamp((800 - h) * 0.00065, 0, 0.21)
+      backHook.position.y = rightHook.position.y = -drop
+      rightHook.position.z = -0.44 * THREE.MathUtils.smoothstep(1.3 - w / h, 0, 0.5)
+    }
+    resize(width, height)
+    function update(seconds: number, camera?: THREE.PerspectiveCamera) {
+      details.visible = model.visible
+      if (!details.visible) return false
+      deskBird.visible = !!deskWall?.visible
+      backHook.visible = !!deskWall?.visible
+      rightHook.visible = !!rightWall?.visible
+      const deskHop = deskBird.visible && animateDesk(seconds + 2.3)
+      if (terrace)
+        terrace.visible =
+          (sideWall?.visible || deskWall?.visible) === true &&
+          (!camera || (camera.position.z < 8 && camera.getWorldDirection(perchScreen).z < 0.89))
+      let squirrelHop = false
+      if (squirrel && sideWall) {
+        squirrel.animal.visible = sideWall.visible
+        squirrelHop =
+          squirrel.animal.visible && squirrel.update(seconds) && inView(squirrel.animal, camera)
+      }
+      for (const { wall, pane } of panes) {
+        pane.visible = wall.visible
+        pane.material.uniforms.fade.value = (wall.material as THREE.Material).opacity
+      }
+      return squirrelHop || (deskHop && inView(deskBird, camera))
+    }
+    return { resize, update }
+  }
   try {
     await Promise.all([
       loadPrint(STUDIO_PRINT, photo),
-      deskWall && loadPrint("/projects-room/wall-scrolls.webp", frieren, eightySix),
-      deskWall && loadPrint("/projects-room/shikishi.webp", liz, bloom),
       // Start the downloads alongside the island mesh jobs, before compilation.
       options.river &&
         lakeIslands(homeUniforms.uWorldTime, homeUniforms.uBoughs, outdoor, depth).then((group) => {
           islands = group
-          if (!failed) world.add(group)
+          if (failed) disposeModel(group)
+          else world.add(group)
         }),
-      ...textures.map(async ([uniform, file]) => {
-        if (!file) return
-        const texture = await new THREE.TextureLoader().loadAsync("/home-window/" + file)
-        if (failed) {
-          texture.dispose()
-          return
-        }
-        texture.colorSpace = THREE.NoColorSpace
-        const mipmaps = uniform === homeUniforms.uBoughs
-        texture.minFilter = mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter
-        texture.magFilter = THREE.LinearFilter
-        texture.generateMipmaps = mipmaps
-        loaded.add(texture)
-        uniform.value = texture
-      }),
+      ...textures.map(([uniform, file]) => loadTexture(uniform, file)),
     ])
   } catch (error) {
-    river?.dispose()
-    ink?.dispose()
-    failed = true
-    world.traverse((object) => {
-      if (object instanceof THREE.Mesh) {
-        if (object instanceof Reflector) object.getRenderTarget().dispose()
-        if (object instanceof THREE.InstancedMesh) object.dispose()
-        object.geometry.dispose()
-        for (const material of Array.isArray(object.material) ? object.material : [object.material])
-          material.dispose()
-      }
-    })
-    for (const texture of loaded) texture.dispose()
-    scene.remove(world)
+    dispose()
     throw error
   }
+  scene.add(world)
   const flock = options.river ? flights(world, homeUniforms.uWorldTime, outdoor) : null
   const pickRay = new THREE.Raycaster()
   pickRay.firstHitOnly = true
@@ -1462,10 +1533,6 @@ export async function buildCabinWorld(
     // it never fades or swaps materials while viewed from inside the room.
     interior.visible = !camera || camera.position.z <= REAR_WINDOW_Z
     sillBird.visible = interior.visible
-    deskBird.visible = !!deskWall?.visible && model.visible
-    collection.visible = model.visible
-    backHook.visible = !!deskWall?.visible
-    rightHook.visible = !!rightWall?.visible
     const watching = camera && seconds > 0 && Math.abs(progress) < 0.18 && pointer.lengthSq() > 0
     if (watching) {
       // Convert the damped pointer to millimetres on the bird's perch.
@@ -1481,23 +1548,7 @@ export async function buildCabinWorld(
     const sillHop =
       sillBird.visible &&
       animateSill(seconds + 0.63, watching ? gaze : undefined, seconds - greetedAt)
-    const deskHop = deskBird.visible && animateDesk(seconds + 2.3)
-    if (terrace)
-      terrace.visible =
-        model.visible &&
-        (sideWall?.visible || deskWall?.visible) === true &&
-        (!camera || (camera.position.z < 8 && camera.getWorldDirection(perchScreen).z < 0.89))
-    let squirrelHop = false
-    if (squirrel && sideWall) {
-      squirrel.animal.visible = sideWall.visible && model.visible
-      squirrelHop =
-        squirrel.animal.visible && squirrel.update(seconds) && inView(squirrel.animal, camera)
-    }
-    for (const { wall, pane } of panes) {
-      pane.visible = wall.visible && model.visible
-      pane.material.uniforms.fade.value = (wall.material as THREE.Material).opacity
-    }
-    model.visible = true
+    const studyMoving = study?.update(seconds, camera) ?? false
     const stage =
       publish && typeof document !== "undefined"
         ? document.querySelector<HTMLElement>("[data-home-scene]")
@@ -1509,10 +1560,7 @@ export async function buildCabinWorld(
     }
     const swinging = bell.update(seconds, climate.twilight.value.y)
     const hopping =
-      (swinging && interior.visible) ||
-      squirrelHop ||
-      (sillHop && inView(sillBird, camera)) ||
-      (deskHop && inView(deskBird, camera))
+      (swinging && interior.visible) || studyMoving || (sillHop && inView(sillBird, camera))
     return {
       width,
       height,
@@ -1525,6 +1573,9 @@ export async function buildCabinWorld(
   }
   return {
     textures: loaded,
+    async mountStudy(model: THREE.Group) {
+      study = await attachStudy(model)
+    },
     get route() {
       return route
     },
@@ -1565,15 +1616,6 @@ export async function buildCabinWorld(
       return homeUniforms.uLandscapeBlend.value
     },
     lowerDetail: () => river?.lowerDetail(),
-    dispose: () => {
-      failed = true
-      flock?.dispose()
-      for (const stand of [islands, terrace])
-        stand?.traverse((mesh) => {
-          if (mesh instanceof THREE.InstancedMesh) mesh.dispose()
-        })
-      ink?.dispose()
-      river?.dispose()
-    },
+    dispose,
   }
 }

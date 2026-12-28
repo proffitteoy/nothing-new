@@ -460,9 +460,22 @@ test("the shore windows share a wooded terrace and wildlife follows a reversible
     model.add(wall)
   }
   const load = THREE.TextureLoader.prototype.loadAsync
-  THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture()
+  const requests: string[] = []
+  THREE.TextureLoader.prototype.loadAsync = async (url) => {
+    requests.push(url)
+    return new THREE.Texture()
+  }
   try {
-    const world = await buildCabinWorld(scene, model, undefined, { river: true })
+    const world = await buildCabinWorld(scene, undefined, { river: true })
+    const windowBird = scene.getObjectByName("window-xuanling")
+    const water = scene.getObjectByName("lake-water")
+    assert.ok(windowBird && water)
+    assert.equal(scene.getObjectByName("cabin-terrace"), undefined)
+    assert.ok(!requests.some((url) => /projects-room|wooded-cove/.test(url)))
+    await world.mountStudy(model)
+    assert.equal(scene.getObjectByName("window-xuanling"), windowBird)
+    assert.equal(scene.getObjectByName("lake-water"), water)
+    assert.equal(requests.filter((url) => url.endsWith("wooded-cove.webp")).length, 1)
     const side = scene.getObjectByName("side-window-view") as THREE.Mesh<
       THREE.PlaneGeometry,
       THREE.ShaderMaterial
@@ -530,8 +543,7 @@ test("the shore windows share a wooded terrace and wildlife follows a reversible
       assert.ok(flock.count > 0 && flock.count <= flock.instanceMatrix.count)
     }
     world.dispose()
-    const lake = scene.getObjectByName("lake-water") as Reflector
-    lake.getRenderTarget().dispose()
+    assert.equal(scene.getObjectByName("home-interior-world"), undefined)
   } finally {
     THREE.TextureLoader.prototype.loadAsync = load
   }
@@ -546,7 +558,8 @@ test("the window birds share plumage and keep their perches as the view changes"
   const load = THREE.TextureLoader.prototype.loadAsync
   THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture()
   try {
-    const world = await buildCabinWorld(scene, model, undefined, { river: true })
+    const world = await buildCabinWorld(scene, undefined, { river: true })
+    await world.mountStudy(model)
     const sill = scene.getObjectByName("window-xuanling")!
     const desk = scene.getObjectByName("desk-xuanling")!
     const head = sill.getObjectByName("xuanling-head")!
@@ -607,8 +620,7 @@ test("the window birds share plumage and keep their perches as the view changes"
     world.update(0, 0, pointer, false)
     assert.equal(desk.visible, false)
     world.dispose()
-    const lake = scene.getObjectByName("lake-water") as Reflector
-    lake.getRenderTarget().dispose()
+    assert.equal(scene.getObjectByName("home-interior-world"), undefined)
   } finally {
     THREE.TextureLoader.prototype.loadAsync = load
   }
@@ -620,7 +632,7 @@ test("window picking follows the moving bird and excludes the frame, sky and isl
   THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture()
   try {
     const sounds: string[] = []
-    const world = await buildCabinWorld(scene, new THREE.Group(), undefined, {
+    const world = await buildCabinWorld(scene, undefined, {
       river: true,
       onInteract: (target) => sounds.push(target),
     })
@@ -675,7 +687,7 @@ test("window picking follows the moving bird and excludes the frame, sky and isl
       assert.ok(splashes.every((drop) => drop.w === 0))
     }
     world.dispose()
-    lake.getRenderTarget().dispose()
+    assert.equal(scene.getObjectByName("home-interior-world"), undefined)
   } finally {
     THREE.TextureLoader.prototype.loadAsync = load
   }
@@ -686,7 +698,7 @@ test("the horizon stays behind the banks across viewport changes and has no bent
   const load = THREE.TextureLoader.prototype.loadAsync
   THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture()
   try {
-    const world = await buildCabinWorld(scene, new THREE.Group(), undefined, { river: true })
+    const world = await buildCabinWorld(scene, undefined, { river: true })
     const mountain = scene.getObjectByName("distant-mountains") as THREE.Mesh
     const lake = scene.getObjectByName("lake-water") as Reflector
     const islands = scene.getObjectByName("lake-islands")!
@@ -767,7 +779,7 @@ test("the horizon stays behind the banks across viewport changes and has no bent
       }
     }
     world.dispose()
-    lake.getRenderTarget().dispose()
+    assert.equal(scene.getObjectByName("home-interior-world"), undefined)
   } finally {
     THREE.TextureLoader.prototype.loadAsync = load
   }
@@ -866,7 +878,8 @@ test("home and projects share one physical room and one set of workstation objec
   THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture()
   let world: Awaited<ReturnType<typeof buildCabinWorld>>
   try {
-    world = await buildCabinWorld(scene, model)
+    world = await buildCabinWorld(scene)
+    await world.mountStudy(model)
   } finally {
     THREE.TextureLoader.prototype.loadAsync = load
   }
@@ -1017,6 +1030,7 @@ test("home and projects share one physical room and one set of workstation objec
       previous.copy(camera.position)
     }
   }
+  world.dispose()
   scene.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return
     if (object instanceof Reflector) object.getRenderTarget().dispose()

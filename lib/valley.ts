@@ -44,10 +44,10 @@ const step = THREE.MathUtils.smoothstep
 // warmer accent on the exposed tips. The atlas supplies the silhouette.
 export const canopyShader = `
   vec3 canopy(float light,float warmth){
-    vec3 shade=mix(vec3(.007,.031,.072),vec3(.013,.114,.106),smoothstep(.13,.47,light));
-    vec3 leaf=mix(vec3(.042,.236,.117),vec3(.29,.482,.061),warmth);
-    vec3 paint=mix(shade,leaf,smoothstep(.39,.73,light));
-    return mix(paint,vec3(.65,.78,.144),smoothstep(.72,1.02,light)*(.25+.75*warmth));
+    vec3 shade=mix(vec3(.012,.05,.116),vec3(.017,.184,.167),smoothstep(.13,.47,light));
+    vec3 leaf=mix(vec3(.054,.296,.151),vec3(.36,.563,.069),warmth);
+    vec3 paint=mix(shade,leaf,smoothstep(.44,.69,light));
+    return mix(paint,vec3(.63,.742,.125),smoothstep(.71,.94,light)*(.24+.76*warmth));
   }
 `
 
@@ -70,18 +70,18 @@ export const stoneShader = `
     return washAt(.41*p)+.42*washAt(band*vec2(.92,2.37))-.71;
   }
   vec3 turfPaint(float light){
-    vec3 turf=mix(vec3(.015,.078,.089),vec3(.065,.216,.096),smoothstep(.09,.48,light));
-    return mix(turf,vec3(.322,.464,.075),smoothstep(.53,.87,light));
+    vec3 turf=mix(vec3(.019,.128,.15),vec3(.091,.29,.105),smoothstep(.09,.48,light));
+    return mix(turf,vec3(.356,.557,.085),smoothstep(.55,.78,light));
   }
   vec3 stonePaint(vec3 n,vec3 tint,float wash,float level){
     float light=dot(n,normalize(vec3(-1.22,.94,-.52)))+.33*wash;
     vec3 rock=mix(vec3(.055,.12,.218),vec3(.218,.316,.435),smoothstep(-.18,.15,light));
     rock=mix(rock,vec3(.451,.49,.505),smoothstep(.34,.53,light));
-    rock=mix(rock,vec3(.71,.672,.524),smoothstep(.65,.86,light));
+    rock=mix(rock,vec3(.79,.732,.576),smoothstep(.65,.81,light));
     rock*=mix(vec3(.63),vec3(1.15),smoothstep(vec3(.04),vec3(.39),tint));
-    float moss=smoothstep(.41,.86,n.y)*smoothstep(.08,.37,wash)*smoothstep(.05,.42,level);
-    rock=mix(rock,vec3(.14,.26,.056),moss*.86);
-    return rock*mix(vec3(.17,.32,.43),vec3(1.),smoothstep(.035,.48,level+.13*wash));
+    float moss=smoothstep(.52,.89,n.y)*smoothstep(.16,.39,wash)*smoothstep(.05,.42,level);
+    rock=mix(rock,vec3(.27,.46,.102),moss*.8);
+    return rock*mix(vec3(.36,.58,.72),vec3(1.),smoothstep(.015,.29,level+.064*wash));
   }
 `
 
@@ -213,7 +213,7 @@ function windowTree(pine: boolean) {
       }
     }
   }
-  const radius = pine ? 0.021 : 0.016
+  const radius = pine ? 0.021 : 0.012
   const heights = [
     -0.036,
     0,
@@ -224,6 +224,12 @@ function windowTree(pine: boolean) {
   ]
   const trunk = heights.map((y) => {
     const t = Math.max(0, y)
+    if (!pine)
+      return new THREE.Vector3(
+        0.065 * t + 0.019 * Math.sin(10 * t) + 0.006 * Math.sin(25 * t),
+        y,
+        0.025 * Math.sin(7 * t) - 0.012 * Math.sin(15 * t),
+      )
     return new THREE.Vector3(
       0.039 * t + 0.012 * Math.sin(13 * t) * t,
       y,
@@ -242,7 +248,7 @@ function windowTree(pine: boolean) {
   for (let i = 0; i < limbs; i++) {
     // Whorls of descending pine branches, ascending alternate aspen forks.
     const f = pine ? (Math.floor(i / 5) + random() * 0.65) / 11 : (i + random() * 0.52) / limbs
-    const y = pine ? 0.17 + 0.83 * f : 0.216 + 0.741 * f
+    const y = pine ? 0.17 + 0.83 * f : 0.19 + 0.766 * f
     const j = heights.findIndex((h) => h > y)
     const root = trunk[j - 1]
       .clone()
@@ -251,23 +257,23 @@ function windowTree(pine: boolean) {
     const length =
       (pine
         ? 0.204 * (1.04 - f) ** 0.78
-        : 0.153 * (0.5 + 0.5 * Math.sin(Math.PI * f)) * (1 - 0.5 * f * f)) *
+        : 0.18 * (0.62 + 0.38 * Math.sin(Math.PI * f)) * (1 - 0.69 * f * f)) *
       (0.78 + 0.43 * random())
     const lift = pine
       ? -0.045 + 0.063 * f + 0.05 * random()
-      : (0.038 + 0.064 * random()) * (1 - 0.62 * f * f)
+      : (0.048 + 0.125 * random()) * (1 - 0.79 * f * f)
     const mid = root
       .clone()
       .addScaledVector(radial(a), 0.51 * length)
-      .addScaledVector(up, lift * (pine ? 0.82 : 0.36))
+      .addScaledVector(up, lift * (pine ? 0.82 : 0.72))
     const tip = root
       .clone()
       .addScaledVector(radial(a + (random() - 0.5) * 0.38), length)
       .addScaledVector(up, lift)
     const r = (pine ? 0.005 : 0.0045) * (1 - 0.65 * f)
-    limb([root, mid, tip], [r, 0.57 * r, 0.16 * r], 4)
+    limb([root, mid, tip], [r, 0.57 * r, 0.16 * r], 4, !pine && i % 4 === 0 ? -1 : -3)
     const size =
-      (pine ? 0.115 * (1 - 0.61 * f) : 0.087 * (1 - 0.35 * f * f)) * (0.85 + 0.35 * random())
+      (pine ? 0.115 * (1 - 0.61 * f) : 0.073 * (1 - 0.35 * f * f)) * (0.85 + 0.35 * random())
     const sun = random()
     for (const sign of [-1, 1]) {
       const origin = sign === 1 ? mid : root.clone().lerp(mid, 0.61)
@@ -275,11 +281,13 @@ function windowTree(pine: boolean) {
       const fork = origin
         .clone()
         .addScaledVector(radial(yaw), length * 0.36)
-        .addScaledVector(up, pine ? 0.006 : 0.036)
+        .addScaledVector(up, pine ? 0.006 : 0.065 * (random() - 0.4))
       limb([origin, fork], [r * 0.5, r * 0.13], 3)
-      spray(origin, yaw + sign * 0.3, pine ? 0.11 : 0.69, size * 0.85, sun * 0.75)
-      spray(fork, yaw, pine ? 0.17 : 0.94, size, random())
-      spray(fork, yaw + sign * 1.21, pine ? 0.38 : 0.32, size * 0.78, sun)
+      // Young twigs hang below the sunlit leader, in loose, uneven curtains.
+      const droop = pine ? 0 : (0.36 + random()) * (1 - 0.67 * f)
+      spray(origin, yaw + sign * 0.3, pine ? 0.11 : 0.48 - droop, size * 0.85, sun * 0.75)
+      spray(fork, yaw, pine ? 0.17 : -droop, size, random())
+      spray(fork, yaw + sign * 1.21, pine ? 0.38 : 0.21 - droop, size * 0.78, sun)
     }
     for (const sign of [-1, 1])
       spray(tip, a + sign * 0.56, pine ? 0.22 + 0.36 * f : 0.45 + random(), size, sun)
@@ -485,13 +493,20 @@ export const coveProjection = `
   vec2 coveUV(vec3 sight){
     vec3 d=normalize(sight);
     float pitch=asin(clamp(d.y,-1.,1.));
-    vec2 st=vec2(.228-.334*atan(d.z,-d.x),.539+.93*pitch/(1.+.9*max(0.,pitch-.26)));
-    // Reserve enough image at the lake end for oblique views past the pine.
-    // Clamping to the last few columns smears the wooded shoreline into bands.
-    vec2 margin=vec2(.18,.125);
-    vec2 centre=clamp(st,margin,1.-margin);
+    // The desk looks along the path. Widen its field on both axes while
+    // keeping the lake, rocks and trail continuous through the side window.
+    float yaw=-atan(d.z,-d.x);
+    float trail=smoothstep(.96,1.98,yaw);
+    // The treeline sits behind the trees. Account for the distance from
+    // the eye to that bank so the scene opens up as the eye draws near.
+    float range=1.-clamp(dot(cameraPosition.xz,d.xz)/8.,-.45,.34);
+    float height=d.y*range*mix(1.04,.79,smoothstep(-.3,.16,pitch));
+    vec2 st=vec2(.228+.334*yaw+.166*trail,.516+height);
+    // Leave room for both oblique shorelines and the high canopy.
+    vec2 centre=clamp(st,vec2(.18,.125),vec2(.86,.927));
     vec2 offset=st-centre;
-    return centre+offset*margin*inversesqrt(margin*margin+offset*offset);
+    vec2 margin=mix(centre,1.-centre,step(vec2(0.),offset));
+    return centre+offset*margin/(margin+abs(offset));
   }`
 
 // Rings, horizontal lenticels and old knots stay on the stem in the wind.
@@ -519,19 +534,21 @@ const windowBark = `
       return mix(vec3(.047,.038,.077),vec3(.50,.166,.065),light)
           *(.42+.74*plate+.14*grain(floor(p*3.))-.32*groove)*(.32+.68*foot);
     }
-    vec3 ivory=mix(vec3(.16,.28,.47),vec3(.73,.77,.78),smoothstep(-.85,.13,sun+dapple));
-    ivory=mix(ivory,vec3(1.,.89,.69),light);
-    vec2 p=vec2(5.*a+id,v*76.+.16*sin(19.*a+v*58.));
+    vec3 ivory=mix(vec3(.19,.35,.61),vec3(.74,.84,.95),smoothstep(-.54,-.29,sun+dapple));
+    ivory=mix(ivory,vec3(1.,.94,.73),light);
+    vec2 p=vec2(4.*a+id,v*92.+.14*sin(19.*a+v*58.));
     p.x+=grain(vec2(floor(p.y),id));
     float chip=grain(floor(p));
     vec2 q=fract(p)-.5;
     q.y+=.48*(grain(floor(p)+3.)-.5)+q.x*(.86-chip);
-    float fleck=smoothstep(.54,.87,chip)*(1.-smoothstep(.15,.36,abs(q.x)+2.6*abs(q.y)));
-    vec2 k=vec2(3.*a+id,v*21.);
+    float fleck=smoothstep(.41,.83,chip)*(1.-smoothstep(.16,.39,abs(q.x)+3.4*abs(q.y)));
+    vec2 k=vec2(3.*a+id,v*29.+.19*sin(a*23.+id*27.));
     k.x+=grain(vec2(floor(k.y),id));
     vec2 s=fract(k)-.5;
-    s.y+=.36*abs(s.x);
-    float scar=step(.58,grain(floor(k)))*(1.-smoothstep(.18,.29,length(s*vec2(1.,2.2))));
+    s.y+=.47*abs(s.x)+.08*(chip-.5);
+    float peel=grain(floor(k))+.32*(1.-smoothstep(0.,.2,v));
+    float scar=1.-smoothstep(.13,.22,abs(s.x)*.47+abs(s.y)*1.3+.07*chip);
+    scar*=smoothstep(.51,.83,peel);
     float mottling=grain(floor(p*vec2(1.7,.66)));
     float shadow=smoothstep(-.7,.34,sun+dapple+.25*mottling);
     ivory*=mix(vec3(.52,.67,.92),vec3(1.),shadow);
@@ -640,7 +657,7 @@ export function woodland(
           col*=mix(vec3(1.),vec3(.49,.62,.77),uWeather.x);
           float haze=.72*(1.-exp(-d*${cabin ? ".005" : ".00165"}));
           ${!cabin && !islandRadius ? "haze=mix(haze,.82,smoothstep(145.,415.,d));" : ""}
-          col=mix(col,vec3(.063,.173,.334),haze);
+          col=mix(col,vec3(.129,.335,.594),haze);
           return col;
         }`,
       time,

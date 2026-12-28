@@ -74,8 +74,8 @@ export const lakeWaves = `
           // Two-way light attenuation above the submerged shelves.
           float bottom=exp(-.58*islandScale*10.*(1.-shelf));
           float haze=.5+.27*sin(p.x*.061+p.y*.029+1.6*sin(.042*p.y))+.23*cos(.033*p.x-.08*p.y);
-          vec3 deep=mix(vec3(.003,.048,.122),vec3(.01,.173,.221),haze);
-          vec3 edge=mix(vec3(.016,.273,.267),vec3(.115,.296,.23),bottom);
+          vec3 deep=mix(vec3(.015,.105,.256),vec3(.036,.27,.49),haze);
+          vec3 edge=mix(vec3(.04,.35,.38),vec3(.19,.44,.335),bottom);
           float light=dot(waves,vec2(-.62,.78));
           return mix(deep,edge,bottom)*clamp(.98+2.5*light,.65,1.37)*(1.-.35*uWeather.x);
         }
@@ -158,12 +158,12 @@ export async function lakeIslands(
           n=normalize(mix(normalize(slopeNormal),n,.18));
           float soil=smoothstep(.48,.88,n.y+.24*wash)*smoothstep(.15,1.12,level+.31*wash);
           float light=dot(n,normalize(vec3(-1.22,.94,-.52)))+.65*wash+.19*washAt(p*.13);
-          vec3 turf=turfPaint(light-.17)*(.6+.38*washAt(p*1.7)+.48*grain*detail);
+          vec3 turf=turfPaint(light)*(.6+.38*washAt(p*1.7)+.48*grain*detail);
           rgb=mix(stonePaint(n,tint,wash,level),turf,soil)*(.33+3.36*tint.g);
         }
         rgb*=mix(vec3(1.),vec3(.49,.62,.77),uWeather.x);
         float haze=.58*(1.-exp(-.0012*length(cameraPosition-rock)));
-        return mix(rgb,vec3(.063,.173,.334),haze);
+        return mix(rgb,vec3(.129,.335,.594),haze);
       }`,
   )
   Object.assign(material.uniforms, light)

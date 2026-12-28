@@ -22,7 +22,7 @@ import {
   LAKE_LOADING_LIMIT,
   LAKE_SCREENS,
 } from "../lib/home-scene"
-import { preloadRoomAssets } from "../lib/scene-preload"
+import { preloadRoomAssets, preloadRoomLight } from "../lib/scene-preload"
 import type { RoomTarget } from "../app/projects/projects"
 import { HomeProjectContext, type Mode, type SceneStatus } from "./HomeProjectContext"
 
@@ -84,21 +84,28 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
     [router],
   )
   const [sceneStatus, setSceneStatus] = useState<SceneStatus>("idle")
-  // Leaving the shared routes unmounts the canvas. A fresh visit starts on the poster.
+  const [roomStatus, setRoomStatus] = useState<SceneStatus>("idle")
   if (!active && sceneStatus !== "idle") setSceneStatus("idle")
+  if (!active && roomStatus !== "idle") setRoomStatus("idle")
   if (!active && preview) setPreview(null)
   const statusRef = useRef(sceneStatus)
-  const requestScene = useCallback(() => {
-    if (statusRef.current === "loading" || statusRef.current === "ready") return
-    // Fetch bytes alongside the renderer chunk. An error unmounts the
-    // canvas, so the very same transition handles an explicit retry.
+  const roomRef = useRef(roomStatus)
+  const requestRoom = useCallback(() => {
+    if (roomRef.current === "loading" || roomRef.current === "ready") return
     void preloadRoomAssets().catch(() => {})
-    setSceneStatus("loading")
+    void preloadRoomLight().catch(() => {})
+    setRoomStatus("loading")
   }, [])
+  const requestScene = useCallback(() => {
+    if (progress.current < 0 || roomRef.current === "error") requestRoom()
+    if (statusRef.current === "loading" || statusRef.current === "ready") return
+    setSceneStatus("loading")
+  }, [requestRoom])
   const ready = useCallback(() => setSceneStatus("ready"), [])
   useLayoutEffect(() => {
     statusRef.current = sceneStatus
-  }, [sceneStatus])
+    roomRef.current = roomStatus
+  }, [sceneStatus, roomStatus])
   const height = useRef(1),
     frame = useRef(0),
     lockUntil = useRef(0)
@@ -134,8 +141,16 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
   )
   const failed = useCallback(() => {
     setFreeView(false)
+    setRoomStatus("idle")
     setSceneStatus("error")
   }, [setFreeView])
+  useEffect(() => {
+    // A stalled chunk or texture must not leave an empty window forever.
+    // The study has its own request timeout and can retry independently.
+    if (sceneStatus !== "loading" || roomStatus !== "idle") return
+    const timeout = window.setTimeout(failed, 15000)
+    return () => window.clearTimeout(timeout)
+  }, [sceneStatus, roomStatus, failed])
   const returnWindow = useCallback(
     (delay = 0) => {
       if (document.querySelector('dialog[open],[role="dialog"]')) return
@@ -270,13 +285,16 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       )
         return
       let target = homeProjectProgress(root.scrollTop, height.current)
+      // Keep the scroll destination while the study loads, but don't turn
+      // through an empty room. A reverse gesture can still cancel the trip.
+      if (target < 0 && roomRef.current !== "ready" && progress.current >= 0) {
+        if (roomRef.current === "idle" && statusRef.current === "ready") requestRoom()
+        target = 0
+      }
       const river = riverState()
       const ready = river === "ready"
       if (!ready && target > 0) {
-        if (target > LAKE_LOADING_LIMIT) {
-          target = LAKE_LOADING_LIMIT
-          root.scrollTop = homeProjectScroll(target, height.current)
-        }
+        target = Math.min(target, LAKE_LOADING_LIMIT)
         if (river === "idle" && statusRef.current === "ready")
           root.dispatchEvent(new Event("home-river-request"))
       }
@@ -347,6 +365,13 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       cancelReturn()
       savedRiverProgress = 0
       if (statusRef.current === "ready") {
+        // Reverse from the visible camera, not an unreachable queued destination.
+        const target = homeProjectProgress(root.scrollTop, height.current)
+        if (
+          (amount < 0 && target > LAKE_LOADING_LIMIT && riverState() !== "ready") ||
+          (amount > 0 && target < 0 && roomRef.current !== "ready")
+        )
+          root.scrollTop = homeProjectScroll(progress.current, height.current)
         root.scrollTop += amount
         if (amount > 0 && root.scrollTop > 2 * height.current && riverState() === "error")
           root.dispatchEvent(new Event("home-river-request"))
@@ -487,10 +512,10 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       window.removeEventListener("site-startup-phase", updateLock)
       document.removeEventListener("visibilitychange", visibility)
     }
-  }, [active, router, cancelReturn, requestScene])
+  }, [active, router, cancelReturn, requestScene, requestRoom])
   useEffect(() => {
     document.getElementById("app-scroll-root")?.dispatchEvent(new Event("home-project-status"))
-  }, [sceneStatus])
+  }, [sceneStatus, roomStatus])
   const value = useMemo(
     () => ({
       enabled: active,
@@ -499,11 +524,22 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
       setFreeView,
       returnWindow,
       sceneStatus,
+      roomStatus,
       requestScene,
       choose,
       panelOpen: preview !== null,
     }),
-    [active, mode, setFreeView, returnWindow, sceneStatus, requestScene, choose, preview],
+    [
+      active,
+      mode,
+      setFreeView,
+      returnWindow,
+      sceneStatus,
+      roomStatus,
+      requestScene,
+      choose,
+      preview,
+    ],
   )
 
   return (
@@ -522,7 +558,13 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
             }}
           >
             {(sceneStatus === "loading" || sceneStatus === "ready") && (
-              <UnifiedScene paused={!!preview} onReady={ready} onError={failed} onChoose={choose} />
+              <UnifiedScene
+                paused={!!preview}
+                onReady={ready}
+                onError={failed}
+                onRoomStatus={setRoomStatus}
+                onChoose={choose}
+              />
             )}
             {children}
             {preview && (
@@ -530,7 +572,15 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
                 <RoomDetail target={preview} closePanel={closePreview} />
               </div>
             )}
-            {sceneStatus === "error" && pathname === "/" && (
+            {roomStatus === "loading" && pathname === "/" && (
+              <p
+                className="fixed bottom-4 inset-x-0 z-30 pointer-events-none text-center text-sm"
+                role="status"
+              >
+                正在加载书房…
+              </p>
+            )}
+            {(sceneStatus === "error" || roomStatus === "error") && pathname === "/" && (
               <div
                 data-home-project-controls
                 className="fixed bottom-2 left-3 z-30 flex items-center gap-3 bg-[var(--site-surface)] px-3 text-sm text-[var(--site-ink)] sm:bottom-4 sm:left-5"

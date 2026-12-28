@@ -33,6 +33,14 @@ const getMobileDragConstraints = (inRoom: boolean) => {
 }
 
 export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
+  const pathname = usePathname()
+  useLayoutEffect(() => {
+    document.documentElement.dataset.pagePalette = pagePaletteForPath(pathname)
+  }, [pathname])
+  return pathname === "/" ? null : <PageNavbar blogHref={blogHref} pathname={pathname} />
+}
+
+function PageNavbar({ blogHref, pathname }: { blogHref: string; pathname: string }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [showDesktopNotice, setShowDesktopNotice] = useState(() => {
     try {
@@ -47,11 +55,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
     () => null,
   )
   const mobileDevice = device === "mobile"
-  const pathname = usePathname()
   const inRoom = pathname === "/projects"
-  useLayoutEffect(() => {
-    document.documentElement.dataset.pagePalette = pagePaletteForPath(pathname)
-  }, [pathname])
   const reducedMotion = useReducedMotion()
   const triggerRef = useRef<HTMLButtonElement>(null)
   const desktopLinks = useRef<HTMLElement>(null)
@@ -190,7 +194,7 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
     <button
       type="button"
       data-site-ui
-      className={pathname === "/" ? styles.windowSearch : styles.openSearch}
+      className={styles.openSearch}
       aria-label="站内搜索"
       disabled={device === null}
       aria-haspopup="dialog"
@@ -219,14 +223,6 @@ export default function Navbar({ blogHref = "/blog" }: { blogHref?: string }) {
       </button>
     </aside>
   )
-  if (pathname === "/")
-    return (
-      <>
-        {finder}
-        {searchButton}
-      </>
-    )
-
   return (
     <>
       {finder}
