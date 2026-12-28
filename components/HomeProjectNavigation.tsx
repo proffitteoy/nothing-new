@@ -157,9 +157,6 @@ export default function HomeProjectNavigator({
   )
   const failed = useCallback(() => {
     setFreeView(false)
-    // A static window has no camera to bring hidden navigation back into view.
-    progress.current = currentPath.current === "/projects" ? -1 : 0
-    automatic.current = null
     setRoomStatus("idle")
     setSceneStatus("error")
   }, [setFreeView])
@@ -305,9 +302,13 @@ export default function HomeProjectNavigator({
     }
     const statusChanged = () => {
       if (statusRef.current === "error") {
+        // Reset only after blocking motion. A queued frame could otherwise
+        // restore the old scroll target and hide the fallback links again.
+        cancelAnimationFrame(motionFrame)
+        progress.current = currentPath.current === "/projects" ? -1 : 0
+        automatic.current = null
         savedRiverProgress = pendingScroll = 0
         root.scrollTop = homeProjectScroll(progress.current, height.current)
-        cancelAnimationFrame(motionFrame)
         sync()
       }
       updateLock()

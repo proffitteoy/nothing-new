@@ -1189,8 +1189,9 @@ export async function buildCabinWorld(
     [homeUniforms.uPanorama, HOME_LAKE.image],
     [homeUniforms.uBoughs, "boughs.webp"],
   ] as const
+  const loader = new THREE.TextureLoader()
   async function loadPrint(url: string, ...prints: (typeof photo)[]) {
-    const map = await sceneTexture(new THREE.TextureLoader().loadAsync(url)).catch(() => null)
+    const map = await sceneTexture(loader, url).catch(() => null)
     if (failed || !map) {
       map?.dispose()
       for (const print of prints) print.visible = false
@@ -1201,7 +1202,7 @@ export async function buildCabinWorld(
     for (const print of prints) print.material.map = map
   }
   async function loadTexture(uniform: { value: THREE.Texture | null }, file: string) {
-    const texture = await sceneTexture(new THREE.TextureLoader().loadAsync("/home-window/" + file))
+    const texture = await sceneTexture(loader, "/home-window/" + file)
     if (failed) {
       texture.dispose()
       return

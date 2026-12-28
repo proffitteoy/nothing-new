@@ -6,6 +6,7 @@ import {
   roomModel,
   riverModel,
   preloadRoomLight,
+  sceneImageUrl,
   sceneTexture,
 } from "../../lib/scene-preload"
 
@@ -14,13 +15,22 @@ test("a stalled texture fails in finite time and releases the late resource", as
   let finish!: (texture: THREE.Texture) => void
   const image = new THREE.Texture()
   const dispose = t.mock.method(image, "dispose")
-  const load = sceneTexture(
-    new Promise((resolve) => {
-      finish = resolve
-    }),
+  const loader = new THREE.TextureLoader()
+  const src = "/home-window/window.webp"
+  const replacement = new THREE.Texture()
+  t.mock.method(loader, "loadAsync", (url: string) =>
+    url === src
+      ? new Promise((resolve) => {
+          finish = resolve
+        })
+      : Promise.resolve(replacement),
   )
+  const load = sceneTexture(loader, src)
+  assert.notEqual(sceneImageUrl(src), src, "the poster must not join a pending texture")
+  assert.equal(await sceneTexture(loader, src), replacement)
   t.mock.timers.tick(15000)
   await assert.rejects(load, /timed out/)
+  assert.equal(await sceneTexture(loader, src), replacement)
   finish(image)
   await Promise.resolve()
   assert.equal(dispose.mock.callCount(), 1)

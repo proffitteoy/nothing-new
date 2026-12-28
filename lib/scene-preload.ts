@@ -59,20 +59,31 @@ export function preloadRoomLight() {
   return light
 }
 
-// TextureLoader has no AbortSignal. Dispose a late image instead of letting
-// it attach to a scene that the user has already retried or left.
-export function sceneTexture(pending: Promise<THREE.Texture>) {
+// A scene can time out before its TextureLoader does. Let both the poster
+// and a new renderer bypass just the unfinished request.
+const textureRetries = new Map<string, number>()
+export function sceneImageUrl(url: string, posterRetry = 0) {
+  if (posterRetry) return `${url}?poster=${posterRetry}`
+  const retry = textureRetries.get(url)
+  return retry ? `${url}?retry=${retry}` : url
+}
+
+export function sceneTexture(loader: THREE.TextureLoader, url: string) {
+  const retry = textureRetries.get(url) ?? 0
+  const pending = loader.loadAsync(sceneImageUrl(url))
+  textureRetries.set(url, retry + 1)
   return new Promise<THREE.Texture>((resolve, reject) => {
     let expired = false
     const timeout = setTimeout(() => {
       expired = true
-      reject(Error("Scene texture timed out"))
+      reject(Error(`Scene texture timed out: ${url}`))
     }, 15000)
     pending.then(
       (texture) => {
         clearTimeout(timeout)
-        if (expired) texture.dispose()
-        else resolve(texture)
+        if (expired) return texture.dispose()
+        if (textureRetries.get(url) === retry + 1) textureRetries.set(url, retry)
+        resolve(texture)
       },
       (error) => {
         clearTimeout(timeout)

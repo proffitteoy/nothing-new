@@ -152,10 +152,9 @@ export async function buildRiverWorld(
     for (const bitmap of bitmaps) bitmap.close()
     resources.clear()
   }
+  const loader = new THREE.TextureLoader()
   const texture = async (name: string) => {
-    const image = own(
-      await sceneTexture(new THREE.TextureLoader().loadAsync("/home-river/" + name)),
-    )
+    const image = own(await sceneTexture(loader, "/home-river/" + name))
     image.wrapS = image.wrapT = THREE.RepeatWrapping
     image.anisotropy = 2
     return image
