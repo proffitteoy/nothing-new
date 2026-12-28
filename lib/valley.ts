@@ -213,7 +213,7 @@ function windowTree(pine: boolean) {
       }
     }
   }
-  const radius = pine ? 0.021 : 0.016
+  const radius = pine ? 0.021 : 0.012
   const heights = [
     -0.036,
     0,
@@ -224,6 +224,12 @@ function windowTree(pine: boolean) {
   ]
   const trunk = heights.map((y) => {
     const t = Math.max(0, y)
+    if (!pine)
+      return new THREE.Vector3(
+        0.065 * t + 0.019 * Math.sin(10 * t) + 0.006 * Math.sin(25 * t),
+        y,
+        0.025 * Math.sin(7 * t) - 0.012 * Math.sin(15 * t),
+      )
     return new THREE.Vector3(
       0.039 * t + 0.012 * Math.sin(13 * t) * t,
       y,
@@ -242,7 +248,7 @@ function windowTree(pine: boolean) {
   for (let i = 0; i < limbs; i++) {
     // Whorls of descending pine branches, ascending alternate aspen forks.
     const f = pine ? (Math.floor(i / 5) + random() * 0.65) / 11 : (i + random() * 0.52) / limbs
-    const y = pine ? 0.17 + 0.83 * f : 0.216 + 0.741 * f
+    const y = pine ? 0.17 + 0.83 * f : 0.19 + 0.766 * f
     const j = heights.findIndex((h) => h > y)
     const root = trunk[j - 1]
       .clone()
@@ -251,23 +257,23 @@ function windowTree(pine: boolean) {
     const length =
       (pine
         ? 0.204 * (1.04 - f) ** 0.78
-        : 0.153 * (0.5 + 0.5 * Math.sin(Math.PI * f)) * (1 - 0.5 * f * f)) *
+        : 0.18 * (0.62 + 0.38 * Math.sin(Math.PI * f)) * (1 - 0.69 * f * f)) *
       (0.78 + 0.43 * random())
     const lift = pine
       ? -0.045 + 0.063 * f + 0.05 * random()
-      : (0.038 + 0.064 * random()) * (1 - 0.62 * f * f)
+      : (0.048 + 0.125 * random()) * (1 - 0.79 * f * f)
     const mid = root
       .clone()
       .addScaledVector(radial(a), 0.51 * length)
-      .addScaledVector(up, lift * (pine ? 0.82 : 0.36))
+      .addScaledVector(up, lift * (pine ? 0.82 : 0.72))
     const tip = root
       .clone()
       .addScaledVector(radial(a + (random() - 0.5) * 0.38), length)
       .addScaledVector(up, lift)
     const r = (pine ? 0.005 : 0.0045) * (1 - 0.65 * f)
-    limb([root, mid, tip], [r, 0.57 * r, 0.16 * r], 4)
+    limb([root, mid, tip], [r, 0.57 * r, 0.16 * r], 4, !pine && i % 4 === 0 ? -1 : -3)
     const size =
-      (pine ? 0.115 * (1 - 0.61 * f) : 0.087 * (1 - 0.35 * f * f)) * (0.85 + 0.35 * random())
+      (pine ? 0.115 * (1 - 0.61 * f) : 0.073 * (1 - 0.35 * f * f)) * (0.85 + 0.35 * random())
     const sun = random()
     for (const sign of [-1, 1]) {
       const origin = sign === 1 ? mid : root.clone().lerp(mid, 0.61)
@@ -275,11 +281,13 @@ function windowTree(pine: boolean) {
       const fork = origin
         .clone()
         .addScaledVector(radial(yaw), length * 0.36)
-        .addScaledVector(up, pine ? 0.006 : 0.036)
+        .addScaledVector(up, pine ? 0.006 : 0.065 * (random() - 0.4))
       limb([origin, fork], [r * 0.5, r * 0.13], 3)
-      spray(origin, yaw + sign * 0.3, pine ? 0.11 : 0.69, size * 0.85, sun * 0.75)
-      spray(fork, yaw, pine ? 0.17 : 0.94, size, random())
-      spray(fork, yaw + sign * 1.21, pine ? 0.38 : 0.32, size * 0.78, sun)
+      // Young twigs hang below the sunlit leader, in loose, uneven curtains.
+      const droop = pine ? 0 : (0.36 + random()) * (1 - 0.67 * f)
+      spray(origin, yaw + sign * 0.3, pine ? 0.11 : 0.48 - droop, size * 0.85, sun * 0.75)
+      spray(fork, yaw, pine ? 0.17 : -droop, size, random())
+      spray(fork, yaw + sign * 1.21, pine ? 0.38 : 0.21 - droop, size * 0.78, sun)
     }
     for (const sign of [-1, 1])
       spray(tip, a + sign * 0.56, pine ? 0.22 + 0.36 * f : 0.45 + random(), size, sun)
@@ -485,13 +493,20 @@ export const coveProjection = `
   vec2 coveUV(vec3 sight){
     vec3 d=normalize(sight);
     float pitch=asin(clamp(d.y,-1.,1.));
-    vec2 st=vec2(.228-.334*atan(d.z,-d.x),.539+.93*pitch/(1.+.9*max(0.,pitch-.26)));
-    // Reserve enough image at the lake end for oblique views past the pine.
-    // Clamping to the last few columns smears the wooded shoreline into bands.
-    vec2 margin=vec2(.18,.125);
-    vec2 centre=clamp(st,margin,1.-margin);
+    // The desk looks along the path. Widen its field on both axes while
+    // keeping the lake, rocks and trail continuous through the side window.
+    float yaw=-atan(d.z,-d.x);
+    float trail=smoothstep(.96,1.98,yaw);
+    // The treeline sits behind the trees. Account for the distance from
+    // the eye to that bank so the scene opens up as the eye draws near.
+    float range=1.-clamp(dot(cameraPosition.xz,d.xz)/8.,-.45,.34);
+    float height=d.y*range*mix(1.04,.79,smoothstep(-.3,.16,pitch));
+    vec2 st=vec2(.228+.334*yaw+.166*trail,.516+height);
+    // Leave room for both oblique shorelines and the high canopy.
+    vec2 centre=clamp(st,vec2(.18,.125),vec2(.86,.927));
     vec2 offset=st-centre;
-    return centre+offset*margin*inversesqrt(margin*margin+offset*offset);
+    vec2 margin=mix(centre,1.-centre,step(vec2(0.),offset));
+    return centre+offset*margin/(margin+abs(offset));
   }`
 
 // Rings, horizontal lenticels and old knots stay on the stem in the wind.
@@ -519,19 +534,21 @@ const windowBark = `
       return mix(vec3(.047,.038,.077),vec3(.50,.166,.065),light)
           *(.42+.74*plate+.14*grain(floor(p*3.))-.32*groove)*(.32+.68*foot);
     }
-    vec3 ivory=mix(vec3(.16,.28,.47),vec3(.73,.77,.78),smoothstep(-.85,.13,sun+dapple));
-    ivory=mix(ivory,vec3(1.,.89,.69),light);
-    vec2 p=vec2(5.*a+id,v*76.+.16*sin(19.*a+v*58.));
+    vec3 ivory=mix(vec3(.19,.35,.61),vec3(.74,.84,.95),smoothstep(-.54,-.29,sun+dapple));
+    ivory=mix(ivory,vec3(1.,.94,.73),light);
+    vec2 p=vec2(4.*a+id,v*92.+.14*sin(19.*a+v*58.));
     p.x+=grain(vec2(floor(p.y),id));
     float chip=grain(floor(p));
     vec2 q=fract(p)-.5;
     q.y+=.48*(grain(floor(p)+3.)-.5)+q.x*(.86-chip);
-    float fleck=smoothstep(.54,.87,chip)*(1.-smoothstep(.15,.36,abs(q.x)+2.6*abs(q.y)));
-    vec2 k=vec2(3.*a+id,v*21.);
+    float fleck=smoothstep(.41,.83,chip)*(1.-smoothstep(.16,.39,abs(q.x)+3.4*abs(q.y)));
+    vec2 k=vec2(3.*a+id,v*29.+.19*sin(a*23.+id*27.));
     k.x+=grain(vec2(floor(k.y),id));
     vec2 s=fract(k)-.5;
-    s.y+=.36*abs(s.x);
-    float scar=step(.58,grain(floor(k)))*(1.-smoothstep(.18,.29,length(s*vec2(1.,2.2))));
+    s.y+=.47*abs(s.x)+.08*(chip-.5);
+    float peel=grain(floor(k))+.32*(1.-smoothstep(0.,.2,v));
+    float scar=1.-smoothstep(.13,.22,abs(s.x)*.47+abs(s.y)*1.3+.07*chip);
+    scar*=smoothstep(.51,.83,peel);
     float mottling=grain(floor(p*vec2(1.7,.66)));
     float shadow=smoothstep(-.7,.34,sun+dapple+.25*mottling);
     ivory*=mix(vec3(.52,.67,.92),vec3(1.),shadow);
