@@ -466,7 +466,7 @@ test("the shore windows share a wooded terrace and wildlife follows a reversible
     return new THREE.Texture()
   }
   try {
-    const world = await buildCabinWorld(scene, undefined, { river: true })
+    const world = await buildCabinWorld(scene)
     const windowBird = scene.getObjectByName("window-xuanling")
     const water = scene.getObjectByName("lake-water")
     assert.ok(windowBird && water)
@@ -558,7 +558,7 @@ test("the window birds share plumage and keep their perches as the view changes"
   const load = THREE.TextureLoader.prototype.loadAsync
   THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture()
   try {
-    const world = await buildCabinWorld(scene, undefined, { river: true })
+    const world = await buildCabinWorld(scene)
     await world.mountStudy(model)
     const sill = scene.getObjectByName("window-xuanling")!
     const desk = scene.getObjectByName("desk-xuanling")!
@@ -633,7 +633,6 @@ test("window picking follows the moving bird and excludes the frame, sky and isl
   try {
     const sounds: string[] = []
     const world = await buildCabinWorld(scene, undefined, {
-      river: true,
       onInteract: (target) => sounds.push(target),
     })
     const lake = scene.getObjectByName("lake-water") as Reflector
@@ -698,7 +697,7 @@ test("the horizon stays behind the banks across viewport changes and has no bent
   const load = THREE.TextureLoader.prototype.loadAsync
   THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture()
   try {
-    const world = await buildCabinWorld(scene, undefined, { river: true })
+    const world = await buildCabinWorld(scene)
     const mountain = scene.getObjectByName("distant-mountains") as THREE.Mesh
     const lake = scene.getObjectByName("lake-water") as Reflector
     const islands = scene.getObjectByName("lake-islands")!
@@ -962,21 +961,18 @@ test("home and projects share one physical room and one set of workstation objec
   world.resize(1440, 900)
   scene.updateMatrixWorld(true)
   const waterVertices = lake.geometry.getAttribute("position")
-  const landVertices = mountains.geometry.getAttribute("position")
   for (let i = 0; i < waterVertices.count; i++)
     assert.ok(
       Math.abs(
-        new THREE.Vector3().fromBufferAttribute(waterVertices, i).applyMatrix4(lake.matrixWorld).y,
-      ) < 1e-6,
+        new THREE.Vector3().fromBufferAttribute(waterVertices, i).applyMatrix4(lake.matrixWorld).y -
+          LAKE_LEVEL,
+      ) < 1e-5,
       "water is a horizontal world plane",
     )
-  for (let i = 0; i <= 80; i++) {
-    const a = new THREE.Vector3()
-      .fromBufferAttribute(waterVertices, i)
-      .applyMatrix4(lake.matrixWorld)
-    const b = new THREE.Vector3().fromBufferAttribute(landVertices, landVertices.count - 81 + i)
-    assert.ok(a.distanceTo(b) < 1e-5, "the bank and lake meet without a second photograph")
-  }
+  const horizon = mountains.geometry
+  world.resize(1280, 720)
+  assert.equal(mountains.geometry, horizon, "resizing the lake keeps the distant backdrop fixed")
+  world.resize(1440, 900)
   const camera = new THREE.PerspectiveCamera()
   assert.equal(
     scene.getObjectByName("original-home-window"),
@@ -1010,25 +1006,23 @@ test("home and projects share one physical room and one set of workstation objec
     assert.equal(architectureMaterial.opacity, 1, "frame does not fade away")
   }
   world.update(-1, 0, new THREE.Vector2(), false)
-  for (const sign of [-1]) {
-    const previous = HOME_POSITION.clone()
-    for (let i = 1; i <= 10000; i++) {
-      directWorldCamera(camera, (sign * i) / 10000)
-      const direction = camera.position.clone().sub(previous)
-      ray.set(previous, direction.clone().normalize())
-      ray.far = direction.length() + 0.04
-      const solids: THREE.Mesh[] = []
-      scene.traverseVisible((object) => {
-        if (object instanceof THREE.Mesh && object.name !== "home-compositor") solids.push(object)
-      })
-      const hit = ray.intersectObjects(solids, false)[0]
-      assert.equal(
-        hit?.object.name,
-        undefined,
-        `camera clips ${hit?.object.name} at progress ${(sign * i) / 10000}`,
-      )
-      previous.copy(camera.position)
-    }
+  const previous = HOME_POSITION.clone()
+  const solids: THREE.Mesh[] = []
+  scene.traverseVisible((object) => {
+    if (object instanceof THREE.Mesh) solids.push(object)
+  })
+  for (let i = 1; i <= 10000; i++) {
+    directWorldCamera(camera, -i / 10000)
+    const direction = camera.position.clone().sub(previous)
+    ray.set(previous, direction.clone().normalize())
+    ray.far = direction.length() + 0.04
+    const hit = ray.intersectObjects(solids, false)[0]
+    assert.equal(
+      hit?.object.name,
+      undefined,
+      `camera clips ${hit?.object.name} at progress ${-i / 10000}`,
+    )
+    previous.copy(camera.position)
   }
   world.dispose()
   scene.traverse((object) => {

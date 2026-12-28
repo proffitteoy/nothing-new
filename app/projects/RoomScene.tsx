@@ -320,9 +320,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     const pointer = new THREE.Vector2()
     const projected = new THREE.Vector3()
     const worldPosition = new THREE.Vector3()
-    const meshes: THREE.Mesh[] = []
-    const occluders = new Map<THREE.Mesh, THREE.Box3>()
-    const hitTrees = new Map<THREE.Mesh, MeshBVH>()
+    const hitTrees = new Map<THREE.Mesh, { bounds: THREE.Box3; tree: MeshBVH }>()
     const localRay = new THREE.Ray()
     const localHit = new THREE.Vector3()
     const inverse = new THREE.Matrix4()
@@ -375,26 +373,22 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       return null
     }
 
-    function selectableMeshes() {
-      return meshes.filter((mesh) => {
-        if (mesh.name === "home-compositor") return false
-        for (let node: THREE.Object3D | null = mesh; node; node = node.parent)
-          if (!node.visible) return false
-        return !Array.isArray(mesh.material) && mesh.material.opacity > 0.5
-      })
+    function visible(mesh: THREE.Mesh) {
+      for (let node: THREE.Object3D | null = mesh; node; node = node.parent)
+        if (!node.visible) return false
+      return true
     }
 
     // Static local BVHs accelerate both label occlusion and pointer selection.
     // Transform each ray into the mesh's baked local space, so hover lifts stay correct.
     function closestHit() {
       let closest: { distance: number; object: THREE.Mesh; face: number } | null = null
-      for (const mesh of selectableMeshes()) {
+      for (const [mesh, { bounds, tree }] of hitTrees) {
+        if (Array.isArray(mesh.material) || mesh.material.opacity <= 0.5 || !visible(mesh)) continue
         inverse.copy(mesh.matrixWorld).invert()
         localRay.copy(ray.ray).applyMatrix4(inverse)
-        const bound = occluders.get(mesh)
-        if (!bound || !localRay.intersectBox(bound, localHit)) continue
-        const side = Array.isArray(mesh.material) ? THREE.DoubleSide : mesh.material.side
-        const hit = hitTrees.get(mesh)?.raycastFirst(localRay, side)
+        if (!localRay.intersectBox(bounds, localHit)) continue
+        const hit = tree.raycastFirst(localRay, mesh.material.side)
         if (!hit) continue
         localHit.copy(hit.point)
         const distance = localHit.applyMatrix4(mesh.matrixWorld).distanceTo(ray.ray.origin)
@@ -823,13 +817,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       camera.updateProjectionMatrix()
       world?.resize(width, height)
       daylight.shadow.needsUpdate = true
-      if (world)
-        scene.getObjectByName("home-window-architecture")?.traverse((object) => {
-          if (!(object instanceof THREE.Mesh)) return
-          object.geometry.computeBoundingBox()
-          occluders.set(object, object.geometry.boundingBox!.clone())
-          hitTrees.set(object, new MeshBVH(object.geometry, { indirect: true }))
-        })
+      if (world) scene.getObjectByName("home-window-architecture")?.traverse(register)
       if (windowPhase === "loading" || wasMobile !== mobile || orientationChanged) resetCamera()
       update()
     }
@@ -1272,10 +1260,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
 
     function register(object: THREE.Object3D) {
       if (!(object instanceof THREE.Mesh)) return
-      meshes.push(object)
       object.geometry.computeBoundingBox()
-      occluders.set(object, object.geometry.boundingBox!.clone())
-      hitTrees.set(object, new MeshBVH(object.geometry, { indirect: true }))
+      hitTrees.set(object, {
+        bounds: object.geometry.boundingBox!,
+        tree: new MeshBVH(object.geometry, { indirect: true }),
+      })
     }
 
     async function loadRoom() {
@@ -1478,7 +1467,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
 
     void buildCabinWorld(scene, schedule, {
-      river: true,
       isCancelled: () => disposed,
       onInteract: playSound,
     })
@@ -1538,7 +1526,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       reduceMedia.removeEventListener("change", update)
       disposeModel(scene, bakedTextures)
       hitTrees.clear()
-      occluders.clear()
       daylight.shadow.dispose()
       if (environment) environment.dispose()
       else lighting?.dispose()
