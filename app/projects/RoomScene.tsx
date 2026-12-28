@@ -26,7 +26,6 @@ import {
 } from "lucide-react"
 import * as THREE from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
-import { Reflector } from "three/addons/objects/Reflector.js"
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
 import { MeshBVH } from "three-mesh-bvh"
@@ -39,7 +38,12 @@ import styles from "./room.module.css"
 import CabinSounds from "../../components/CabinSounds"
 import type { CabinSound } from "../../lib/cabin-audio"
 import { useHomeProjectState } from "../../components/HomeProjectContext"
-import { buildCabinWorld, clearRearWindow, floorOcclusion } from "../../lib/cabin-world"
+import {
+  buildCabinWorld,
+  clearRearWindow,
+  disposeModel,
+  floorOcclusion,
+} from "../../lib/cabin-world"
 import { directWorldCamera, DESK_TARGET, OUTDOOR_FAR } from "../../lib/world-camera"
 
 const pens = [
@@ -52,41 +56,14 @@ const frameTitle = "终将成为你"
 type RoomSceneProps = {
   paused: boolean
   onReady: () => void
+  onRoomStatus: (status: "ready" | "error") => void
   onError: () => void
   onChoose: (target: RoomTarget) => void
 }
 
-type PreparedRoom = {
-  model: THREE.Group
-  trees: Map<THREE.Mesh, MeshBVH>
-}
-function disposeModel(root: THREE.Object3D, extraTextures: Iterable<THREE.Texture> = []) {
-  const materials = new Set<THREE.Material>()
-  const textures = new Set(extraTextures)
-  root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh || object instanceof THREE.Points)) return
-    if (object instanceof THREE.InstancedMesh) object.dispose()
-    if (object instanceof Reflector) object.getRenderTarget().dispose()
-    object.geometry.dispose()
-    for (const mat of Array.isArray(object.material) ? object.material : [object.material]) {
-      materials.add(mat)
-      for (const value of Object.values(mat))
-        if (value instanceof THREE.Texture) textures.add(value)
-      if (mat instanceof THREE.ShaderMaterial)
-        for (const uniform of Object.values(mat.uniforms))
-          if (uniform.value instanceof THREE.Texture) textures.add(uniform.value)
-    }
-  })
-  for (const mat of materials) mat.dispose()
-  for (const texture of textures) {
-    const bitmap = texture.source.data
-    if (typeof ImageBitmap !== "undefined" && bitmap instanceof ImageBitmap) bitmap.close()
-    texture.dispose()
-  }
-}
 const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
-async function prepareRoom(cancelled: () => boolean): Promise<PreparedRoom> {
+async function prepareRoom(cancelled: () => boolean) {
   const data = await preloadRoomAssets()
   if (cancelled()) throw Error("Room loading cancelled")
   const { scene: model } = await new GLTFLoader()
@@ -95,17 +72,7 @@ async function prepareRoom(cancelled: () => boolean): Promise<PreparedRoom> {
   try {
     if (cancelled()) throw Error("Room loading cancelled")
     clearRearWindow(model)
-    const meshes: THREE.Mesh[] = []
-    model.traverse((node) => {
-      if (node instanceof THREE.Mesh) meshes.push(node)
-    })
-    const trees = new Map<THREE.Mesh, MeshBVH>()
-    for (const mesh of meshes) {
-      await yieldToBrowser()
-      if (cancelled()) throw Error("Room loading cancelled")
-      trees.set(mesh, new MeshBVH(mesh.geometry, { indirect: true }))
-    }
-    return { model, trees }
+    return model
   } catch (error) {
     disposeModel(model)
     throw error
@@ -340,8 +307,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
 
     let model: THREE.Group | null = null
     let disposed = false
-    let ready = false
-    let reportedReady = false
+    let windowPhase: "loading" | "compiled" | "drawn" = "loading"
+    let study: "idle" | "building" | "built" = "idle"
     let riverTimer: ReturnType<typeof setTimeout> | undefined
     let frame = 0
     let lastFrame = 0
@@ -352,6 +319,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     let animateUntil = 0
     let lastInteraction = 0
     let highlighted: RoomTarget | null = null
+    let paintedTarget: RoomTarget | null | undefined
     let mobile = false
     const wideView = window.matchMedia("(min-width: 800px) and (min-aspect-ratio: 5/4)")
     const media = window.matchMedia("(max-width: 767px), (pointer: coarse)")
@@ -382,10 +350,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       if (button) buttons.set(id, button)
       const line = host.querySelector<SVGLineElement>(`[data-room-leader="${id}"]`)
       if (line) leaders.set(id, line)
-    }
-
-    function release(root: THREE.Object3D) {
-      disposeModel(root, bakedTextures)
     }
 
     function resetCamera() {
@@ -546,7 +510,9 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
 
     function render(now: number) {
       frame = 0
-      if (disposed || !ready || document.visibilityState !== "visible") return
+      if (disposed || !world || windowPhase === "loading" || document.visibilityState !== "visible")
+        return
+      if (navigationRef.current.progress.current < 0 && study !== "built") return
       if (!isReduced() && now - lastFrame < 1000 / 60 - 0.5) {
         schedule()
         return
@@ -598,7 +564,9 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       // Native hit areas and picking use the pose before renderer.render does.
       // Reduced motion may draw only this frame, so no stale view matrix can remain.
       camera.updateMatrixWorld()
-      const pose = world?.update(
+      const outdoors = progress >= 0
+      if (model) model.visible = !outdoors
+      const pose = world.update(
         navigationRef.current.progress.current,
         visibleTime,
         homeLook,
@@ -611,44 +579,37 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         },
       )
       // A 180 ms hop would fit in only three or four idle frames.
-      let changing = Boolean(!isReduced() && pose?.hopping)
-      if (pose) {
-        // Beijing time, like the weather calendar. Keep the desk readable even at midnight.
-        const light = 1 - pose.twilight.y
-        const dusk = pose.twilight.x
-        const inside = THREE.MathUtils.smoothstep(
-          -navigationRef.current.progress.current,
-          0.07,
-          0.83,
-        )
-        const sun = light * (1 - pose.shade)
-        sunWash.value = inside * sun
-        daylight.color
-          .copy(daylightColor)
-          .lerp(evening, dusk)
-          .lerp(nightColor, 1 - light)
-          .lerp(coolSky, pose.shade)
-        const dark = inside * (1 - light)
-        const lights = inside * Math.max(1 - light, dusk * 0.56, pose.shade * 0.32)
-        garland.update(lights, canvas!.height)
-        // Match the cool plaster to the moonlight without dimming the lamp or the displays.
-        nightMix.value.set(
-          0.625 * dark,
-          0.176 * dark,
-          0.26 * dark,
-          pad.current?.open ? Math.max(dark, pose.shade * 0.45) : 0,
-        )
-        daylight.intensity = sunIntensity * (1 - 0.74 * pose.shade) * (0.139 + 0.861 * light)
-        scene.environmentIntensity =
-          0.42 - inside * (0.13 + 0.05 * pose.shade * light) - dark * 0.188
-        if (canvas!.dataset.weather !== pose.weather) {
-          canvas!.dataset.weather = pose.weather
-          scrollRoot?.dispatchEvent(new Event("cabin-weather"))
-        }
-        const phase = light < 0.45 ? "night" : dusk > 0.48 ? "dusk" : "day"
-        if (host!.dataset.light !== phase) host!.dataset.light = phase
-        if (host!.dataset.weather !== pose.weather) host!.dataset.weather = pose.weather
+      let changing = Boolean(!isReduced() && pose.hopping)
+      // Beijing time, like the weather calendar. Keep the desk readable even at midnight.
+      const light = 1 - pose.twilight.y
+      const dusk = pose.twilight.x
+      const inside = THREE.MathUtils.smoothstep(-navigationRef.current.progress.current, 0.07, 0.83)
+      const sun = light * (1 - pose.shade)
+      sunWash.value = inside * sun
+      daylight.color
+        .copy(daylightColor)
+        .lerp(evening, dusk)
+        .lerp(nightColor, 1 - light)
+        .lerp(coolSky, pose.shade)
+      const dark = inside * (1 - light)
+      const lights = inside * Math.max(1 - light, dusk * 0.56, pose.shade * 0.32)
+      garland.update(lights, canvas!.height)
+      // Match the cool plaster to the moonlight without dimming the lamp or the displays.
+      nightMix.value.set(
+        0.625 * dark,
+        0.176 * dark,
+        0.26 * dark,
+        pad.current?.open ? Math.max(dark, pose.shade * 0.45) : 0,
+      )
+      daylight.intensity = sunIntensity * (1 - 0.74 * pose.shade) * (0.139 + 0.861 * light)
+      scene.environmentIntensity = 0.42 - inside * (0.13 + 0.05 * pose.shade * light) - dark * 0.188
+      if (canvas!.dataset.weather !== pose.weather) {
+        canvas!.dataset.weather = pose.weather
+        scrollRoot?.dispatchEvent(new Event("cabin-weather"))
       }
+      const phase = light < 0.45 ? "night" : dusk > 0.48 ? "dusk" : "day"
+      if (host!.dataset.light !== phase) host!.dataset.light = phase
+      if (host!.dataset.weather !== pose.weather) host!.dataset.weather = pose.weather
       const power = lit ? lampIntensity : 0
       if (taskLight.intensity !== power) {
         taskLight.intensity =
@@ -675,121 +636,126 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           update()
         }
       }
-      const wallCamera = camera.position
-      for (const wall of walls) {
-        const outside = wallCamera[wall.axis] * wall.sign > (wall.axis === "x" ? 1.95 : 1.5)
-        const goal = outside ? 0 : 1
-        const previousOpacity = wall.material.opacity
-        const difference = goal - wall.material.opacity
-        wall.material.opacity =
-          isReduced() || !reportedReady
-            ? goal
-            : Math.abs(difference) < 0.015
+      if (!outdoors) {
+        const wallCamera = camera.position
+        for (const wall of walls) {
+          const outside = wallCamera[wall.axis] * wall.sign > (wall.axis === "x" ? 1.95 : 1.5)
+          const goal = outside ? 0 : 1
+          const previousOpacity = wall.material.opacity
+          const difference = goal - wall.material.opacity
+          wall.material.opacity =
+            isReduced() || windowPhase === "compiled"
               ? goal
-              : wall.material.opacity + difference * Math.min(dt * 12, 1)
-        const transparent = wall.material.opacity < 0.995
-        if (wall.material.transparent !== transparent) {
-          wall.material.transparent = transparent
-          wall.material.depthWrite = !transparent
-          wall.material.needsUpdate = true
+              : Math.abs(difference) < 0.015
+                ? goal
+                : wall.material.opacity + difference * Math.min(dt * 12, 1)
+          const transparent = wall.material.opacity < 0.995
+          if (wall.material.transparent !== transparent) {
+            wall.material.transparent = transparent
+            wall.material.depthWrite = !transparent
+            wall.material.needsUpdate = true
+          }
+          wall.object.visible = wall.material.opacity > 0.005
+          if (wall.axis === "z") garland.wire.visible = wall.object.visible && !!model?.visible
+          if (wall.material.opacity !== previousOpacity) daylight.shadow.needsUpdate = true
+          changing ||= Math.abs(goal - wall.material.opacity) > 0.005
         }
-        wall.object.visible = wall.material.opacity > 0.005
-        if (wall.axis === "z") garland.wire.visible = wall.object.visible && !!model?.visible
-        if (wall.material.opacity !== previousOpacity) daylight.shadow.needsUpdate = true
-        changing ||= Math.abs(goal - wall.material.opacity) > 0.005
       }
-      for (const [id, object] of targets) {
-        const base = basePositions.get(object)!
-        const active = id === highlighted && !latest.current.paused
-        const lift =
-          active && ["rumor", "gudhi", "animeko"].includes(id) && !isReduced() ? 0.008 : 0
-        const y = base.y + (id === "rumor" ? lift : 0)
-        const z = base.z + (["gudhi", "animeko"].includes(id) ? lift * 2 : 0)
-        if (object.position.y !== y || object.position.z !== z) {
-          object.position.y = y
-          object.position.z = z
-          daylight.shadow.needsUpdate = true
-        }
-        object.traverse((child) => {
-          if (
-            child instanceof THREE.Mesh &&
-            (child.material instanceof THREE.MeshStandardMaterial ||
-              child.material instanceof THREE.MeshBasicMaterial)
-          )
-            child.material.color.set(
-              child.name === "framed-cover"
-                ? 0xffffff
-                : active
-                  ? 0xc7dcff
-                  : child.material instanceof THREE.MeshBasicMaterial
-                    ? 0xd3dee7
-                    : 0xffffff,
+      const selection = latest.current.paused ? null : highlighted
+      if (!outdoors && selection !== paintedTarget) {
+        paintedTarget = selection
+        for (const [id, object] of targets) {
+          const base = basePositions.get(object)!
+          const active = id === selection
+          const lift =
+            active && ["rumor", "gudhi", "animeko"].includes(id) && !isReduced() ? 0.008 : 0
+          const y = base.y + (id === "rumor" ? lift : 0)
+          const z = base.z + (["gudhi", "animeko"].includes(id) ? lift * 2 : 0)
+          if (object.position.y !== y || object.position.z !== z) {
+            object.position.y = y
+            object.position.z = z
+            daylight.shadow.needsUpdate = true
+          }
+          object.traverse((child) => {
+            if (
+              child instanceof THREE.Mesh &&
+              (child.material instanceof THREE.MeshStandardMaterial ||
+                child.material instanceof THREE.MeshBasicMaterial)
             )
-        })
+              child.material.color.set(
+                child.name === "framed-cover"
+                  ? 0xffffff
+                  : active
+                    ? 0xc7dcff
+                    : child.material instanceof THREE.MeshBasicMaterial
+                      ? 0xd3dee7
+                      : 0xffffff,
+              )
+          })
+        }
       }
-      signalNodes.visible = highlighted === "rumor" && !latest.current.paused
+      signalNodes.visible = !outdoors && selection === "rumor"
       if (signalNodes.visible) {
         signalNodes.count = isReduced()
           ? 7
           : Math.min(7, 1 + Math.floor((now - signalStarted) / 100))
         changing ||= signalNodes.count < 7
       }
-      if (model && ready) {
-        const labelsChanged = daylight.shadow.needsUpdate || !reportedReady
-        // The room is behind the eye here. Its studio environment and second sun
-        // must not light every leaf in the valley, or differ from the baked atlas.
-        const outdoors = camera.position.z > 12
-        scene.environment = outdoors ? null : lighting
-        daylight.visible = !outdoors
-        taskLight.visible = !outdoors
-        renderer.info.reset()
-        const view =
-          pad.current?.open && ink && paper.current
-            ? ink.camera(canvas!.getBoundingClientRect(), paper.current.getBoundingClientRect())
-            : camera
-        renderer.render(scene, view)
-        if (!reportedReady) {
-          reportedReady = true
-          latest.current.onReady()
-          startRiver()
-        }
-        updateLabels(labelsChanged)
-        // Standard DOM diagnostics; no global debug API or persistent counters.
-        canvas!.dataset.triangles = String(renderer.info.render.triangles)
-        canvas!.dataset.drawCalls = String(renderer.info.render.calls)
-        canvas!.dataset.renderScale = renderer.getPixelRatio().toFixed(2)
-        canvas!.dataset.renderFrames = String(Number(canvas!.dataset.renderFrames ?? 0) + 1)
-        canvas!.dataset.cameraPosition = view.position
-          .toArray()
-          .map((n) => n.toFixed(5))
-          .join(",")
-        canvas!.dataset.cameraQuaternion = view.quaternion
-          .toArray()
-          .map((n) => n.toFixed(6))
-          .join(",")
+      const labelsChanged = daylight.shadow.needsUpdate || windowPhase === "compiled"
+      // The room is behind the eye here. Its studio environment and second sun
+      // must not light every leaf in the valley, or differ from the baked atlas.
+      if (outdoors) garland.wire.visible = false
+      scene.environment = outdoors ? null : lighting
+      daylight.visible = !outdoors
+      taskLight.visible = !outdoors
+      renderer.info.reset()
+      const view =
+        pad.current?.open && ink && paper.current
+          ? ink.camera(canvas!.getBoundingClientRect(), paper.current.getBoundingClientRect())
+          : camera
+      renderer.render(scene, view)
+      if (windowPhase === "compiled") {
+        windowPhase = "drawn"
         canvas!.dataset.homeArtwork = "ready"
-        canvas!.dataset.riverReveal = (world?.riverReveal ?? 0).toFixed(6)
-        canvas!.dataset.riverEntry =
-          world?.riverEntry
-            .toArray()
-            .map((value) => value.toFixed(5))
-            .join(",") ?? ""
-        if (moving && progress > 0 && !isReduced()) {
-          if (!sampleStart) sampleStart = now
-          sampleFrames++
-          if (now - sampleStart > 3000) {
-            if ((sampleFrames * 1000) / (now - sampleStart) < 40) {
-              if (quality > 0.75) {
-                // Apply at the start of the next render. Resizing here clears the frame just drawn.
-                quality = Math.max(0.75, quality - 0.25)
-              } else world?.lowerDetail()
-            }
-            sampleStart = now
-            sampleFrames = 0
-          }
-        } else sampleStart = sampleFrames = 0
-        lastProgress = progress
+        latest.current.onReady()
       }
+      if (study === "built" && navigationRef.current.roomStatus === "loading") {
+        latest.current.onRoomStatus("ready")
+      }
+      if (!outdoors || lastProgress < 0) updateLabels(labelsChanged)
+      // Standard DOM diagnostics; no global debug API or persistent counters.
+      canvas!.dataset.triangles = String(renderer.info.render.triangles)
+      canvas!.dataset.drawCalls = String(renderer.info.render.calls)
+      canvas!.dataset.renderScale = renderer.getPixelRatio().toFixed(2)
+      canvas!.dataset.renderFrames = String(Number(canvas!.dataset.renderFrames ?? 0) + 1)
+      canvas!.dataset.cameraPosition = view.position
+        .toArray()
+        .map((n) => n.toFixed(5))
+        .join(",")
+      canvas!.dataset.cameraQuaternion = view.quaternion
+        .toArray()
+        .map((n) => n.toFixed(6))
+        .join(",")
+      canvas!.dataset.riverReveal = world.riverReveal.toFixed(6)
+      canvas!.dataset.riverEntry = world.riverEntry
+        .toArray()
+        .map((value) => value.toFixed(5))
+        .join(",")
+      if (moving && progress > 0 && !isReduced()) {
+        if (!sampleStart) sampleStart = now
+        sampleFrames++
+        if (now - sampleStart > 3000) {
+          if ((sampleFrames * 1000) / (now - sampleStart) < 40) {
+            if (quality > 0.75) {
+              // Apply at the start of the next render. Resizing here clears the frame just drawn.
+              quality = Math.max(0.75, quality - 0.25)
+            } else world.lowerDetail()
+          }
+          sampleStart = now
+          sampleFrames = 0
+        }
+      } else sampleStart = sampleFrames = 0
+      lastProgress = progress
       clearTimeout(idleTimer)
       const interacting =
         moved ||
@@ -798,10 +764,10 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         (looking && !homeLook.equals(homePointer))
       if (moving || interacting) lastInteraction = visibleTime
       if (changing || interacting) schedule()
-      else if (ready && !isReduced()) {
+      else if (!isReduced()) {
         // A short wildlife hop gets full speed without restarting the idle timer.
         const hz =
-          visibleTime - lastInteraction < 2 || pose?.rippling || visibleTime - warmedAt < 4.6
+          visibleTime - lastInteraction < 2 || pose.rippling || visibleTime - warmedAt < 4.6
             ? 20
             : 10
         idleTimer = setTimeout(schedule, Math.max(0, 1000 / hz - (performance.now() - now)))
@@ -810,6 +776,15 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
 
     function update() {
       if (disposed) return
+      paintedTarget = undefined
+      if (
+        windowPhase !== "loading" &&
+        study === "idle" &&
+        navigationRef.current.roomStatus === "loading"
+      ) {
+        study = "building"
+        void loadRoom()
+      }
       mobile = media.matches
       const free = navigationRef.current.mode === "free"
       const interactive = !latest.current.paused && free
@@ -856,13 +831,13 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       world?.resize(width, height)
       daylight.shadow.needsUpdate = true
       if (world)
-        scene.getObjectByName("rear-floor-window")?.traverse((object) => {
+        scene.getObjectByName("home-window-architecture")?.traverse((object) => {
           if (!(object instanceof THREE.Mesh)) return
           object.geometry.computeBoundingBox()
           occluders.set(object, object.geometry.boundingBox!.clone())
           hitTrees.set(object, new MeshBVH(object.geometry, { indirect: true }))
         })
-      if (!ready || wasMobile !== mobile || orientationChanged) resetCamera()
+      if (windowPhase === "loading" || wasMobile !== mobile || orientationChanged) resetCamera()
       update()
     }
 
@@ -874,7 +849,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       )
     }
     function roomHit() {
-      if (!ready || !model || carried) return null
+      if (windowPhase === "loading" || !model || carried) return null
       if (navigationRef.current.progress.current >= 0) return null
       ray.setFromCamera(pointer, camera)
       const hit = closestHit()
@@ -1019,7 +994,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
     function playableWorld() {
       const nav = navigationRef.current
-      return ready &&
+      return windowPhase !== "loading" &&
         !latest.current.paused &&
         nav.mode === "narrative" &&
         nav.progress.current >= 0
@@ -1202,9 +1177,15 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
     function startRiver() {
       const state = canvas!.dataset.riverState
-      if (!world || disposed || !ready || (state !== "idle" && state !== "error")) return
+      if (
+        !world ||
+        disposed ||
+        windowPhase === "loading" ||
+        (state !== "idle" && state !== "error")
+      )
+        return
       canvas!.dataset.riverState = "loading"
-      // Start after the first cabin frame. Outdoor loading never blocks interaction.
+      // Only a journey towards the lake asks for the valley model.
       riverTimer = setTimeout(() => {
         void world?.loadRiver(renderer, camera).then(
           () => {
@@ -1227,7 +1208,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
     function lost(event: Event) {
       event.preventDefault()
-      ready = false
+      windowPhase = "loading"
       clearTimeout(idleTimer)
       cancelAnimationFrame(frame)
       frame = 0
@@ -1293,15 +1274,24 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     observer.observe(host)
     resize()
 
-    void Promise.all([prepareRoom(() => disposed), roomLighting()])
-      .then(async ([room, bakedLight]) => {
-        if (disposed) {
-          bakedLight?.dispose()
-          disposeModel(room.model)
-          room.trees.clear()
-          return
-        }
-        model = room.model
+    function register(object: THREE.Object3D) {
+      if (!(object instanceof THREE.Mesh)) return
+      meshes.push(object)
+      object.geometry.computeBoundingBox()
+      occluders.set(object, object.geometry.boundingBox!.clone())
+      hitTrees.set(object, new MeshBVH(object.geometry, { indirect: true }))
+    }
+
+    async function loadRoom() {
+      if (!world) return
+      try {
+        const room = await prepareRoom(() => disposed)
+        if (disposed) return disposeModel(room)
+        model = room
+        model.visible = false
+        scene.add(model)
+        const bakedLight = await roomLighting()
+        if (disposed) return bakedLight?.dispose()
         if (bakedLight) lighting = bakedLight
         else {
           const environmentScene = new RoomEnvironment()
@@ -1311,56 +1301,48 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           pmrem.dispose()
           lighting = environment.texture
         }
-        scene.environment = lighting
-        for (const [mesh, tree] of room.trees) hitTrees.set(mesh, tree)
-        scene.add(model)
-        await yieldToBrowser()
+        await world.mountStudy(model)
         if (disposed) return
-        world = await buildCabinWorld(scene, model, schedule, {
-          river: true,
-          isCancelled: () => disposed,
-          onInteract: playSound,
-        })
-        canvas.dataset.riverState = "idle"
-        world.resize(host.clientWidth, host.clientHeight)
-        world.update(navigationRef.current.progress.current, visibleTime, homeLook, false, camera)
-        if (disposed) {
-          world?.dispose()
-          disposeModel(scene)
-          return
-        }
         model.updateMatrixWorld(true)
         const sourceMaterials = new Set<THREE.Material>()
+        let sliceStart = performance.now()
+        const parts: THREE.Mesh[] = []
         model.traverse((object) => {
-          if (object instanceof THREE.Mesh) {
-            meshes.push(object)
-            // Independent feedback/opacity, while retaining all authored PBR channels.
-            sourceMaterials.add(object.material as THREE.Material)
-            object.material = (object.material as THREE.Material).clone()
-            const mat = object.material as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial
-            mat.side = THREE.DoubleSide
-            mat.toneMapped = mat instanceof THREE.MeshStandardMaterial
-            if (mat instanceof THREE.MeshStandardMaterial) {
-              if (mat.name === "desk_lamp_arm_01_light") bulb = mat
-              if (mat.aoMap) mat.aoMapIntensity = 1.35
-              if (mat.emissiveMap) mat.emissiveIntensity = 0.42
-              if (mat.name === "Pale oak floor") {
-                mat.color.set(0xc3a784)
-                mat.aoMap = floorOcclusion(object)
-              }
-              if (object.name.startsWith("wall_")) {
-                mat.color.set(0xebe1cd)
-                // The baked atlas has no contact shade between separate walls.
-                mat.onBeforeCompile = (shader) => {
-                  shader.uniforms.sunWash = sunWash
-                  shader.uniforms.nightMix = nightMix
-                  shader.uniforms.deskGlow = deskGlow
-                  shader.fragmentShader =
-                    "uniform float sunWash, deskGlow; uniform vec4 nightMix;\n" +
-                    shader.fragmentShader
-                  shader.fragmentShader = shader.fragmentShader.replace(
-                    "#include <opaque_fragment>",
-                    `vec3 wallPoint=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
+          if (object instanceof THREE.Mesh) parts.push(object)
+        })
+        for (const object of parts) {
+          if (performance.now() - sliceStart > 6) {
+            await yieldToBrowser()
+            if (disposed) return
+            sliceStart = performance.now()
+          }
+          // Independent feedback/opacity, while retaining all authored PBR channels.
+          sourceMaterials.add(object.material as THREE.Material)
+          object.material = (object.material as THREE.Material).clone()
+          const mat = object.material as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial
+          mat.side = THREE.DoubleSide
+          mat.toneMapped = mat instanceof THREE.MeshStandardMaterial
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            if (mat.name === "desk_lamp_arm_01_light") bulb = mat
+            if (mat.aoMap) mat.aoMapIntensity = 1.35
+            if (mat.emissiveMap) mat.emissiveIntensity = 0.42
+            if (mat.name === "Pale oak floor") {
+              mat.color.set(0xc3a784)
+              mat.aoMap = floorOcclusion(object)
+            }
+            if (object.name.startsWith("wall_")) {
+              mat.color.set(0xebe1cd)
+              // The baked atlas has no contact shade between separate walls.
+              mat.onBeforeCompile = (shader) => {
+                shader.uniforms.sunWash = sunWash
+                shader.uniforms.nightMix = nightMix
+                shader.uniforms.deskGlow = deskGlow
+                shader.fragmentShader =
+                  "uniform float sunWash, deskGlow; uniform vec4 nightMix;\n" +
+                  shader.fragmentShader
+                shader.fragmentShader = shader.fragmentShader.replace(
+                  "#include <opaque_fragment>",
+                  `vec3 wallPoint=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
                     // Omit the two sky boards and the end of the 7 m back wall
                     // that would otherwise project across the open side window.
                     if(wallPoint.z < -1.74 || wallPoint.x < -2.32) discard;
@@ -1392,45 +1374,35 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
                     float pool=1.-smoothstep(.65,1.7,length(boardUV));
                     outgoingLight+=nightMix.w*step(wallPoint.z,-1.48)*pool*diffuseColor.rgb*vec3(.61,.52,.36);
                     #include <opaque_fragment>`,
-                  )
-                }
-              }
-              if (mat.name === "Interior PBR surfaces" && object.parent?.name === "room") {
-                mat.color.set(0xe6c7a4)
-                library = object
-                books = findBooks(object.geometry)
+                )
               }
             }
-            for (const texture of Object.values(mat)) {
-              if (!(texture instanceof THREE.Texture)) continue
-              texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
-              bakedTextures.add(texture)
-            }
-            object.castShadow = mat instanceof THREE.MeshStandardMaterial
-            object.receiveShadow = true
-            object.geometry.computeBoundingBox()
-            occluders.set(object, object.geometry.boundingBox!.clone())
-
-            if (object.name.startsWith("wall_")) {
-              const back = object.name.startsWith("wall_back")
-              walls.push({
-                object,
-                material: mat as THREE.MeshStandardMaterial,
-                axis: back ? "z" : "x",
-                sign: object.name.startsWith("wall_right") ? 1 : -1,
-              })
+            if (mat.name === "Interior PBR surfaces" && object.parent?.name === "room") {
+              mat.color.set(0xe6c7a4)
+              library = object
+              books = findBooks(object.geometry)
             }
           }
-        })
-        const register = (object: THREE.Object3D) => {
-          if (!(object instanceof THREE.Mesh)) return
-          meshes.push(object)
-          object.geometry.computeBoundingBox()
-          occluders.set(object, object.geometry.boundingBox!.clone())
-          hitTrees.set(object, new MeshBVH(object.geometry, { indirect: true }))
+          for (const texture of Object.values(mat)) {
+            if (!(texture instanceof THREE.Texture)) continue
+            texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+            bakedTextures.add(texture)
+          }
+          object.castShadow = mat instanceof THREE.MeshStandardMaterial
+          object.receiveShadow = true
+          register(object)
+
+          if (object.name.startsWith("wall_")) {
+            const back = object.name.startsWith("wall_back")
+            walls.push({
+              object,
+              material: mat as THREE.MeshStandardMaterial,
+              axis: back ? "z" : "x",
+              sign: object.name.startsWith("wall_right") ? 1 : -1,
+            })
+          }
         }
-        for (const name of ["anime-collection", "rear-floor-window"])
-          scene.getObjectByName(name)?.traverse(register)
+        scene.getObjectByName("anime-collection")?.traverse(register)
         for (const material of sourceMaterials) material.dispose()
         for (const id of roomTargets) {
           const object = model.getObjectByName(id)
@@ -1468,13 +1440,13 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         // Give input and route changes a turn between geometry, shaders and uploads.
         await yieldToBrowser()
         if (disposed) return
-        performance.mark("site:compile")
+        performance.mark("site:room-compile")
         // Upload the maps while the shader compiler is working, not during
         // the first visible frame. Don't re-upload the live fallback PMREM.
         const upload = async () => {
           await yieldToBrowser()
           let slice = performance.now()
-          for (const texture of [...bakedTextures, ...(world?.textures ?? [])]) {
+          for (const texture of bakedTextures) {
             if (disposed) return
             renderer.initTexture(texture)
             if (performance.now() - slice > 6) {
@@ -1484,18 +1456,58 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           }
         }
         if (bakedLight) renderer.initTexture(bakedLight)
-        await Promise.all([compileScene(renderer, scene, camera, () => disposed), upload()])
-        performance.mark("site:compiled")
+        // Compile against the study lights, then restore the visible window while linking.
+        scene.environment = lighting
+        daylight.visible = taskLight.visible = true
+        const compiled = compileScene(renderer, scene, camera, () => disposed)
+        scene.environment = null
+        daylight.visible = taskLight.visible = false
+        await Promise.all([compiled, upload()])
         if (disposed) return
-        ready = true
+        study = "built"
+        daylight.shadow.needsUpdate = true
         update()
-        // The render callback reports readiness after its first successful draw.
+      } catch (error) {
+        if (disposed) return
+        console.error("Study scene could not load", error)
+        // A failed download can retry without discarding a working window.
+        if (model) latest.current.onError()
+        else {
+          study = "idle"
+          latest.current.onRoomStatus("error")
+        }
+      }
+    }
+
+    void buildCabinWorld(scene, schedule, {
+      river: true,
+      isCancelled: () => disposed,
+      onInteract: playSound,
+    })
+      .then(async (windowWorld) => {
+        if (disposed) {
+          windowWorld.dispose()
+          return
+        }
+        world = windowWorld
+        canvas.dataset.riverState = "idle"
+        world.resize(host.clientWidth, host.clientHeight)
+        scene.getObjectByName("rear-floor-window")?.traverse(register)
+        garland.wire.visible = daylight.visible = taskLight.visible = false
+        world.update(0, 0, homeLook, false, camera)
+        performance.mark("site:compile")
+        const compiled = compileScene(renderer, scene, camera, () => disposed)
+        for (const texture of world.textures) renderer.initTexture(texture)
+        await compiled
+        if (disposed) return
+        performance.mark("site:compiled")
+        windowPhase = "compiled"
+        update()
       })
       .catch((error: unknown) => {
-        if (!disposed) {
-          console.error("Study scene could not load", error)
-          latest.current.onError()
-        }
+        if (disposed) return
+        console.error("Window scene could not load", error)
+        latest.current.onError()
       })
 
     return () => {
@@ -1526,20 +1538,9 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       window.removeEventListener("online", retryRiver)
       window.removeEventListener("site-startup-phase", schedule)
       reduceMedia.removeEventListener("change", update)
-      if (model) release(scene)
-      else {
-        halo.material.dispose()
-        halo.geometry.dispose()
-        release(garland.wire)
-        for (const texture of bakedTextures) {
-          ;(texture.source.data as ImageBitmap).close()
-          texture.dispose()
-        }
-      }
+      disposeModel(scene, bakedTextures)
       hitTrees.clear()
       occluders.clear()
-      nodeGeometry.dispose()
-      nodeMaterial.dispose()
       daylight.shadow.dispose()
       if (environment) environment.dispose()
       else lighting?.dispose()
@@ -1863,7 +1864,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           {held === "研究笔记" && <Link href="/blog">读笔记</Link>}
         </div>
       </dialog>
-      {navigation.sceneStatus === "ready" && !held && (
+      {navigation.roomStatus === "ready" && !held && (
         <>
           <div className={styles.explore} data-home-project-controls>
             <button type="button" title="探索书房" aria-label="探索书房" popoverTarget="desk-items">

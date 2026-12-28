@@ -14,6 +14,7 @@ export const HomeProjectContext = createContext({
   setFreeView: noop as (free: boolean) => void,
   returnWindow: noop as (delay?: number) => void,
   sceneStatus: "idle" as SceneStatus,
+  roomStatus: "idle" as SceneStatus,
   requestScene: noop,
   choose: noop as (id: RoomTarget) => void,
   panelOpen: false,

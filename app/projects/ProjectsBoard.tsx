@@ -133,9 +133,17 @@ function ProjectSketch({ id }: { id: ProjectId }) {
 }
 
 export default function ProjectsBoard() {
-  const { sceneStatus, mode, setFreeView, returnWindow, requestScene, choose, panelOpen } =
-    useHomeProjectState()
-  const status = sceneStatus === "idle" ? "loading" : sceneStatus
+  const {
+    sceneStatus,
+    roomStatus,
+    mode,
+    setFreeView,
+    returnWindow,
+    requestScene,
+    choose,
+    panelOpen,
+  } = useHomeProjectState()
+  const status = sceneStatus === "error" ? "error" : roomStatus === "idle" ? "loading" : roomStatus
   const free = mode === "free"
   useEffect(() => {
     function openProject() {
@@ -169,16 +177,18 @@ export default function ProjectsBoard() {
         <h1 id="study-title" className="sr-only">
           研究小屋
         </h1>
-        <picture className={styles.poster} data-visible={status !== "ready"}>
-          <source media="(max-width: 767px)" srcSet="/projects-room/mobile.webp" />
-          <img
-            src="/projects-room/day.webp"
-            width={1440}
-            height={1000}
-            alt="自然窗光照亮胡桃木工作桌，两块副屏向内倾斜，右后方是研究白板，两侧延伸着书籍与阅读角。"
-            fetchPriority="high"
-          />
-        </picture>
+        {status === "error" && (
+          <picture className={styles.poster}>
+            <source media="(max-width: 767px)" srcSet="/projects-room/mobile.webp" />
+            <img
+              src="/projects-room/day.webp"
+              width={1440}
+              height={1000}
+              alt="自然窗光照亮胡桃木工作桌，两块副屏向内倾斜，右后方是研究白板，两侧延伸着书籍与阅读角。"
+              fetchPriority="high"
+            />
+          </picture>
+        )}
         {status === "error" && (
           <div className={styles.toolbar}>
             <details open className={styles.directory}>

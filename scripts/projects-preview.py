@@ -530,13 +530,14 @@ def connection_checks(browser):
     page.goto(args.url + '/', wait_until='networkidle')
     page.wait_for_function("document.documentElement.classList.contains('splash-seen')", timeout=30000)
     expect(page.locator('[data-home-project-track]')).to_have_count(1)
-    assert len(model_requests) == 1
+    assert not model_requests, 'The window must not fetch the desk'
     page.wait_for_function("document.querySelector('[data-world-canvas]')?.dataset.homeArtwork === 'ready'", timeout=30000)
     world = page.locator('[data-world-canvas]').element_handle()
-    assert world.get_attribute('data-river-state') in ('loading', 'ready')
+    assert world.get_attribute('data-river-state') == 'idle'
     page.mouse.move(720,450)
     page.mouse.wheel(0,240)
     page.wait_for_selector('[data-world-canvas][data-river-state=ready]', state='attached', timeout=60000)
+    assert not model_requests, 'Exploring the lake must not fetch the desk'
     return_window(page)
     # The whiteboard also owns a 2D canvas. Only the world uses WebGL.
     expect(page.locator('canvas[data-world-canvas]')).to_have_count(1)
@@ -857,17 +858,95 @@ def connection_checks(browser):
     results.append('mobile-home-redirect')
 
 
+def recovery_checks(browser):
+    # A failed model still exposes all six projects and the music entry.
+    context = browser.new_context(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
+    context.route('**/api/music?*', music_route)
+    context.route('**/projects-check.wav', audio_route)
+    context.route('**/projects-room/study.glb', lambda route: route.abort())
+    page = context.new_page()
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.goto(args.url + '/projects', wait_until='domcontentloaded')
+    status = page.locator('[data-room-status]')
+    expect(status).to_have_attribute('data-room-status', 'error', timeout=45000)
+    directory_checks(page)
+    shot(page, 'load-failure')
+    context.unroute('**/projects-room/study.glb')
+    retry = page.get_by_role('button', name='进入 3D', exact=True)
+    retry.click()
+    ready(page)
+    canvas = page.locator('[data-world-canvas]')
+    lose = "c => c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()"
+    canvas.evaluate(lose)
+    expect(status).to_have_attribute('data-room-status', 'error', timeout=15000)
+    retry.click()
+    ready(page)
+    expect(page.locator('details article')).to_have_count(0)
+    results.append('study/directory/model-error/context-loss/retry')
+
+    page.goto(args.url + '/', wait_until='domcontentloaded')
+    poster = page.locator('[data-home-artwork-kind]')
+    expect(poster).to_have_attribute('data-home-artwork-kind', 'scene', timeout=45000)
+    expect(poster).to_have_attribute('data-home-artwork', 'ready', timeout=45000)
+    canvas.evaluate(lose)
+    expect(poster).to_have_attribute('data-home-artwork-kind', 'static-fallback')
+    expect(poster).to_have_attribute('data-home-artwork', 'ready')
+    expect(poster).to_be_visible()
+    expect(poster).to_have_css('opacity', '1')
+    shot(page, 'home-context-loss')
+    page.get_by_role('button', name='重试 3D', exact=True).click()
+    expect(poster).to_have_attribute('data-home-artwork-kind', 'scene', timeout=45000)
+    expect(canvas).to_have_count(1)
+    expect(canvas).to_have_attribute('data-home-artwork', 'ready', timeout=45000)
+    expect(poster).to_be_hidden()
+    results.append('home/context-loss/visible-poster/retry')
+    context.close()
+
+
 def loading_checks(browser):
     from PIL import Image, ImageChops
     def request_outdoors(page):
         # Keep the camera fixed for failure injection and before/after pixel checks.
         canvas = page.locator('[data-world-canvas]')
         expect(canvas).to_have_attribute('data-home-artwork', 'ready', timeout=45000)
+        expect(canvas).to_have_attribute('data-river-state', 'idle')
+        page.locator('#app-scroll-root').dispatch_event('home-river-request')
         expect(canvas).not_to_have_attribute('data-river-state', 'idle')
 
     def watch(page):
         page.on('pageerror', lambda error: errors.append(error.stack))
         page.on('console', lambda msg: errors.append(msg.text) if msg.type=='error' and re.search(r'WebGL|Shader Error|GL_INVALID|VALIDATE_STATUS',msg.text) else None)
+    # A reversal during the first study download should move immediately,
+    # and a failed study must be recoverable without remounting the window.
+    context = browser.new_context(viewport={'width':1440, 'height':900}, reduced_motion='reduce')
+    context.route('**/api/music?*', music_route)
+    desk = []
+    context.route('**/projects-room/study.glb', lambda route: desk.append(route))
+    page = context.new_page()
+    watch(page)
+    page.goto(args.url, wait_until='domcontentloaded')
+    canvas = page.locator('[data-world-canvas]')
+    expect(canvas).to_have_attribute('data-home-artwork', 'ready', timeout=45000)
+    identity = canvas.element_handle()
+    assert not desk
+    page.mouse.move(720,450)
+    with page.expect_request('**/projects-room/study.glb'):
+        page.mouse.wheel(0,-5000)
+    expect(page.get_by_text('正在加载书房…')).to_be_visible()
+    expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage','window')
+    page.mouse.wheel(0,240)
+    expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage','transition')
+    desk[0].abort()
+    retry = page.get_by_role('button', name='重试 3D', exact=True)
+    expect(retry).to_be_visible()
+    context.unroute('**/projects-room/study.glb')
+    page.mouse.wheel(0,-5000)
+    retry.click()
+    ready(page)
+    assert canvas.evaluate('(c,old)=>c===old', identity)
+    results.append('study/reverse-before-download/retry-with-same-window')
+    context.close()
+
     for path in ['/', '/projects']:
         for asset in ['*.glb', '*.webp']:
             print('Checking loading: ' + path + ' ' + asset, flush=True)
@@ -913,6 +992,9 @@ def loading_checks(browser):
                 page.wait_for_url(args.url + '/')
                 page.mouse.wheel(0,10000)
                 expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-progress','0.32000')
+                # Pin the camera to the same lake pose for the pixel comparison.
+                # Otherwise it will resume the pending trip as soon as the river is ready.
+                page.locator('#app-scroll-root').evaluate("root => root.scrollTop = 3.92 * root.clientHeight")
             page.mouse.move(1,1)
             page.wait_for_timeout(200)
             canvas.screenshot(path=str(before))
@@ -1014,6 +1096,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch(headless=True, executable_path=args.browser)
     if args.loading_only:
         loading_checks(browser)
+        recovery_checks(browser)
         browser.close()
         (args.output/'report.json').write_text(json.dumps({'matrix':results,'pageErrors':errors},ensure_ascii=False,indent=2),encoding='utf-8')
         assert not errors, errors
@@ -1125,46 +1208,7 @@ with sync_playwright() as p:
         print('PASS', label, flush=True)
         context.close()
 
-    # A failed model still exposes all six projects and the music entry.
-    context = browser.new_context(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
-    context.route('**/api/music?*', music_route)
-    context.route('**/projects-check.wav', audio_route)
-    context.route('**/projects-room/study.glb', lambda route: route.abort())
-    page = context.new_page()
-    page.on('pageerror', lambda error: errors.append(str(error)))
-    page.goto(args.url + '/projects', wait_until='domcontentloaded')
-    status = page.locator('[data-room-status]')
-    expect(status).to_have_attribute('data-room-status', 'error', timeout=45000)
-    directory_checks(page)
-    shot(page, 'load-failure')
-    context.unroute('**/projects-room/study.glb')
-    retry = page.get_by_role('button', name='进入 3D', exact=True)
-    retry.click()
-    ready(page)
-    canvas = page.locator('[data-world-canvas]')
-    lose = "c => c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()"
-    canvas.evaluate(lose)
-    expect(status).to_have_attribute('data-room-status', 'error', timeout=15000)
-    retry.click()
-    ready(page)
-    expect(page.locator('details article')).to_have_count(0)
-    results.append('study/directory/model-error/context-loss/retry')
-
-    page.goto(args.url + '/', wait_until='domcontentloaded')
-    poster = page.locator('[data-home-artwork-kind]')
-    expect(poster).to_have_attribute('data-home-artwork-kind', 'scene', timeout=45000)
-    canvas.evaluate(lose)
-    expect(poster).to_have_attribute('data-home-artwork-kind', 'static-fallback')
-    expect(poster).to_have_attribute('data-home-artwork', 'ready')
-    expect(poster).to_be_visible()
-    expect(poster).to_have_css('opacity', '1')
-    shot(page, 'home-context-loss')
-    page.get_by_role('button', name='重试 3D', exact=True).click()
-    expect(poster).to_have_attribute('data-home-artwork-kind', 'scene', timeout=45000)
-    expect(canvas).to_have_count(1)
-    expect(poster).to_be_hidden()
-    results.append('home/context-loss/visible-poster/retry')
-    context.close()
+    recovery_checks(browser)
     browser.close()
 (args.output / 'report.json').write_text(json.dumps({'matrix': results, 'pageErrors': errors,
     'music': 'Browser-only fixture; real Provider and HTMLAudioElement; external service not verified',
