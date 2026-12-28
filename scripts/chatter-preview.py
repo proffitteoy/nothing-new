@@ -28,9 +28,9 @@ def visit(page):
 
 
 def wait_visible_covers(page):
-    page.wait_for_function("""Array.from(document.querySelectorAll('main article img'))
-      .filter(i => { const r = i.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; })
-      .every(i => i.complete && i.naturalWidth > 0)""", timeout=30000)
+    page.wait_for_function("""Array.from(document.querySelectorAll('main article'))
+      .filter(card => { const r = card.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; })
+      .every(card => {const img = card.querySelector('a img'); return img?.complete && img.naturalWidth > 0})""", timeout=30000)
 
 
 def entries(page):
@@ -161,7 +161,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(100)
     page.wait_for_timeout(1500)
     report["loadedImages"] = page.locator("main article img").evaluate_all("imgs => imgs.filter(i => i.complete && i.naturalWidth > 0).length")
-    assert report["loadedImages"] > 0
+    assert report["loadedImages"] == len(original)
     page.locator("main").evaluate("el => { for (let parent = el; parent; parent = parent.parentElement) parent.scrollTop = 0; window.scrollTo(0, 0); }")
     page.wait_for_timeout(150)
     page.evaluate("document.documentElement.classList.add('dark')")
@@ -185,7 +185,22 @@ with sync_playwright() as p:
     failure = context.new_page()
     failure.route("**/_next/image?**", lambda route: route.abort())
     visit(failure)
-    failure.get_by_text("封面暂缺 · 内容仍在").first.wait_for()
+    cards = failure.locator("main article")
+    for card in cards.all():
+        card.scroll_into_view_if_needed()
+        cover = card.locator("a img").first
+        cover.evaluate("img => img.decode()")
+        assert cover.evaluate("img => img.naturalWidth > 0")
+    generated = cards.evaluate_all("""cards => cards.flatMap((card,i) =>
+      new URL(card.querySelector('a img').currentSrc).pathname.startsWith('/quartz-assets/covers/') ? [i] : [])""")
+    assert generated
+    failure.route("**/quartz-assets/covers/*", lambda route: route.abort())
+    failure.reload()
+    for index in generated:
+        card = cards.nth(index)
+        card.scroll_into_view_if_needed()
+        card.get_by_text("封面暂缺 · 内容仍在").wait_for(timeout=5000)
+    report["generatedCovers"] = len(generated)
     assert entries(failure) == original
     failure.screenshot(path=str(output / "image-error.jpg"), type="jpeg", quality=85)
     failure.close()

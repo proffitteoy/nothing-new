@@ -14,7 +14,10 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
   const sectionRoute = `/${note.section}`
   const parent = note.route.slice(0, note.route.lastIndexOf("/"))
   const cover =
-    note.section === "chatter" && note.cover?.startsWith("/chatter-covers/") ? note.cover : null
+    note.section === "chatter" &&
+    (note.cover?.startsWith("/quartz-assets/covers/") || note.cover?.startsWith("/chatter-covers/"))
+      ? note.cover
+      : null
   const manifest = await getNoteManifest()
   const inFolder = manifest.folders[note.section].includes(parent)
   const { previous, next } = noteNeighbors(manifest.trees[note.section], note.route)
@@ -114,6 +117,7 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
                 <div className="journal-photo">
                   <Image
                     src={cover}
+                    unoptimized={cover.startsWith("/quartz-assets/covers/")}
                     alt=""
                     fill
                     sizes="(max-width: 639px) 80px, 152px"

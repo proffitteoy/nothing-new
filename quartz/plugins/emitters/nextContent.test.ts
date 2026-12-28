@@ -9,6 +9,7 @@ import remarkParse from "remark-parse"
 import remarkRehype from "remark-rehype"
 import { toHtml } from "hast-util-to-html"
 import { VFile } from "vfile"
+import sharp from "sharp"
 
 import nextConfig from "../../../next.config"
 import type { BuildCtx } from "../../util/ctx"
@@ -66,6 +67,12 @@ it("emits one public search index and resolves aliases, backlinks and paper link
       { depth: 1, text: "例子", slug: "例子-1" },
     ]
     const source = note("misc/随想")
+    await mkdir("public/chatter-covers", { recursive: true })
+    const cover = "/chatter-covers/插画 + 封面.jpg"
+    await sharp({ create: { width: 2160, height: 1080, channels: 3, background: "#557baa" } })
+      .jpeg()
+      .toFile(path.join("public", cover))
+    source[1].data.frontmatter = { title: "随想", socialImage: cover }
     source[1].data.links = ["旧名", "math/原文"] as SimpleSlug[]
     source[0].children.push({
       type: "element",
@@ -108,6 +115,11 @@ it("emits one public search index and resolves aliases, backlinks and paper link
     assert.equal(article.hasPaperRefs, true)
     assert.equal(original.hasPaperRefs, false)
     const body = await read(path.join(".quartz-cache/next", article.file))
+    assert.match(body.cover, /^\/quartz-assets\/covers\/[a-f0-9]{20}\.webp$/)
+    const preview = await sharp(await readFile(path.join("public", body.cover))).metadata()
+    assert.deepEqual([preview.format, preview.width, preview.height], ["webp", 1080, 540])
+    assert.deepEqual(body.coverDimensions, { width: 1080, height: 540 })
+    assert.equal((await sharp(await readFile(path.join("public", cover))).metadata()).width, 2160)
     assert.deepEqual(body.paperRefs, ["doi:10.1234/abc"])
     assert.match(body.html, /href="\/blog\/math\/原文#标题"/)
     assert.match(body.html, /href="\/blog\/math\/原文">章节已改名/)
@@ -152,7 +164,7 @@ it("emits one public search index and resolves aliases, backlinks and paper link
     await assert.rejects(emit(), /Ambiguous note alias/)
   } finally {
     process.chdir(cwd)
-    await rm(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }
 })
 

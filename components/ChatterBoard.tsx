@@ -4,11 +4,7 @@ import Link from "next/link"
 import Image from "next/image"
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { ArrowUpRight, FolderOpen, Search, X, List, Images, ChevronDown } from "lucide-react"
-import {
-  useImageLoadingPolicy,
-  useNearViewport,
-  type ImageLoadingPolicy,
-} from "@/lib/image-loading"
+import { useImageLoadingPolicy } from "@/lib/image-loading"
 import { searchChatter, type ChatterItem } from "@/lib/notes/chatter"
 import { isCompositionKey } from "@/lib/search"
 import styles from "./ChatterBoard.module.css"
@@ -38,7 +34,6 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
   const hits = useMemo(() => searchChatter(items, searchQuery), [items, searchQuery])
   const filteredItems = hits.filter(({ item }) => category === "all" || category === item.kind)
   const folders = hits.filter(({ item }) => item.kind === "folder").length
-  let imageIndex = 0
 
   // Keep a return trip local to this history entry, without putting queries in shared URLs.
   useLayoutEffect(() => {
@@ -136,7 +131,7 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
             )
           }}
         >
-          {filteredItems.map(({ item, matches }) => (
+          {filteredItems.map(({ item, matches }, index) => (
             <ChatterCard
               key={item.route}
               item={item}
@@ -153,8 +148,7 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
                       : routes.filter((route) => route !== item.route),
                 )
               }
-              imageIndex={item.kind === "note" ? imageIndex++ : -1}
-              loadingPolicy={loadingPolicy}
+              immediate={index < loadingPolicy.immediateBudget}
             />
           ))}
         </div>
@@ -193,63 +187,44 @@ export default function ChatterBoard({ items }: { items: ChatterItem[] }) {
 function ChatterCard({
   item,
   matches,
-  imageIndex,
+  immediate,
   compact,
   browsing,
   expanded,
   onExpand,
-  loadingPolicy,
 }: {
   item: ChatterItem
   matches: { title: string; route: string }[]
-  imageIndex: number
+  immediate: boolean
   compact: boolean
   browsing: boolean
   expanded: boolean
   onExpand: (open: boolean) => void
-  loadingPolicy: ImageLoadingPolicy
 }) {
-  const [imageFailed, setImageFailed] = useState(false)
-  const immediate = item.kind === "note" && imageIndex < loadingPolicy.immediateBudget
-  const { elementRef, shouldLoad } = useNearViewport<HTMLElement>(
-    immediate,
-    loadingPolicy.nearViewportMarginPx,
-  )
-  const lowPriorityImmediate = immediate && imageIndex > 0
+  const [image, setImage] = useState<"initial" | "original" | "failed">("initial")
   const folder = item.kind === "folder"
-  const optimized = folder ? isNextOptimizableFolderCover(item.cover) : isSiteImage(item.cover)
+  const optimized =
+    image === "initial" &&
+    !item.cover.startsWith("/quartz-assets/covers/") &&
+    (folder ? isNextOptimizableFolderCover(item.cover) : isSiteImage(item.cover))
   return (
-    <article ref={elementRef} className={styles.article} data-kind={item.kind}>
+    <article className={styles.article} data-kind={item.kind}>
       <Link href={item.route} prefetch={false} className={styles.card}>
         {!compact && (
           <div className={styles.cover}>
-            {shouldLoad && item.cover && !imageFailed ? (
-              optimized ? (
-                <Image
-                  src={item.cover}
-                  alt=""
-                  fill
-                  sizes="(max-width: 639px) 31vw, (max-width: 1080px) 38vw, 408px"
-                  loading={immediate ? "eager" : "lazy"}
-                  fetchPriority={lowPriorityImmediate ? "low" : undefined}
-                  decoding="async"
-                  className={styles.image}
-                  onError={() => setImageFailed(true)}
-                />
-              ) : (
-                // Unknown third-party and legacy covers keep their URL and referrer policy.
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={item.cover}
-                  alt=""
-                  loading={immediate ? "eager" : "lazy"}
-                  fetchPriority={lowPriorityImmediate ? "low" : undefined}
-                  decoding="async"
-                  referrerPolicy={isSiteImage(item.cover) ? undefined : "no-referrer"}
-                  className={styles.image}
-                  onError={() => setImageFailed(true)}
-                />
-              )
+            {item.cover && image !== "failed" ? (
+              <Image
+                src={item.cover}
+                alt=""
+                fill
+                unoptimized={!optimized}
+                sizes="(max-width: 639px) 31vw, (max-width: 1080px) 38vw, 408px"
+                loading={immediate ? "eager" : "lazy"}
+                decoding="async"
+                referrerPolicy={isSiteImage(item.cover) ? undefined : "no-referrer"}
+                className={styles.image}
+                onError={() => setImage(optimized ? "original" : "failed")}
+              />
             ) : (
               <span className={styles.placeholder} aria-hidden="true">
                 {folder ? (
@@ -257,7 +232,7 @@ function ChatterCard({
                 ) : (
                   <span className={styles.placeholderMark}>杂</span>
                 )}
-                <span>{imageFailed || !item.cover ? "封面暂缺 · 内容仍在" : "随笔与项目"}</span>
+                <span>封面暂缺 · 内容仍在</span>
               </span>
             )}
           </div>

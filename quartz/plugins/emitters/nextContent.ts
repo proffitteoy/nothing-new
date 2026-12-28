@@ -32,6 +32,7 @@ import type { QuartzEmitterPlugin } from "../types"
 
 const artifactRoot = path.join(".quartz-cache", "next")
 const publicAssetRoot = path.join("public", "quartz-assets", "content")
+const coverRoot = path.join("public", "quartz-assets", "covers")
 const assetExtension = /\.(?:avif|gif|ico|jpe?g|pdf|png|svg|webp|mp3|mp4|wav|woff2?|ttf)$/i
 // Must remain a subset of next.config.ts images.deviceSizes + images.imageSizes.
 const optimizedImageWidths = [384, 640, 828, 1200, 1440, 1920]
@@ -433,6 +434,7 @@ export const NextContentArtifacts: QuartzEmitterPlugin = () => ({
     }
 
     await fs.promises.rm(artifactRoot, { recursive: true, force: true })
+    await fs.promises.mkdir(coverRoot, { recursive: true })
     await copyContentAssets(ctx)
     const artifacts = await Promise.all(
       content.map((entry) => buildArtifact(entry, links, dimensionCache)),
@@ -661,11 +663,26 @@ async function buildArtifact(
   const route = getNoteRoute(fileData.slug!)
   if (route === "/blog" || route === "/chatter") return null
 
-  const cover = resolveNoteCover(fileData.slug!, fileData.frontmatter?.socialImage)
-  const [rewritten, coverDimensions] = await Promise.all([
+  const source = resolveNoteCover(fileData.slug!, fileData.frontmatter?.socialImage)
+  const [rewritten, dimensions] = await Promise.all([
     rewriteTree(tree, fileData, links, dimensionCache),
-    cover ? readImageDimensions(cover, dimensionCache) : undefined,
+    source ? readImageDimensions(source, dimensionCache) : undefined,
   ])
+  let cover = source
+  let coverDimensions = dimensions
+  // A 10000×4759 original fails at the edge image transformer. Generate the
+  // card at build time and leave the full-size source and frontmatter intact.
+  if (source?.startsWith("/chatter-covers/") && dimensions && /\.(jpe?g|png|webp)$/i.test(source)) {
+    const preview = await sharp(localImagePath(source)!)
+      .rotate()
+      .resize({ width: 1080, withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer({ resolveWithObject: true })
+    const hash = createHash("sha256").update(preview.data).digest("hex").slice(0, 20)
+    cover = `/quartz-assets/covers/${hash}.webp`
+    coverDimensions = { width: preview.info.width, height: preview.info.height }
+    await fs.promises.writeFile(path.join(coverRoot, `${hash}.webp`), preview.data)
+  }
   const html = toHtml(rewritten.tree, { allowDangerousHtml: true })
   const description = fileData.description?.trim()
   const images = !description && html.match(/<img\b/g)?.length
