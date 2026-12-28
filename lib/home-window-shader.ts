@@ -16,7 +16,7 @@ out vec4 colour;
 uniform vec2 uSize;
 uniform vec4 uLakeRect;
 uniform vec3 uWeather;
-uniform vec2 uTwilight;
+uniform vec3 uTwilight;
 uniform float uWorldTime;
 uniform float uAmbientBlend;
 uniform sampler2D uClouds;
@@ -76,6 +76,7 @@ void main(){
   float sill=rise(.769,.796,r.y)*(1.-rise(.814,.821,r.y))*rise(.038,.042,edge);
   interior.rgb=mix(interior.rgb,interior.rgb*vec3(1.12,.85,.72),uTwilight.x);
   float timber=max(frame,wood*sill);
+  interior.rgb*=mix(sqrt(uTwilight.z),1.,.46*timber);
   vec3 lamp=interior.rgb*vec3(.86,.75,.68);
   lamp=mix(lamp,vec3(.72,.54,.41),.6*rise(.731,.748,r.y));
   vec3 night=mix(interior.rgb*vec3(.26,.36,.52),lamp,timber);
@@ -171,6 +172,7 @@ void main(){
     blue+=clearSky*(rim+star*.66*(1.-lunar))*(1.-.57*uLinearOutput)*vec3(.99,.96,.83);
     exterior=mix(exterior,blue,uTwilight.y);
   }
+  exterior*=sqrt(uTwilight.z);
   if(uLinearOutput>.5) exterior=pow(max(exterior,vec3(0.)),vec3(2.2));
   colour=vec4(exterior,1.);
 }`

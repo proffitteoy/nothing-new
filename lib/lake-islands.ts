@@ -101,7 +101,7 @@ export const lakeWaves = `
           float ripple=dot(waves,vec2(-.29,.957));
           float crest=smoothstep(.047,.095,ripple)*(1.-fresnel)*smoothstep(4.,14.,distance(cameraPosition,waterPoint));
           colour+=outsideColour(vec3(.081,.119,.14))*crest*(1.-.75*uWeather.x);
-          float clear=(1.-uWeather.x)*(1.-uLandscapeBlend);
+          float clear=(1.-uWeather.x)*(1.-uLandscapeBlend)*uTwilight.z;
           if(clear*uTwilight.x>0.) colour+=vec3(1.27,.64,.235)*clear*uTwilight.x*glitter(sunRay,view,waves);
           if(clear*uTwilight.y>0.) colour+=vec3(.32,.52,.74)*clear*uTwilight.y*glitter(moonRay,view,waves);
           return colour+vec3(.34,.52,.55)*glint*(1.-.64*uTwilight.y);

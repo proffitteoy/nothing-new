@@ -484,11 +484,11 @@ function crown(species: Species, distant: boolean) {
 }
 
 export const coveProjection = `
-  uniform vec2 uTwilight;
+  uniform vec3 uTwilight;
   vec3 coveLight(vec3 hill){
     hill=mix(hill,hill*vec3(.51,.57,.64)+vec3(.06,.09,.13),uWeather.x);
     hill=mix(hill,hill*vec3(1.,.7,.52)+vec3(.18,.046,.01),uTwilight.x*(1.-uWeather.x));
-    return mix(hill,hill*vec3(.14,.25,.49)+vec3(.018,.041,.092),uTwilight.y);
+    return mix(hill,hill*vec3(.14,.25,.49)+vec3(.018,.041,.092),uTwilight.y)*sqrt(uTwilight.z);
   }
   vec2 coveUV(vec3 sight){
     vec3 d=normalize(sight);
@@ -558,7 +558,7 @@ const windowBark = `
 
 // In the study only rays through the two physical openings can reach the
 // landward terrace. Keep the room's short far plane when orbiting the desk.
-const aperture = `
+export const aperture = `
   bool throughWindow(vec3 p){
     vec3 ray=p-cameraPosition;
     if(ray.x<-.001){
@@ -701,7 +701,7 @@ export function cabinTerrace(
   atlas: { value: THREE.Texture | null },
   cove: { value: THREE.Texture | null },
   uWeather: { value: THREE.Vector3 },
-  uTwilight: { value: THREE.Vector2 },
+  uTwilight: { value: THREE.Vector3 },
 ) {
   function relief(x: number, z: number) {
     const cut = step(-x + 0.85 * z, 3, 68)
@@ -815,6 +815,17 @@ export function cabinTerrace(
           float wash=stoneWash(world.xz*9.);
           float bank=smoothstep(.94,1.65,world.z+.36*wash)*smoothstep(-10.,-8.,world.x);
           field=mix(field,sqrt(turfPaint(.46+.49*wash)),bank);
+        }
+        // A steep orbit looks straight down at the near bank. Its soil and
+        // trail have metre-scale texture even below the panorama's bottom row.
+        float down=smoothstep(.39,.72,normalize(cameraPosition-world).y);
+        if(down>0.){
+          float wash=stoneWash(world.xz*5.);
+          float grit=stoneWash(world.xz*29.);
+          float trail=abs(world.x+.9+.45*sin(world.z*.76)+.26*wash);
+          vec3 turf=sqrt(turfPaint(.48+.49*wash+.22*grit));
+          vec3 sand=vec3(.8,.68,.5)+.18*wash+.12*grit;
+          field=mix(field,mix(sand,turf,smoothstep(.46,.82,trail)),down);
         }
         field=mix(field,vec3(.085,.22,.19),.88*contact);
         gl_FragColor=vec4(coveLight(field),1.);

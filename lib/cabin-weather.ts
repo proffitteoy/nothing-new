@@ -2,36 +2,41 @@ import * as THREE from "three"
 
 export type OutdoorLight = {
   uWeather: { value: THREE.Vector3 }
-  uTwilight: { value: THREE.Vector2 }
+  uTwilight: { value: THREE.Vector3 }
 }
 
 // Work in linear light, before the reflection pass or the display transfer.
 // At night keep the silhouettes and silver edges, but lose most leaf colour.
 export const outdoorLight = `
   uniform vec3 uWeather;
-  uniform vec2 uTwilight;
+  uniform vec3 uTwilight;
   vec3 outsideColour(vec3 paint){
     float value=dot(paint,vec3(.2126,.7152,.0722));
     vec3 dusk=paint*vec3(.97,.54,.48)+value*vec3(.55,.11,.12);
     vec3 night=paint*vec3(.014,.031,.101)+value*vec3(.022,.043,.153);
     float warm=uTwilight.x*(1.-uWeather.x);
-    return paint+(dusk-paint)*warm+(night-paint)*uTwilight.y;
+    return (paint+(dusk-paint)*warm+(night-paint)*uTwilight.y)*uTwilight.z;
   }`
 
 // Rows are today's weather, columns are tomorrow's, in the same order.
 export const weatherNames = ["晴", "小雨", "中雨", "大雨", "雪"] as const
+// More separate showers, quicker clearing. In equilibrium 28.42% of days
+// have precipitation, with a new wet spell starting on 14.32% of all days.
 export const weatherTransitions = [
-  [82, 11, 5, 1, 1],
-  [51, 29, 15, 4, 1],
+  [80, 13, 5, 1, 1],
+  [60, 20, 15, 4, 1],
   [37, 31, 22, 9, 1],
   [29, 30, 30, 10, 1],
   [60, 12, 5, 1, 22],
 ]
 
-// A fixed seed and one draw per Beijing calendar day keep the same history
+// A fixed seed and one draw per local calendar day keep the same history
 // across tabs, reloads and missed visits, without cookies or a weather API.
-export const cabinDay = (now: number) =>
-  Math.floor((now + 8 * 3_600_000 - Date.UTC(2000, 0, 1)) / 86_400_000)
+export function cabinDay(now: number | Date) {
+  const local = typeof now === "number" ? new Date(now) : now
+  const midnight = Date.UTC(local.getFullYear(), local.getMonth(), local.getDate())
+  return (midnight - Date.UTC(2000, 0, 1)) / 86_400_000
+}
 
 export function weatherForDay(day: number) {
   let state = 0
@@ -46,9 +51,10 @@ export function weatherForDay(day: number) {
   return state
 }
 
-// x is warm low sun, y is moonlight. Both fade continuously at the horizon.
+// x is warm low sun, y is the night blend, z is the relative irradiance
+// of the sun or moon. Keep some diffuse skylight even at the horizon.
 export function cabinWeather(seconds: { value: number }) {
-  const twilight = { value: new THREE.Vector2() }
+  const twilight = { value: new THREE.Vector3(0, 0, 1) }
   // Sky attenuation, rain density, snow density.
   const levels = [
     new THREE.Vector3(),
@@ -57,7 +63,8 @@ export function cabinWeather(seconds: { value: number }) {
     new THREE.Vector3(1, 1, 0),
     new THREE.Vector3(0.53, 0, 1),
   ]
-  let day = cabinDay(Date.now())
+  const local = new Date(Date.now())
+  let day = cabinDay(local)
   let state = weatherForDay(day)
   let changedAt = -Infinity
   const from = levels[state].clone()
@@ -129,11 +136,14 @@ export function cabinWeather(seconds: { value: number }) {
     twilight,
     precipitation,
     update(now: number) {
-      const hour = (now / 3600000 + 8) % 24
+      local.setTime(now)
+      const hour = local.getHours() + local.getMinutes() / 60 + local.getSeconds() / 3600
       const elevation = Math.min(hour - 5, 20 - hour)
       const sun = THREE.MathUtils.smoothstep(elevation, 0, 2)
-      twilight.value.set((1 - THREE.MathUtils.smoothstep(elevation, 1, 4)) * sun, 1 - sun)
-      const today = cabinDay(now)
+      // Midday and midnight are the two peaks of this stylised 24-hour cycle.
+      const power = 0.58 + 0.42 * Math.cos(((hour - 12.5) * Math.PI) / 12) ** 2
+      twilight.value.set((1 - THREE.MathUtils.smoothstep(elevation, 1, 4)) * sun, 1 - sun, power)
+      const today = cabinDay(local)
       if (today !== day) {
         day = today
         state = weatherForDay(today)

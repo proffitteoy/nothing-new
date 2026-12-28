@@ -22,7 +22,7 @@ import { cabinTerrace } from "./valley"
 import { sampleSpectralFamily, spectralParameterAt } from "./spectral-field"
 import { decodeProjectRoom } from "../scripts/project-room-test-utils"
 
-test("the daily forecast favours sunshine and changes at Beijing midnight", () => {
+test("the forecast changes at local midnight and favours short showers over long wet spells", () => {
   assert.deepEqual(weatherNames, ["晴", "小雨", "中雨", "大雨", "雪"])
   for (const row of weatherTransitions) {
     assert.equal(row.length, weatherNames.length)
@@ -37,22 +37,21 @@ test("the daily forecast favours sunshine and changes at Beijing midnight", () =
     distribution = distribution.map((_, to) =>
       distribution.reduce((sum, p, from) => sum + (p * weatherTransitions[from][to]) / 100, 0),
     )
-  assert.ok(distribution[0] > 0.7)
+  const wet = 1 - distribution[0]
+  const starts = distribution[0] * (1 - weatherTransitions[0][0] / 100)
+  assert.ok(wet > 0.28 && wet < 0.29)
+  assert.ok(starts * 365 > 52 && starts * 365 < 53)
+  assert.ok(wet / starts < 2)
   assert.ok(distribution.every((p) => p > 0))
-  const midnight = Date.parse("2026-12-10T00:00:00+08:00")
+  const midnight = Date.parse("2026-12-10T00:00:00")
   assert.equal(cabinDay(midnight - 1) + 1, cabinDay(midnight))
   assert.equal(cabinDay(midnight + 86_399_999), cabinDay(midnight))
   const clock = { value: 1 }
   const climate = cabinWeather(clock)
   let density = 0
-  for (const [i, date] of [
-    "2026-12-19",
-    "2026-12-10",
-    "2026-11-16",
-    "2026-12-02",
-    "2026-10-13",
-  ].entries()) {
-    const now = Date.parse(date)
+  for (const [i, day] of [0, 6, 8, 41, 65].entries()) {
+    const now = new Date(2000, 0, 1 + day, 12).getTime()
+    assert.equal(cabinDay(now), day)
     assert.equal(weatherForDay(cabinDay(now)), i)
     climate.update(now)
     clock.value += 7
@@ -64,30 +63,32 @@ test("the daily forecast favours sunshine and changes at Beijing midnight", () =
     }
   }
   clock.value = 0
-  climate.update(Date.parse("2026-10-13"))
+  climate.update(new Date(2000, 0, 66).getTime())
   assert.equal(climate.precipitation.visible, false)
   climate.precipitation.material.dispose()
   climate.precipitation.geometry.dispose()
 })
 
-test("daybreak, evening and quiet hours use the Beijing clock, even with motion disabled", () => {
+test("light and ambience follow local time, even with motion disabled", () => {
   const climate = cabinWeather({ value: 0 })
-  const at = (time: string) => Date.parse("2026-07-01T" + time + ":00+08:00")
+  const at = (time: string) => Date.parse("2026-07-01T" + time + ":00")
   const sample = (time: string) => {
     climate.update(at(time))
-    return climate.twilight.value.toArray()
+    return climate.twilight.value.clone()
   }
-  assert.deepEqual(sample("12:00"), [0, 0])
-  // At 18:00 the sun is still above the horizon and the tint is 1-smoothstep(1/3).
-  assert.deepEqual(sample("18:00"), [20 / 27, 0])
-  assert.deepEqual(sample("23:00"), [0, 1])
-  assert.deepEqual(sample("06:00"), [0.5, 0.5])
-  assert.deepEqual(sample("19:00"), [0.5, 0.5])
+  assert.deepEqual(sample("12:30").toArray(), [0, 0, 1])
+  assert.deepEqual(sample("00:30").toArray(), [0, 1, 1])
+  assert.equal(sample("18:00").x, 20 / 27)
+  assert.equal(sample("06:00").y, 0.5)
+  assert.equal(sample("19:00").y, 0.5)
+  assert.ok(sample("09:00").z < sample("12:00").z)
+  assert.ok(sample("21:00").z < sample("23:00").z)
+  assert.ok(Math.abs(sample("23:59").z - sample("00:00").z) < 0.001)
   assert.equal(cabinAmbience("晴", at("18:59")), "leaves")
   assert.equal(cabinAmbience("晴", at("19:00")), "night")
   assert.equal(cabinAmbience("晴", at("04:59")), "night")
   assert.equal(cabinAmbience("晴", at("05:00")), "leaves")
-  assert.equal(cabinAmbience("晴", Date.parse("2026-12-24T20:30:00+08:00")), "leaves")
+  assert.equal(cabinAmbience("晴", Date.parse("2026-12-24T20:30:00")), "leaves")
   assert.equal(cabinAmbience("小雨", at("23:00")), "drizzle")
   assert.equal(cabinAmbience("中雨", at("23:00")), "rain")
   assert.equal(cabinAmbience("大雨", at("12:00")), "rain")
@@ -137,7 +138,7 @@ test("monarchs settle at night and resume the same path in daylight", () => {
   const camera = new THREE.PerspectiveCamera()
   const butterflies = world.getObjectByName("monarch-butterflies") as THREE.InstancedMesh
   for (const hour of [12, 22, 12]) {
-    climate.update(Date.parse(`2026-12-19T${hour}:00:00+08:00`))
+    climate.update(new Date(2000, 0, 1, hour).getTime())
     paths.update(new THREE.Vector3(0, LAKE_LEVEL, 1200), camera, new THREE.Vector3(1, 1.2, 2.03))
     assert.equal(butterflies.visible, hour === 12)
   }
@@ -405,7 +406,7 @@ test("window trees root in the bank and each spray starts on an opaque stem", as
     { value: null },
     { value: null },
     { value: new THREE.Vector3() },
-    { value: new THREE.Vector2() },
+    { value: new THREE.Vector3(0, 0, 1) },
   )
   const floor = terrace.getObjectByName("cabin-woodland-floor")!
   const { data, info } = await sharp(
@@ -451,7 +452,8 @@ test("window trees root in the bank and each spray starts on an opaque stem", as
   }
 })
 
-test("the shore windows share a wooded terrace and wildlife follows a reversible clock", async () => {
+test("the shore windows share a wooded terrace and wildlife follows a reversible clock", async (t) => {
+  t.mock.method(Date, "now", () => new Date(2000, 0, 1, 12).getTime())
   const scene = new THREE.Scene()
   const model = new THREE.Group()
   for (const name of ["wall_back", "wall_left"]) {
@@ -473,6 +475,23 @@ test("the shore windows share a wooded terrace and wildlife follows a reversible
     assert.equal(scene.getObjectByName("cabin-terrace"), undefined)
     assert.ok(!requests.some((url) => /projects-room|wooded-cove/.test(url)))
     await world.mountStudy(model)
+    const dango = scene.getObjectByName("dango-family")!
+    const backWall = model.getObjectByName("wall_back")!
+    const butterflies = scene.getObjectByName("monarch-butterflies") as THREE.InstancedMesh
+    const orbit = new THREE.PerspectiveCamera()
+    world.resize(1440, 900)
+    for (const visible of [false, true]) {
+      backWall.visible = visible
+      orbit.position.z = visible ? 3 : -3
+      world.update(-1, 0, new THREE.Vector2(), false, orbit)
+      assert.equal(butterflies.count, 1)
+      const pose = new THREE.Matrix4()
+      butterflies.getMatrixAt(0, pose)
+      assert.equal(pose.elements[14] < 0, visible, "only the butterfly by the visible window")
+      assert.equal(dango.parent!.visible, visible)
+      assert.equal(scene.getObjectByName("wall_back-trim")!.visible, visible)
+      assert.equal(scene.getObjectByName("desk-xuanling")!.visible, visible)
+    }
     assert.equal(scene.getObjectByName("window-xuanling"), windowBird)
     assert.equal(scene.getObjectByName("lake-water"), water)
     assert.equal(requests.filter((url) => url.endsWith("wooded-cove.webp")).length, 1)
