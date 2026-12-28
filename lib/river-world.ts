@@ -1,6 +1,4 @@
 import * as THREE from "three"
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
-import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
 import type { Reflector } from "three/addons/objects/Reflector.js"
 import { LAKE_SCALE } from "./world-camera"
 import { buildShore, RIVER_COLUMNS, riverLevel, spreadBank, updateInstances } from "./river-shore"
@@ -11,7 +9,7 @@ import { woodland, valleySite, canopyShader, stoneShader, rockBelt, depositAt } 
 import { spectralParameterAt } from "./spectral-field"
 import { mallard, paddle, rainbowTrout } from "./cabin-wildlife"
 import manifest from "../public/home-river/manifest.json"
-import { compileScene, preloadRiverModel } from "./scene-preload"
+import { compileScene, riverModel } from "./scene-preload"
 
 // Follow the actual triangulated surface, including the two low delta
 // lobes. Soil moisture controls the succession from willow to alder to
@@ -161,14 +159,11 @@ export async function buildRiverWorld(
     return image
   }
   const loadWorld = async () => {
-    const data = await preloadRiverModel()
-    if (isCancelled()) throw Error("River loading cancelled")
-    performance.mark("river:decode")
-    const gltf = await new GLTFLoader()
-      .setMeshoptDecoder(MeshoptDecoder)
+    const gltf = await riverModel.parse(isCancelled, (loader) => {
+      performance.mark("river:decode")
       // The authoring GLB includes photographic PBR maps. Only the two
       // cutouts are used here. Skip decoding and uploading the others.
-      .register((parser) => ({
+      loader.register((parser) => ({
         name: "RiverSilhouettes",
         beforeRoot() {
           for (const material of parser.json.materials) {
@@ -181,7 +176,7 @@ export async function buildRiverWorld(
           return null
         },
       }))
-      .parseAsync(data, "/home-river/")
+    })
     gltf.scene.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return
       own(object.geometry)

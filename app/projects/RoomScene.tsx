@@ -26,11 +26,8 @@ import {
 } from "lucide-react"
 import * as THREE from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
-import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
 import { MeshBVH } from "three-mesh-bvh"
-import { compileScene, preloadRoomAssets, preloadRoomLight } from "../../lib/scene-preload"
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
+import { compileScene, roomModel, preloadRoomLight } from "../../lib/scene-preload"
 import { lifeObjects, projects, roomTargets, type RoomTarget } from "./projects"
 import { coffeeSteam, deskHit, findBooks, takeFromDesk, whiteboardInk, windowLights } from "./desk"
 import { bindBooks, bookshelf, dressArchive, subject } from "./books"
@@ -64,11 +61,7 @@ type RoomSceneProps = {
 const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 async function prepareRoom(cancelled: () => boolean) {
-  const data = await preloadRoomAssets()
-  if (cancelled()) throw Error("Room loading cancelled")
-  const { scene: model } = await new GLTFLoader()
-    .setMeshoptDecoder(MeshoptDecoder)
-    .parseAsync(data, "/projects-room/")
+  const { scene: model } = await roomModel.parse(cancelled)
   try {
     if (cancelled()) throw Error("Room loading cancelled")
     clearRearWindow(model)
@@ -1294,6 +1287,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         if (disposed) return bakedLight?.dispose()
         if (bakedLight) lighting = bakedLight
         else {
+          const { RoomEnvironment } = await import("three/addons/environments/RoomEnvironment.js")
+          if (disposed) return
           const environmentScene = new RoomEnvironment()
           const pmrem = new THREE.PMREMGenerator(renderer)
           environment = pmrem.fromScene(environmentScene, 0.04)

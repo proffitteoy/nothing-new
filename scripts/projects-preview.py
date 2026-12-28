@@ -863,7 +863,8 @@ def recovery_checks(browser):
     context = browser.new_context(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
     context.route('**/api/music?*', music_route)
     context.route('**/projects-check.wav', audio_route)
-    context.route('**/projects-room/study.glb', lambda route: route.abort())
+    # A proxy can return a successful HTML response for a missing model.
+    context.route('**/projects-room/study.glb', lambda route: route.fulfill(status=200, body='<html>not a model</html>'))
     page = context.new_page()
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.goto(args.url + '/projects', wait_until='domcontentloaded')
@@ -1018,7 +1019,7 @@ def loading_checks(browser):
         context = browser.new_context(viewport={'width':1440, 'height':900})
         context.route('**/api/music?*', music_route)
         context.route('**/projects-check.wav', audio_route)
-        context.route('**/home-river/*.glb', lambda route: route.abort())
+        context.route('**/home-river/*.glb', lambda route: route.fulfill(status=200, body='truncated') if path == '/' else route.abort())
         page = context.new_page()
         watch(page)
         page.goto(args.url + path, wait_until='domcontentloaded')

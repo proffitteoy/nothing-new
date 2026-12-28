@@ -1,12 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import * as THREE from "three"
-import {
-  compileScene,
-  preloadRoomAssets,
-  preloadRiverModel,
-  preloadRoomLight,
-} from "../../lib/scene-preload"
+import { compileScene, roomModel, riverModel, preloadRoomLight } from "../../lib/scene-preload"
 
 test("route cancellation stops the shader poll before disposed programs are queried", async () => {
   let cancelled = false,
@@ -37,20 +32,29 @@ test("route cancellation stops the shader poll before disposed programs are quer
 test("room prewarm shares compressed assets across visits and retries a failed download", async (t) => {
   let fail = true
   let calls = 0
-  t.mock.method(globalThis, "fetch", async () => {
+  t.mock.method(globalThis, "fetch", async (_: string, options: RequestInit) => {
     calls++
-    return fail ? new Response(null, { status: 503 }) : new Response(new Uint8Array([1, 2, 3]))
+    if (fail) return new Response(null, { status: 503 })
+    if (calls === 2) return new Response("<html>partial response</html>")
+    assert.equal(options.cache, "reload")
+    return new Response(JSON.stringify({ asset: { version: "2.0" }, scenes: [{}] }))
   })
-  const failed = preloadRoomAssets()
-  assert.equal(preloadRoomAssets(), failed)
+  const failed = roomModel.preload()
+  assert.equal(roomModel.preload(), failed)
   await assert.rejects(failed)
   fail = false
-  const pending = preloadRoomAssets()
-  assert.equal(preloadRoomAssets(), pending)
-  const model = await pending
-  assert.equal(model.byteLength, 3)
-  assert.equal(await preloadRoomAssets(), await pending)
-  assert.equal(calls, 2, "only the self-contained model downloads per attempt")
+  await assert.rejects(roomModel.parse(() => false))
+  const pending = roomModel.preload()
+  assert.equal(roomModel.preload(), pending)
+  await assert.rejects(
+    roomModel.parse(() => true),
+    /cancelled/,
+  )
+  const first = await roomModel.parse(() => false)
+  const second = await roomModel.parse(() => false)
+  assert.notEqual(first.scene, second.scene)
+  assert.equal(roomModel.preload(), pending)
+  assert.equal(calls, 3, "retry bad bytes but share a successful download")
 })
 
 test("a failed river prefetch can retry without invalidating the room lighting", async (t) => {
@@ -67,11 +71,11 @@ test("a failed river prefetch can retry without invalidating the room lighting",
     if (river && calls.length === 1) throw new Error("offline")
     return new Response(new Uint8Array([1, 2]))
   })
-  const river = preloadRiverModel()
+  const river = riverModel.preload()
   const light = preloadRoomLight()
-  assert.equal(preloadRiverModel(), river)
+  assert.equal(riverModel.preload(), river)
   await assert.rejects(river, /offline/)
-  await preloadRiverModel()
+  await riverModel.preload()
   assert.equal(await preloadRoomLight(), await light)
   assert.equal(calls.length, 3)
   assert.equal(calls[0], calls[2])

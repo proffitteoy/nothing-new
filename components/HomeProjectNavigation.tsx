@@ -22,7 +22,7 @@ import {
   LAKE_LOADING_LIMIT,
   LAKE_SCREENS,
 } from "../lib/home-scene"
-import { preloadRoomAssets, preloadRoomLight } from "../lib/scene-preload"
+import { roomModel, preloadRoomLight } from "../lib/scene-preload"
 import type { RoomTarget } from "../app/projects/projects"
 import { HomeProjectContext, type Mode, type SceneStatus } from "./HomeProjectContext"
 
@@ -92,7 +92,7 @@ export default function HomeProjectNavigator({ children }: { children: ReactNode
   const roomRef = useRef(roomStatus)
   const requestRoom = useCallback(() => {
     if (roomRef.current === "loading" || roomRef.current === "ready") return
-    void preloadRoomAssets().catch(() => {})
+    void roomModel.preload().catch(() => {})
     void preloadRoomLight().catch(() => {})
     setRoomStatus("loading")
   }, [])
