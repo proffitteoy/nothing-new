@@ -527,28 +527,6 @@
   }
 }
 
-.windowSearch {
-  position: fixed;
-  top: 10px;
-  right: 12px;
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  color: var(--journal-heading);
-  background: color-mix(in srgb, var(--journal-canvas) 82%, transparent);
-  border: 1px solid var(--site-line);
-  border-radius: 50%;
-  cursor: pointer;
-}
-.windowSearch:is(:hover, :focus-visible) {
-  color: var(--journal-rust);
-  background: var(--journal-canvas);
-}
-:global(body:has([data-home-ui][inert])) .windowSearch {
-  visibility: hidden;
-}
 .openSearch {
   display: grid;
   place-items: center;
@@ -605,7 +583,6 @@
 /* Keep ordinary navigation links available when the wheel cannot run. */
 @media (scripting: none) {
   .openSearch,
-  .windowSearch,
   .mobile {
     display: none;
   }

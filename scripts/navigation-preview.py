@@ -1537,8 +1537,7 @@ def check_desktop(browser):
 
 
 def check_return_home(browser):
-    # Both WebGL scenes can be alive during the transition. Exercise reduced
-    # motion here to keep the overlap short. The link pass uses normal motion.
+    # Exercise reduced motion across the shared study and window.
     context = browser.new_context(viewport={"width": 1440, "height": 900},
                                   device_scale_factor=0.5, reduced_motion="reduce")
     page = test_page(context)
@@ -1560,9 +1559,8 @@ def check_return_home(browser):
     brand.click()
     page.wait_for_url(args.url + "/")
     expect(page.locator("[data-home-rail] a[data-edge-trigger]")).to_have_count(len(names))
-    page.get_by_role("button", name="站内搜索", exact=True).click()
-    expect(search).to_be_focused()
-    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name="站内搜索", exact=True)).to_have_count(0)
+    page.keyboard.press("Control+k")
     expect(search).not_to_be_visible()
     context.close()
     print("PASS desktop: bounds, current section, keyboard links and return to window", flush=True)
