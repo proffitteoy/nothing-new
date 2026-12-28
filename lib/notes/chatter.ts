@@ -1,5 +1,5 @@
 import { foldSearchText, searchTerms } from "../search"
-import type { ImageDimensions, NoteArtifact, NoteTreeNode } from "./types"
+import type { NoteArtifact, NoteTreeNode } from "./types"
 
 export type ChatterItem =
   | {
@@ -8,7 +8,6 @@ export type ChatterItem =
       title: string
       modified?: string
       cover: string
-      coverDimensions?: ImageDimensions
       excerpt?: string
       excerptHtml?: string
     }
@@ -79,7 +78,6 @@ export function buildChatterItems(
     title: note.title,
     modified: noteDate(note),
     cover: firstImage(note) || defaultCover,
-    coverDimensions: note.cover?.trim() ? note.coverDimensions : undefined,
     excerptHtml: note.descriptionHtml?.trim() || undefined,
     excerpt: note.descriptionHtml?.trim() ? undefined : note.description?.trim(),
   }))

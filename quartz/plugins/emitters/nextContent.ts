@@ -653,6 +653,26 @@ function collectFolders(route: string, folders: Set<string>) {
   }
 }
 
+// A 10000×4759 original fails at the edge image transformer. Keep the original
+// URL if a card cannot be decoded. A failed write must still fail the build.
+async function buildCover(source: string | undefined) {
+  if (!source?.startsWith("/chatter-covers/") || !/\.(jpe?g|png|webp)$/i.test(source)) return source
+  const file = localImagePath(source)
+  if (!file) return source
+  const preview = await sharp(file)
+    .rotate()
+    .resize({ width: 1080, withoutEnlargement: true })
+    .webp({ quality: 82 })
+    .toBuffer()
+    .catch((error: unknown) => {
+      console.warn(`Cannot generate cover preview for ${source}, keeping original`, error)
+    })
+  if (!preview) return source
+  const hash = createHash("sha256").update(preview).digest("hex").slice(0, 20)
+  await fs.promises.writeFile(path.join(coverRoot, `${hash}.webp`), preview)
+  return `/quartz-assets/covers/${hash}.webp`
+}
+
 async function buildArtifact(
   content: ProcessedContent,
   links: ReturnType<typeof indexNoteLinks>,
@@ -664,25 +684,10 @@ async function buildArtifact(
   if (route === "/blog" || route === "/chatter") return null
 
   const source = resolveNoteCover(fileData.slug!, fileData.frontmatter?.socialImage)
-  const [rewritten, dimensions] = await Promise.all([
+  const [rewritten, cover] = await Promise.all([
     rewriteTree(tree, fileData, links, dimensionCache),
-    source ? readImageDimensions(source, dimensionCache) : undefined,
+    buildCover(source),
   ])
-  let cover = source
-  let coverDimensions = dimensions
-  // A 10000×4759 original fails at the edge image transformer. Generate the
-  // card at build time and leave the full-size source and frontmatter intact.
-  if (source?.startsWith("/chatter-covers/") && dimensions && /\.(jpe?g|png|webp)$/i.test(source)) {
-    const preview = await sharp(localImagePath(source)!)
-      .rotate()
-      .resize({ width: 1080, withoutEnlargement: true })
-      .webp({ quality: 82 })
-      .toBuffer({ resolveWithObject: true })
-    const hash = createHash("sha256").update(preview.data).digest("hex").slice(0, 20)
-    cover = `/quartz-assets/covers/${hash}.webp`
-    coverDimensions = { width: preview.info.width, height: preview.info.height }
-    await fs.promises.writeFile(path.join(coverRoot, `${hash}.webp`), preview.data)
-  }
   const html = toHtml(rewritten.tree, { allowDangerousHtml: true })
   const description = fileData.description?.trim()
   const images = !description && html.match(/<img\b/g)?.length
@@ -698,7 +703,6 @@ async function buildArtifact(
       (images ? "共 " + images + " 张插图。" : html.trim() ? "" : "这篇笔记暂时没有正文。"),
     descriptionHtml: getDescriptionHtml(rewritten.tree, fileData.frontmatter?.description),
     cover,
-    coverDimensions,
     dates: {
       created: toIsoString(fileData.dates?.created),
       modified: toIsoString(fileData.dates?.modified),
