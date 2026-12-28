@@ -6,13 +6,16 @@ import { homeWindowProjection, HOME_LAKE, HOME_ROOM } from "../lib/home-scene"
 import { useHomeProjectState } from "./HomeProjectContext"
 import styles from "./HomeScene.module.css"
 
-// This is the entire home view until the visitor requests the 3D scene.
+// The native links and the renderer share one projection. Only WebGL failure
+// mounts the image fallback. Decoded textures can't signal a drawn frame.
 export default function HomeScenePoster() {
-  const { enabled, sceneStatus } = useHomeProjectState()
+  const { sceneStatus } = useHomeProjectState()
+  const fallback = sceneStatus === "error"
   const artwork = useRef<HTMLDivElement>(null)
   const [posterStatus, setPosterStatus] = useState<"loading" | "ready" | "error">("loading")
   const [retry, setRetry] = useState(0)
   useEffect(() => {
+    if (!fallback) return
     let active = true
     const images = Array.from(artwork.current?.querySelectorAll("img") ?? [])
     // The poster may be hidden by the startup CSS. Visibility is not evidence
@@ -28,8 +31,8 @@ export default function HomeScenePoster() {
     return () => {
       active = false
     }
-  }, [retry])
-  const status = sceneStatus === "ready" ? "ready" : posterStatus
+  }, [retry, fallback])
+  const status = fallback ? posterStatus : sceneStatus === "ready" ? "ready" : "loading"
   useEffect(() => {
     if (status !== "loading") window.dispatchEvent(new Event("home-artwork-change"))
   }, [status])
@@ -86,49 +89,58 @@ export default function HomeScenePoster() {
     <div
       ref={artwork}
       className={styles.poster}
-      hidden={enabled && sceneStatus === "ready"}
+      hidden={sceneStatus === "ready"}
       data-home-artwork={status}
-      data-home-artwork-kind={sceneStatus === "ready" ? "scene" : "static-fallback"}
+      data-home-artwork-kind={fallback ? "static-fallback" : "scene"}
     >
-      <div className={styles.windowViewport} data-home-viewport>
-        <Image
-          className={styles.landscapeImage}
-          src={`/home-window/${HOME_LAKE.image}${retry ? `?retry=${retry}` : ""}`}
-          width={2172}
-          height={724}
-          alt="蓝天下的雪山与湖水"
-          preload
-          fetchPriority="high"
-          unoptimized
-          sizes="100vw"
-        />
-      </div>
-      <Image
-        className={styles.roomImage}
-        data-home-room
-        src={`/home-window/${HOME_ROOM.image}${retry ? `?retry=${retry}` : ""}`}
-        width={HOME_ROOM.width}
-        height={HOME_ROOM.height}
-        crossOrigin="anonymous"
-        alt="从明亮室内透过浅木观景窗望向山湖"
-        preload
-        fetchPriority="high"
-        unoptimized
-        sizes="100vw"
-      />
-      {posterStatus === "error" && (
-        <div className={styles.artworkError} role="status">
-          暂时无法显示窗景。
-          <button
-            type="button"
-            onClick={() => {
-              setPosterStatus("loading")
-              setRetry((value) => value + 1)
-            }}
-          >
-            重新加载图片
-          </button>
-        </div>
+      {fallback ? (
+        <>
+          <div className={styles.windowViewport} data-home-viewport>
+            <Image
+              className={styles.landscapeImage}
+              src={`/home-window/${HOME_LAKE.image}${retry ? `?retry=${retry}` : ""}`}
+              width={2172}
+              height={724}
+              crossOrigin="anonymous"
+              loading="eager"
+              alt="蓝天下的雪山与湖水"
+              fetchPriority="high"
+              unoptimized
+              sizes="100vw"
+            />
+          </div>
+          <Image
+            className={styles.roomImage}
+            data-home-room
+            src={`/home-window/${HOME_ROOM.image}${retry ? `?retry=${retry}` : ""}`}
+            width={HOME_ROOM.width}
+            height={HOME_ROOM.height}
+            crossOrigin="anonymous"
+            loading="eager"
+            alt="从明亮室内透过浅木观景窗望向山湖"
+            fetchPriority="high"
+            unoptimized
+            sizes="100vw"
+          />
+          {posterStatus === "error" && (
+            <div className={styles.artworkError} role="status">
+              暂时无法显示窗景。
+              <button
+                type="button"
+                onClick={() => {
+                  setPosterStatus("loading")
+                  setRetry((value) => value + 1)
+                }}
+              >
+                重新加载图片
+              </button>
+            </div>
+          )}
+        </>
+      ) : (
+        <span className={styles.loading} role="status">
+          正在绘制窗景…
+        </span>
       )}
     </div>
   )

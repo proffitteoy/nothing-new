@@ -40,7 +40,27 @@
   height: 100%;
   pointer-events: none;
   z-index: 0;
+  background: var(--journal-canvas);
+}
+.loading {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--journal-lake);
+  letter-spacing: 0.12em;
+}
+.poster[data-home-artwork-kind="static-fallback"] {
   background: #bcd2e7;
+}
+@media (scripting: none) {
+  .loading {
+    display: none;
+  }
+  .poster {
+    background:
+      url("/home-window/summer-window.webp") center / 100% 100% no-repeat,
+      url("/home-window/summer-lake.webp") center / cover no-repeat;
+  }
 }
 .scene[data-unified="true"] {
   z-index: 2;
@@ -81,7 +101,7 @@
   max-width: none;
 }
 /* The static view keeps the bird without starting the WebGL renderer. */
-.poster::after {
+.poster[data-home-artwork-kind="static-fallback"]::after {
   content: "";
   position: absolute;
   left: calc(var(--view-x, 12.4vw) + var(--view-width, 75.3vw) * 0.785);

@@ -82,7 +82,6 @@ export default function SplashScreen() {
       controller.abort()
       cancelAnimationFrame(frame)
       window.clearTimeout(timelineTimer)
-      window.clearTimeout(deadlineTimer)
       window.removeEventListener("home-artwork-change", checkHome)
       window.removeEventListener("site-startup-phase", onPhase)
       window.removeEventListener("resize", resize)
@@ -118,7 +117,6 @@ export default function SplashScreen() {
       cancelAnimationFrame(frame)
       window.clearTimeout(timelineTimer)
       window.removeEventListener("home-artwork-change", checkHome)
-      window.clearTimeout(deadlineTimer)
       document.querySelectorAll<HTMLElement>("#app-mount-root").forEach((element) => {
         if (element.inert) return
         element.inert = true
@@ -134,17 +132,16 @@ export default function SplashScreen() {
             finish()
             return
           }
-          const progress = animateHome ? Math.min(1, (now - started) / 1550) : 1
+          const progress = animateHome ? Math.min(1, (now - started) / 320) : 1
           wash.setAttribute("d", homeOpeningRevealPath(progress, ridgePoints))
           wash.setAttribute("data-reveal-progress", String(progress))
           if (progress < 1) frame = requestAnimationFrame(advance)
         }
         advance(started)
       }
-      if (!signal.aborted) timelineTimer = window.setTimeout(finish, animateHome ? 1550 : 150)
+      if (animateHome) timelineTimer = window.setTimeout(finish, 320)
+      else finish()
     }
-    // Subscribe after the minimum drawing time, then sample once in case
-    // both images decoded before we began listening.
     function checkHome() {
       const artwork = document.querySelector<HTMLElement>("[data-home-artwork-kind]")?.dataset
         .homeArtwork
@@ -159,16 +156,10 @@ export default function SplashScreen() {
       }
       surface.current.dataset.started = "true"
       performance.mark("site:opening")
-      timelineTimer = window.setTimeout(
-        () => {
-          window.addEventListener("home-artwork-change", checkHome)
-          checkHome()
-        },
-        animateHome ? 850 : 0,
-      )
+      window.addEventListener("home-artwork-change", checkHome)
+      checkHome()
     }
-    // Reserve the 1.55s scene reveal inside the same absolute 4.75s bound.
-    const deadlineTimer = window.setTimeout(exit, animateHome ? 3200 : 2500)
+    // The pre-hydration watchdog in layout also covers a stalled renderer.
     frame = requestAnimationFrame(start)
 
     return () => {

@@ -9,12 +9,13 @@ const { values } = parseArgs({
     url: { type: "string", default: "http://127.0.0.1:3178" },
     output: { type: "string", default: ".sync/tmp-opening-rewrite" },
     browser: { type: "string", default: "C:/Program Files/Google/Chrome/Application/chrome.exe" },
+    video: { type: "boolean" },
     help: { type: "boolean" },
   },
 })
 if (values.help) {
   console.log(
-    "node scripts/opening-preview.mjs [--url URL] [--output DIR] [--browser EXE]\nRequires Playwright (or PLAYWRIGHT_MODULE pointing to its installed ESM entry). Uses headless Chrome and local API fixtures.",
+    "node scripts/opening-preview.mjs [--url URL] [--output DIR] [--browser EXE] [--video]\nRequires Playwright (or PLAYWRIGHT_MODULE pointing to its installed ESM entry). Uses headless Chrome and local API fixtures. Recording requires Playwright ffmpeg.",
   )
   process.exit(0)
 }
@@ -24,7 +25,11 @@ const { chromium } = await import(
 )
 const output = path.resolve(values.output)
 await mkdir(path.join(output, "videos"), { recursive: true })
-const browser = await chromium.launch({ executablePath: values.browser, headless: true })
+const browser = await chromium.launch({
+  executablePath: values.browser,
+  headless: true,
+  args: ["--enable-gpu"],
+})
 const report = { browser: browser.version(), url: values.url, cases: [], failures: [] }
 const save = () => writeFile(path.join(output, "report.json"), JSON.stringify(report, null, 2))
 
@@ -118,6 +123,8 @@ async function visit(
         }),
       )
       new MutationObserver(() => {
+        if (document.querySelector("[data-world-canvas][data-home-artwork=ready]"))
+          evidence.firstFrame ??= performance.now()
         const artwork = document.querySelector("[data-home-artwork-kind]")
         const status = artwork?.dataset.homeArtwork,
           kind = artwork?.dataset.homeArtworkKind
@@ -144,7 +151,11 @@ async function visit(
   const page = await context.newPage(),
     errors = []
   let requestCount = 0
-  page.on("request", () => requestCount++)
+  const models = []
+  page.on("request", (request) => {
+    requestCount++
+    if (/\.glb($|\?)/.test(request.url())) models.push(request.url())
+  })
   page.on("pageerror", (error) => errors.push(error.message))
   if (slow) {
     const cdp = await context.newCDPSession(page)
@@ -160,14 +171,14 @@ async function visit(
     await page.goto(new URL(route, values.url).href, { waitUntil: "domcontentloaded" })
     if (frames) {
       await page.waitForFunction(() => performance.getEntriesByName("site:opening").length)
-      for (const at of [0, 250, 750, 1400, 1950]) {
+      for (const at of [0, 250, 750]) {
         await page.waitForFunction(
           (at) =>
             performance.now() - performance.getEntriesByName("site:opening")[0].startTime >= at,
           at,
         )
         await page.screenshot({ path: path.join(output, `${name}-${at}.png`) })
-        if (at === 1400) {
+        if (at === 0) {
           const layout = await page.evaluate(() => {
             const overlay = document.querySelector("[data-startup-loading]")
             const clip = overlay.querySelector("[data-opening-window]"),
@@ -225,16 +236,28 @@ async function visit(
         null,
         { timeout: 15000 },
       )
+    const liveHome = javascript && route === "/" && !noWebGL && !mobile && name !== "route-cancel"
+    if (liveHome) {
+      await page.waitForFunction(() => window.__openingEvidence.firstFrame, null, {
+        timeout: 20000,
+      })
+      assert.equal(await page.locator("[data-world-canvas]").count(), 1)
+      assert.equal(await page.locator(`[aria-label="站内搜索"]`).count(), 0)
+      assert.deepEqual(models, [], "the window does not fetch study or river models")
+    }
     await page.screenshot({ path: path.join(output, `${name}-ready.png`) })
     const metrics = javascript
       ? await page.evaluate(() => {
           const mark = (name) => performance.getEntriesByName(name).at(-1)?.startTime
           const start = mark("site:opening"),
             exit = mark("site:exiting"),
-            ready = mark("site:ready")
+            ready =
+              mark("site:ready") ??
+              window.__openingEvidence.phases.find((p) => p.phase === "ready")?.at
           const evidence = window.__openingEvidence
           const gaps = evidence.gaps.toSorted((a, b) => a - b)
           return {
+            firstFrame: evidence.firstFrame,
             opening: start,
             exit,
             ready,
@@ -251,16 +274,16 @@ async function visit(
       : {}
     assert.equal(errors.length, 0, errors.join("\n"))
     if (javascript) assert.equal(metrics.inert, 0, "startup restores input")
-    if (
-      metrics.opening !== undefined &&
-      !reduced &&
-      !saveData &&
-      !twoG &&
-      !name.startsWith("skip") &&
-      name !== "route-cancel"
-    ) {
-      assert.ok(metrics.presentationMs >= 2350, "normal opening keeps the full presentation")
-      assert.ok(metrics.presentationMs < 5250, "bounded readiness wait")
+    if (liveHome) {
+      assert.ok(
+        !metrics.artwork.some(({ kind }) => kind === "static-fallback"),
+        "no temporary poster",
+      )
+      if (metrics.exit !== undefined) {
+        assert.ok(metrics.exit >= metrics.firstFrame, "reveal follows the first real draw")
+        assert.ok(metrics.crossfadeMs < 900, "the reveal does not impose a long animation")
+      }
+      if (metrics.opening !== undefined) assert.ok(metrics.presentationMs < 4000, "bounded wait")
     }
     const item = {
       name,
@@ -292,13 +315,23 @@ try {
     [1024, 768],
     [1024, 480],
   ])
-    await visit(`cold-${width}x${height}`, { width, height, frames: true, video: width === 1440 })
+    await visit(`cold-${width}x${height}`, {
+      width,
+      height,
+      frames: true,
+      video: values.video && width === 1440,
+    })
   await visit("warm-reload", {}, async (page) => {
     await page.waitForFunction(() => document.documentElement.classList.contains("splash-seen"))
     await page.reload({ waitUntil: "domcontentloaded" })
     await page.waitForFunction(() => performance.getEntriesByName("site:opening").length)
   })
   await visit("slow-network", { slow: true })
+  await visit("delayed-textures", { imageDelay: 3500 }, async (page) => {
+    await page.waitForFunction(() => document.documentElement.dataset.startupPhase === "ready")
+    assert.equal(await page.locator("[data-home-room]").count(), 0)
+    assert.ok(await page.getByRole("link", { name: "笔记", exact: true }).isVisible())
+  })
   await visit("static-fallback", { noWebGL: true }, async (page) => {
     await page.waitForFunction(() => document.documentElement.classList.contains("splash-seen"))
     const photo = page.locator("[data-home-photo]")

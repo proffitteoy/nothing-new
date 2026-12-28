@@ -318,6 +318,7 @@ export default function HomeScene({ blogHref }: { blogHref: string }) {
               >
                 <Image
                   src={STUDIO_PRINT}
+                  crossOrigin="anonymous"
                   alt=""
                   width={460}
                   height={368}
