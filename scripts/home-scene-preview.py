@@ -72,7 +72,7 @@ def visit(context):
     assert response and response.ok
     page.wait_for_function("document.documentElement.classList.contains('splash-seen')")
     page.wait_for_selector('[data-home-scene]')
-    page.wait_for_selector('[data-home-artwork=ready]', state='attached', timeout=60000)
+    page.wait_for_selector('[data-world-canvas][data-home-artwork=ready]', state='attached', timeout=60000)
     return page
 
 def capture(page, name):

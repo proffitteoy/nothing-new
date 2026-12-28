@@ -10,6 +10,7 @@ const noop = () => {}
 export const HomeProjectContext = createContext({
   enabled: false,
   progress: { current: 0 },
+  riverStatus: { current: "idle" as SceneStatus },
   mode: "narrative" as Mode,
   setFreeView: noop as (free: boolean) => void,
   returnWindow: noop as (delay?: number) => void,

@@ -20,6 +20,7 @@ import {
   moonCenter,
 } from "./home-window-shader"
 import { cabinWeather } from "./cabin-weather"
+import { sceneTexture } from "./scene-preload"
 import {
   dangoFamily,
   flights,
@@ -1249,7 +1250,7 @@ export async function buildCabinWorld(
     [homeUniforms.uBoughs, "boughs.webp"],
   ] as const
   async function loadPrint(url: string, ...prints: (typeof photo)[]) {
-    const map = await new THREE.TextureLoader().loadAsync(url).catch(() => null)
+    const map = await sceneTexture(new THREE.TextureLoader().loadAsync(url)).catch(() => null)
     if (failed || !map) {
       map?.dispose()
       for (const print of prints) print.visible = false
@@ -1260,7 +1261,7 @@ export async function buildCabinWorld(
     for (const print of prints) print.material.map = map
   }
   async function loadTexture(uniform: { value: THREE.Texture | null }, file: string) {
-    const texture = await new THREE.TextureLoader().loadAsync("/home-window/" + file)
+    const texture = await sceneTexture(new THREE.TextureLoader().loadAsync("/home-window/" + file))
     if (failed) {
       texture.dispose()
       return

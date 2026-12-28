@@ -889,11 +889,19 @@ def recovery_checks(browser):
     poster = page.locator('[data-home-artwork-kind]')
     expect(poster).to_have_attribute('data-home-artwork-kind', 'scene', timeout=45000)
     expect(poster).to_have_attribute('data-home-artwork', 'ready', timeout=45000)
+    # Lose the renderer away from the window, while the navigation is inert.
+    ui = page.locator('[data-home-ui]')
+    page.mouse.move(720, 450)
+    page.mouse.wheel(0, 1320)
+    expect(ui).to_have_js_property('inert', True)
     canvas.evaluate(lose)
     expect(poster).to_have_attribute('data-home-artwork-kind', 'static-fallback')
     expect(poster).to_have_attribute('data-home-artwork', 'ready')
     expect(poster).to_be_visible()
     expect(poster).to_have_css('opacity', '1')
+    expect(ui).to_have_js_property('inert', False)
+    expect(ui).to_have_css('opacity', '1')
+    expect(page.locator('#app-scroll-root')).to_have_attribute('data-home-project-stage', 'window')
     shot(page, 'home-context-loss')
     page.get_by_role('button', name='重试 3D', exact=True).click()
     expect(poster).to_have_attribute('data-home-artwork-kind', 'scene', timeout=45000)
@@ -901,6 +909,22 @@ def recovery_checks(browser):
     expect(canvas).to_have_attribute('data-home-artwork', 'ready', timeout=45000)
     expect(poster).to_be_hidden()
     results.append('home/context-loss/visible-poster/retry')
+    context.close()
+
+    context = browser.new_context(viewport={'width': 1440, 'height': 900})
+    held = []
+    context.route('**/home-window/summer-window.webp', lambda route: held.append(route))
+    page = context.new_page()
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.goto(args.url + '/projects', wait_until='domcontentloaded')
+    expect(page.locator('[data-room-status]')).to_have_attribute('data-room-status', 'error', timeout=25000)
+    assert held
+    directory_checks(page)
+    context.unroute('**/home-window/summer-window.webp')
+    for route in held: route.continue_()
+    page.get_by_role('button', name='进入 3D', exact=True).click()
+    ready(page)
+    results.append('study/stalled-window-texture/directory/retry')
     context.close()
 
 

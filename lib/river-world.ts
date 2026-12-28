@@ -9,7 +9,7 @@ import { woodland, valleySite, canopyShader, stoneShader, rockBelt, depositAt } 
 import { spectralParameterAt } from "./spectral-field"
 import { mallard, paddle, rainbowTrout } from "./cabin-wildlife"
 import manifest from "../public/home-river/manifest.json"
-import { compileScene, riverModel } from "./scene-preload"
+import { compileScene, riverModel, sceneTexture } from "./scene-preload"
 
 // Follow the actual triangulated surface, including the two low delta
 // lobes. Soil moisture controls the succession from willow to alder to
@@ -153,7 +153,9 @@ export async function buildRiverWorld(
     resources.clear()
   }
   const texture = async (name: string) => {
-    const image = own(await new THREE.TextureLoader().loadAsync("/home-river/" + name))
+    const image = own(
+      await sceneTexture(new THREE.TextureLoader().loadAsync("/home-river/" + name)),
+    )
     image.wrapS = image.wrapT = THREE.RepeatWrapping
     image.anisotropy = 2
     return image

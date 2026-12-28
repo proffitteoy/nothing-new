@@ -59,6 +59,29 @@ export function preloadRoomLight() {
   return light
 }
 
+// TextureLoader has no AbortSignal. Dispose a late image instead of letting
+// it attach to a scene that the user has already retried or left.
+export function sceneTexture(pending: Promise<THREE.Texture>) {
+  return new Promise<THREE.Texture>((resolve, reject) => {
+    let expired = false
+    const timeout = setTimeout(() => {
+      expired = true
+      reject(Error("Scene texture timed out"))
+    }, 15000)
+    pending.then(
+      (texture) => {
+        clearTimeout(timeout)
+        if (expired) texture.dispose()
+        else resolve(texture)
+      },
+      (error) => {
+        clearTimeout(timeout)
+        reject(error)
+      },
+    )
+  })
+}
+
 // Three's compileAsync keeps polling mutable material properties even after
 // dispose. Snapshot this pass synchronously and check cancellation before
 // touching its programs again, including after a route change.
@@ -79,9 +102,11 @@ export async function compileScene(
   const check = () => {
     if (cancelled() || gl.isContextLost()) throw Error("Scene compilation cancelled")
   }
+  const deadline = performance.now() + 15000
   for (const program of programs) {
     check()
     while (!program.isReady()) {
+      if (performance.now() >= deadline) throw Error("Scene compilation timed out")
       await new Promise((resolve) => setTimeout(resolve, 10))
       check()
     }

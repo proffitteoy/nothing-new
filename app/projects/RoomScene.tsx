@@ -34,7 +34,7 @@ import { bindBooks, bookshelf, dressArchive, subject } from "./books"
 import styles from "./room.module.css"
 import CabinSounds from "../../components/CabinSounds"
 import type { CabinSound } from "../../lib/cabin-audio"
-import { useHomeProjectState } from "../../components/HomeProjectContext"
+import { useHomeProjectState, type SceneStatus } from "../../components/HomeProjectContext"
 import {
   buildCabinWorld,
   clearRearWindow,
@@ -1168,8 +1168,12 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         frame = 0
       } else schedule()
     }
+    function setRiverStatus(state: SceneStatus) {
+      navigationRef.current.riverStatus.current = state
+      canvas!.dataset.riverState = state
+    }
     function startRiver() {
-      const state = canvas!.dataset.riverState
+      const state = navigationRef.current.riverStatus.current
       if (
         !world ||
         disposed ||
@@ -1177,26 +1181,25 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         (state !== "idle" && state !== "error")
       )
         return
-      canvas!.dataset.riverState = "loading"
+      setRiverStatus("loading")
       // Only a journey towards the lake asks for the valley model.
       riverTimer = setTimeout(() => {
         void world?.loadRiver(renderer, camera).then(
           () => {
             if (disposed || !world?.river) return
-            canvas!.dataset.riverState = "ready"
+            setRiverStatus("ready")
             canvas!.dataset.river = JSON.stringify(world?.river)
             scrollRoot?.dispatchEvent(new Event("home-river-ready"))
             schedule()
           },
           () => {
-            if (!disposed && !renderer.getContext().isContextLost())
-              canvas!.dataset.riverState = "error"
+            if (!disposed && !renderer.getContext().isContextLost()) setRiverStatus("error")
           },
         )
       }, 0)
     }
     function retryRiver() {
-      if (canvas!.dataset.riverState !== "error") return
+      if (navigationRef.current.riverStatus.current !== "error") return
       startRiver()
     }
     function lost(event: Event) {
@@ -1485,7 +1488,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           return
         }
         world = windowWorld
-        canvas.dataset.riverState = "idle"
+        setRiverStatus("idle")
         world.resize(host.clientWidth, host.clientHeight)
         scene.getObjectByName("rear-floor-window")?.traverse(register)
         garland.wire.visible = daylight.visible = taskLight.visible = false

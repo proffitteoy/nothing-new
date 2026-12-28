@@ -1,7 +1,49 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import * as THREE from "three"
-import { compileScene, roomModel, riverModel, preloadRoomLight } from "../../lib/scene-preload"
+import {
+  compileScene,
+  roomModel,
+  riverModel,
+  preloadRoomLight,
+  sceneTexture,
+} from "../../lib/scene-preload"
+
+test("a stalled texture fails in finite time and releases the late resource", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  let finish!: (texture: THREE.Texture) => void
+  const image = new THREE.Texture()
+  const dispose = t.mock.method(image, "dispose")
+  const load = sceneTexture(
+    new Promise((resolve) => {
+      finish = resolve
+    }),
+  )
+  t.mock.timers.tick(15000)
+  await assert.rejects(load, /timed out/)
+  finish(image)
+  await Promise.resolve()
+  assert.equal(dispose.mock.callCount(), 1)
+})
+
+test("a shader that never links can be retried", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const now = t.mock.method(performance, "now", () => 0)
+  const renderer = {
+    getContext: () => ({ isContextLost: () => false }),
+    compile: () => new Set([{}]),
+    properties: { get: () => ({ currentProgram: { isReady: () => false } }) },
+  } as unknown as THREE.WebGLRenderer
+  const pending = compileScene(
+    renderer,
+    new THREE.Scene(),
+    new THREE.PerspectiveCamera(),
+    () => false,
+  )
+  now.mock.mockImplementation(() => 16000)
+  t.mock.timers.tick(10)
+  await assert.rejects(pending, /timed out/)
+})
 
 test("route cancellation stops the shader poll before disposed programs are queried", async () => {
   let cancelled = false,
