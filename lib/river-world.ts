@@ -9,7 +9,7 @@ import { woodland, valleySite, canopyShader, stoneShader, rockBelt, depositAt } 
 import { spectralParameterAt } from "./spectral-field"
 import { riverPool } from "./cabin-wildlife"
 import manifest from "../public/home-river/manifest.json"
-import { compileScene, loadRiverModel, sceneTexture } from "./scene-preload"
+import { compileScene, loadRiverModel, sceneTexture, shaderBatches } from "./scene-preload"
 
 // Follow the actual triangulated surface, including the two low delta
 // lobes. Soil moisture controls the succession from willow to alder to
@@ -159,6 +159,15 @@ export async function buildRiverWorld(
     image.anisotropy = 2
     return image
   }
+  let lastYield = performance.now()
+  async function pause() {
+    if (performance.now() - lastYield < 6) return
+    // A normal task lets the startup fade timer and input run between
+    // chunks. Repeated boosted scheduler.yield continuations can starve it.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    if (closed || signal.aborted) throw Error("River loading cancelled")
+    lastYield = performance.now()
+  }
   const loadWorld = async () => {
     const gltf = await loadRiverModel(signal, (loader) => {
       performance.mark("river:decode")
@@ -166,7 +175,7 @@ export async function buildRiverWorld(
       // cutouts are used here. Skip decoding and uploading the others.
       loader.register((parser) => ({
         name: "RiverSilhouettes",
-        beforeRoot() {
+        async beforeRoot() {
           for (const material of parser.json.materials) {
             delete material.normalTexture
             const pbr = material.pbrMetallicRoughness
@@ -174,7 +183,14 @@ export async function buildRiverWorld(
             delete pbr.metallicRoughnessTexture
             if (material.alphaMode !== "MASK") delete pbr.baseColorTexture
           }
-          return null
+          // Cache the hundreds of tree and rock cells incrementally. Otherwise
+          // parsing the root expands all their instances in a single task.
+          const nodes = parser.json.nodes
+          for (let i = 0; i < nodes.length; i++) {
+            if (!nodes[i].extras?.riverLodDistances) continue
+            await pause()
+            await parser.getDependency("node", i)
+          }
         },
       }))
     })
@@ -203,15 +219,7 @@ export async function buildRiverWorld(
     if (!template || !bed) throw Error("River asset has no water corridor")
     template.updateMatrix()
     template.removeFromParent()
-    let lastYield = performance.now()
-    async function pause() {
-      if (performance.now() - lastYield < 6) return
-      // A normal task lets the startup fade timer and input run between
-      // chunks. Repeated boosted scheduler.yield continuations can starve it.
-      await new Promise((resolve) => setTimeout(resolve, 0))
-      if (closed || signal.aborted) throw Error("River loading cancelled")
-      lastYield = performance.now()
-    }
+    await pause()
     performance.mark("river:shore")
     const {
       shore,
@@ -225,6 +233,7 @@ export async function buildRiverWorld(
       marsh,
       banks,
     } = await buildShore(template, bed, pause)
+    await pause()
     performance.mark("river:terrain")
     own(contact)
     own(shore.geometry)
@@ -997,30 +1006,29 @@ export async function buildRiverWorld(
     }
     return {
       async prepare(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
+        await pause()
         performance.mark("river:compile")
-        // Compile the two outdoor passes without reparenting the live water
-        // or compiling the entire cabin under the outdoor lighting.
+        // Borrow the lake geometry without changing the live reflector's material.
         const staging = new THREE.Scene()
-        staging.children.push(root!, water)
-        const compile = async (reflected: boolean) => {
+        const batches = shaderBatches(root!)
+        batches.push([new THREE.Mesh(water.geometry, waterMaterial)])
+        const compile = (reflected: boolean) => {
           if (closed || signal.aborted) throw Error("River loading cancelled")
           const previous = renderer.getRenderTarget()
-          root!.visible = true
-          water.material = waterMaterial
           try {
             renderer.setRenderTarget(reflected ? water.getRenderTarget() : previous)
             // Restore the live scene before waiting for the GPU.
             return compileScene(renderer, staging, camera, () => closed || signal.aborted, pause)
           } finally {
             renderer.setRenderTarget(previous)
-            root!.visible = false
-            water.material = originalMaterial
           }
         }
-        await compile(false)
-        // Reflection targets use linear output. Finish each variant before
-        // changing material programs for the next one.
-        await compile(true)
+        for (const batch of batches) {
+          staging.children.length = 0
+          staging.children.push(hemisphere, sun, ...batch)
+          // Each call snapshots its programs before the next output color space.
+          await Promise.all([compile(false), compile(true)])
+        }
         performance.mark("river:upload")
         // Program compilation does not upload the compressed forest atlas or
         // terrain maps. Spread first use across frames while the cabin is live.
