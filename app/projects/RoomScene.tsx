@@ -27,7 +27,7 @@ import {
 import * as THREE from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
 import { MeshBVH } from "three-mesh-bvh"
-import { compileScene, loadRoomModel, loadRoomLight } from "../../lib/scene-preload"
+import { compileScene, loadRoomModel, loadRoomLight, shaderBatches } from "../../lib/scene-preload"
 import { lifeObjects, projects, roomTargets, type RoomTarget } from "./projects"
 import { coffeeSteam, deskHit, findBooks, takeFromDesk, whiteboardInk, windowLights } from "./desk"
 import { bindBooks, bookshelf, dressArchive, subject } from "./books"
@@ -63,12 +63,53 @@ const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 
 async function prepareRoom(signal: AbortSignal) {
   const { scene: model } = await loadRoomModel(signal)
   try {
+    await yieldToBrowser()
     signal.throwIfAborted()
     clearRearWindow(model)
     return model
   } catch (error) {
     disposeModel(model)
     throw error
+  }
+}
+
+// The two 4K study atlases each expand to 64 MiB. Reserve their full storage,
+// then upload strips from the decoded bitmap while the window keeps drawing.
+async function uploadRoomTexture(
+  renderer: THREE.WebGLRenderer,
+  texture: THREE.Texture,
+  signal: AbortSignal,
+) {
+  const image = texture.image
+  if (
+    typeof ImageBitmap === "undefined" ||
+    !(image instanceof ImageBitmap) ||
+    image.width < 4096 ||
+    Math.max(image.width, image.height) > renderer.capabilities.maxTextureSize
+  ) {
+    renderer.initTexture(texture)
+    return
+  }
+  const source = new THREE.Texture(image)
+  const mipmaps = texture.generateMipmaps
+  try {
+    texture.source.dataReady = false
+    renderer.initTexture(texture)
+    texture.source.dataReady = true
+    for (let y = 0; y < image.height; y += 256) {
+      await yieldToBrowser()
+      signal.throwIfAborted()
+      const end = Math.min(y + 256, image.height)
+      const start = new THREE.Vector2(0, y)
+      const strip = new THREE.Box2(start, new THREE.Vector2(image.width, end))
+      // Generate the mip chain once, when the last strip is in place.
+      texture.generateMipmaps = mipmaps && end === image.height
+      renderer.copyTextureToTexture(source, texture, strip, start)
+    }
+  } finally {
+    texture.source.dataReady = true
+    texture.generateMipmaps = mipmaps
+    source.dispose()
   }
 }
 
@@ -288,7 +329,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       homeLook = new THREE.Vector2()
     const parallax = new THREE.Vector3()
     let visibleTime = 0
-    let idleTimer: ReturnType<typeof setTimeout> | undefined
+    let clockTimer: ReturnType<typeof setTimeout> | undefined
     let previousFree = false
     let returnStarted = 0
     const returnPosition = new THREE.Vector3()
@@ -306,7 +347,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     let sampleStart = 0,
       sampleFrames = 0,
       lastProgress = 0
-    let lastInteraction = performance.now()
     let highlighted: RoomTarget | null = null
     let paintedTarget: RoomTarget | null | undefined
     let mobile = false
@@ -359,17 +399,12 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
 
     function schedule() {
       if (frame || signal.aborted || windowPhase === "loading" || document.hidden) return
-      clearTimeout(idleTimer)
+      clearTimeout(clockTimer)
       frame = requestAnimationFrame(render)
     }
 
-    function wake() {
-      lastInteraction = performance.now()
-      schedule()
-    }
-
     function stopFrames() {
-      clearTimeout(idleTimer)
+      clearTimeout(clockTimer)
       cancelAnimationFrame(frame)
       frame = lastFrame = sampleStart = sampleFrames = 0
     }
@@ -381,7 +416,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       return null
     }
 
-    function visible(mesh: THREE.Mesh) {
+    function visible(mesh: THREE.Object3D) {
       for (let node: THREE.Object3D | null = mesh; node; node = node.parent)
         if (!node.visible) return false
       return true
@@ -507,7 +542,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       frame = 0
       if (signal.aborted || !world || windowPhase === "loading" || document.hidden) return
       if (navigationRef.current.progress.current < 0 && study !== "built") return
-      if (lastFrame && !isReduced() && now - lastFrame < 1000 / 60 - 0.5) {
+      if (lastFrame && !isReduced() && now - lastFrame < 1000 / 60 - 1) {
         schedule()
         return
       }
@@ -517,7 +552,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const pixelRatio = targetPixelRatio()
       if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio)
       const narrative = navigationRef.current.mode !== "free"
-      const moved = controls.enabled && controls.update()
+      if (controls.enabled) controls.update()
       const progress = navigationRef.current.progress.current
       const moving = Math.abs(lastProgress - progress) > 0.00001
       if (narrative) {
@@ -712,7 +747,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       renderer.render(scene, view)
       if (windowPhase === "compiled") {
         windowPhase = "drawn"
-        lastInteraction = now
         canvas!.dataset.homeArtwork = "ready"
         latest.current.onReady()
       }
@@ -753,22 +787,16 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         }
       } else sampleStart = sampleFrames = 0
       lastProgress = progress
-      // A redraw (ink, clock, asset) is not user activity. Park the visible
-      // clock as well as the GPU so the next gesture cannot skip an animation.
-      const interacting = moved || returnStarted > 0 || (looking && !homeLook.equals(homePointer))
-      if (moving || interacting) lastInteraction = now
-      const idle = now - lastInteraction
-      if (latest.current.paused || pad.current?.open || !document.hasFocus()) {
+      // Water, weather and wildlife keep moving while the page is visible,
+      // even when the pointer leaves or another window has keyboard focus.
+      if (latest.current.paused || pad.current?.open) {
         lastFrame = 0
-      } else if (changing || interacting) {
+      } else if (changing || (!isReduced() && !carried)) {
         schedule()
-      } else if (isReduced() || carried || idle >= 8000) {
-        lastFrame = 0
-        idleTimer = setTimeout(schedule, 60000)
       } else {
-        const active = idle < 2000 || pose.hopping || pose.rippling || visibleTime - warmedAt < 4.6
-        const delay = active ? 50 : 160
-        idleTimer = setTimeout(schedule, Math.max(0, delay - (performance.now() - now)))
+        // Keep local lighting current in the still pose and during inspection.
+        lastFrame = 0
+        clockTimer = setTimeout(schedule, 60000)
       }
     }
 
@@ -797,7 +825,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       controls.enableZoom = free
       controls.enableDamping = !isReduced()
       canvas!.style.touchAction = mobile && !free ? "pan-y" : "none"
-      wake()
+      schedule()
     }
 
     function highlight(id: RoomTarget | null) {
@@ -933,7 +961,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         } else ink[action]()
         syncInk()
       }
-      wake()
+      schedule()
     }
     function take(mesh: THREE.Mesh, title: string, book?: (typeof books)[number]) {
       if (latest.current.paused) return
@@ -996,17 +1024,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function play(event: Event) {
       const view = playableWorld()
       if (!view || !(event instanceof CustomEvent)) return
-      // A breeze can sound while the scene is asleep without restarting its frame loop.
-      const breeze = event.detail === "breeze"
-      if (breeze && !lastFrame) return playSound("chime")
-      const name: unknown = breeze ? "chime" : event.detail
+      const name: unknown = event.detail === "breeze" ? "chime" : event.detail
       const hit = name === "bird" || name === "chime" ? name : view.pick(camera)
       if (hit) {
         if (isReduced()) playSound(typeof hit === "string" ? hit : "water")
-        else {
-          view.interact(hit)
-          if (!breeze) wake()
-        }
+        else view.interact(hit)
       }
     }
     let pointerDown: {
@@ -1056,10 +1078,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function move(event: PointerEvent) {
       setPointer(event)
       homePointer.set(pointer.x, -pointer.y)
-      if (!isReduced()) {
-        lastInteraction = performance.now()
-        if (!lastFrame || Math.abs(navigationRef.current.progress.current) < 0.25) schedule()
-      }
       const view = playableWorld()
       if (pointerDown && pointerDown.id === event.pointerId) {
         if (pointerDown.gesture === "draw") {
@@ -1139,7 +1157,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         else if (item && item.action !== "draw") activateDesk(item.action)
       }
       finishGesture()
-      wake()
+      schedule()
     }
     function finishGesture() {
       if (pointerDown?.gesture === "draw") {
@@ -1157,17 +1175,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
     function leave() {
       homePointer.set(0, 0)
-      if (
-        !isReduced() &&
-        !homeLook.equals(homePointer) &&
-        Math.abs(navigationRef.current.progress.current) < 0.25
-      )
-        schedule()
       cancel()
     }
     function visibility() {
       stopFrames()
-      if (!document.hidden) wake()
+      if (!document.hidden) schedule()
     }
     function setRiverStatus(state: SceneStatus) {
       navigationRef.current.riverStatus.current = state
@@ -1242,14 +1254,13 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       lift: liftPen,
     }
     window.addEventListener("keydown", editBoard, { signal })
-    controls.addEventListener("change", wake)
+    controls.addEventListener("change", schedule)
     const scrollRoot = document.getElementById("app-scroll-root")
     scrollRoot?.addEventListener("home-project-frame", schedule, { signal })
     scrollRoot?.addEventListener("home-interact", play, { signal })
     scrollRoot?.addEventListener("home-river-request", startRiver, { signal })
     window.addEventListener("online", retryRiver, { signal })
-    window.addEventListener("site-startup-phase", wake, { signal })
-    window.addEventListener("focus", wake, { signal })
+    window.addEventListener("site-startup-phase", schedule, { signal })
     reduceMedia.addEventListener("change", update, { signal })
     canvas.addEventListener("pointerdown", down, { capture: true, signal })
     canvas.addEventListener("pointermove", move, { signal })
@@ -1296,6 +1307,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           pmrem.dispose()
           lighting = environment.texture
         }
+        await yieldToBrowser()
+        if (signal.aborted) return
         await world.mountStudy(model)
         if (signal.aborted) return
         model.updateMatrixWorld(true)
@@ -1415,6 +1428,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             })
           }
         }
+        await yieldToBrowser()
+        if (signal.aborted) return
         scene.getObjectByName("anime-collection")?.traverse(register)
         for (const material of sourceMaterials) material.dispose()
         for (const id of roomTargets) {
@@ -1426,6 +1441,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           anchors.set(id, anchor)
         }
         if (library) {
+          await yieldToBrowser()
+          if (signal.aborted) return
           const bindings = bindBooks(library, books)
           if (bindings.material.map) bakedTextures.add(bindings.material.map)
           register(bindings)
@@ -1454,14 +1471,14 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         await yieldToBrowser()
         if (signal.aborted) return
         performance.mark("site:room-compile")
-        // Upload the maps while the shader compiler is working, not during
-        // the first visible frame. Don't re-upload the live fallback PMREM.
+        // Include the new window views before the first shadow pass.
+        const textures = [...bakedTextures, ...world.textures]
         const upload = async () => {
           await yieldToBrowser()
           let slice = performance.now()
-          for (const texture of bakedTextures) {
+          for (const texture of textures) {
             if (signal.aborted) return
-            renderer.initTexture(texture)
+            await uploadRoomTexture(renderer, texture, signal)
             if (performance.now() - slice > 6) {
               await yieldToBrowser()
               slice = performance.now()
@@ -1469,13 +1486,46 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           }
         }
         if (bakedLight) renderer.initTexture(bakedLight)
-        // Compile against the study lights, then restore the visible window while linking.
-        scene.environment = lighting
-        daylight.visible = taskLight.visible = true
-        const compiled = compileScene(renderer, scene, camera, () => signal.aborted)
-        scene.environment = null
-        daylight.visible = taskLight.visible = false
-        await Promise.all([compiled, upload()])
+        const compile = async () => {
+          const staging = new THREE.Scene()
+          staging.environment = lighting
+          // compile() skips the depth and blur passes. Warm them with one
+          // receiver and the window mask before uploading all the geometry.
+          const target = new THREE.WebGLRenderTarget(1, 1)
+          const previous = renderer.getRenderTarget()
+          staging.children.push(daylight, taskLight)
+          const receiver = scene.getObjectByName("oak-plinth")
+          const mask = scene.getObjectByName("lake-window-mask")
+          if (receiver && mask instanceof THREE.Mesh) {
+            staging.children.push(receiver, mask)
+            staging.overrideMaterial = mask.material
+          }
+          try {
+            daylight.visible = taskLight.visible = true
+            renderer.setRenderTarget(target)
+            renderer.render(staging, camera)
+          } finally {
+            renderer.setRenderTarget(previous)
+            daylight.visible = taskLight.visible = false
+            staging.overrideMaterial = null
+            target.dispose()
+          }
+          await yieldToBrowser()
+          const windowScene = new THREE.Scene()
+          for (const batch of shaderBatches(scene)) {
+            if (signal.aborted) return
+            staging.children.length = windowScene.children.length = 0
+            staging.children.push(daylight, taskLight, ...batch)
+            daylight.visible = taskLight.visible = true
+            const compiled = compileScene(renderer, staging, camera, () => signal.aborted)
+            daylight.visible = taskLight.visible = false
+            // Reselect cached programs for any window meshes still on screen.
+            windowScene.children.push(...batch.filter(visible))
+            if (windowScene.children.length) renderer.compile(windowScene, camera)
+            await Promise.all([compiled, yieldToBrowser()])
+          }
+        }
+        await Promise.all([compile(), upload()])
         if (signal.aborted) return
         study = "built"
         daylight.shadow.needsUpdate = true
@@ -1530,7 +1580,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       stopFrames()
       observer.disconnect()
       world?.dispose()
-      controls.removeEventListener("change", wake)
+      controls.removeEventListener("change", schedule)
       controls.dispose()
       controller.current = null
       carried?.putBack()

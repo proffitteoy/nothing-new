@@ -533,6 +533,7 @@ export async function buildShore(
       if (z > 810 && col > -half) indices.push(b - 1, a - 1, a, b - 1, a, b)
     }
   }
+  await pause?.()
   for (let i = 0; i < bottom.count; i++) {
     const bank = Math.abs((2 * (i % stride)) / RIVER_COLUMNS - 1)
     const z = -bottom.getY(i)
@@ -549,6 +550,7 @@ export async function buildShore(
   geometry.setIndex(indices)
   await pause?.()
   geometry.computeVertexNormals()
+  await pause?.()
   // Outside the pool the triangles span several metres. Intersect the
   // vertical through each root with the actual triangle, not the unmeshed
   // height function. Rows and the two ends of every section are ordered.

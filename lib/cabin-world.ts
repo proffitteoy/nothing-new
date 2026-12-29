@@ -1443,9 +1443,14 @@ export async function buildCabinWorld(
       collection.add(backHook, rightHook, liz, bloom, konataFigurine())
       details.add(deskBird, collection)
     }
+    // Let the live window paint between the three geometry builds.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    signal.throwIfAborted()
     const sideWall = model.getObjectByName("wall_left")
     const squirrel = sideWall && redSquirrel()
     if (squirrel) details.add(squirrel.animal)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    signal.throwIfAborted()
     // These apertures look across the near shore, away from the snowy range.
     const terrace =
       sideWall || deskWall
