@@ -201,7 +201,7 @@ export default function CabinSounds() {
         )
       ) {
         automatic.current = true
-        root.dispatchEvent(new CustomEvent("home-interact", { detail: "chime" }))
+        root.dispatchEvent(new CustomEvent("home-interact", { detail: "breeze" }))
         automatic.current = false
       }
       timer = window.setTimeout(breeze, 48000 + Math.random() * 46000)

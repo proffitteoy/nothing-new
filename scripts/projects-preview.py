@@ -353,6 +353,10 @@ def navigation_checks(browser):
                     expect(trigger).to_have_js_property('inert', False)
                     trigger.focus()
                     expect(trigger).to_be_focused()
+                    if entry == 'projects':
+                        # Focus must survive the first occlusion pass after returning from /about.
+                        expect(page.locator('[data-home-scene]')).to_have_attribute('data-home-surface', 'material', timeout=20000)
+                        expect(trigger).to_be_focused()
                     page.keyboard.press('Enter')
                 else:
                     trigger.locator('span').click()
@@ -809,6 +813,7 @@ def connection_checks(browser):
 
     for width, height, reduced in [(1920, 1080, False), (1648, 928, False), (1440, 900, False), (1366, 768, False), (1280, 800, False), (1024, 768, False), (700, 800, False), (844, 480, False), (1440, 900, True)]:
         context = browser.new_context(viewport={'width': width, 'height': height}, reduced_motion='reduce' if reduced else 'no-preference')
+        context.route('**/api/music?*', music_route)
         context.route(re.compile(r'.*/(?:anime/latest\.json|api/anime)$'), lambda route: route.fulfill(status=503, content_type='application/json', body='{}'))
         page = context.new_page()
         page.on('pageerror', lambda error: errors.append(str(error)))
@@ -954,6 +959,70 @@ def loading_checks(browser):
     def watch(page):
         page.on('pageerror', lambda error: errors.append(error.stack))
         page.on('console', lambda msg: errors.append(msg.text) if msg.type=='error' and re.search(r'WebGL|Shader Error|GL_INVALID|VALIDATE_STATUS',msg.text) else None)
+
+    # A fast 503 used to be forgotten between navigation prewarm and parsing.
+    context = browser.new_context(viewport={'width':1440, 'height':900})
+    attempts, prints = [], []
+    def unavailable(route):
+        attempts.append(route.request.url)
+        route.fulfill(status=503, body='unavailable')
+    model = '**/projects-room/study.glb'
+    context.route(model, unavailable)
+    page = context.new_page()
+    watch(page)
+    page.goto(args.url + '/projects', wait_until='domcontentloaded')
+    expect(page.locator('[data-room-status]')).to_have_attribute('data-room-status', 'error', timeout=20000)
+    assert len(attempts) == 1, attempts
+    context.unroute(model)
+    context.route('**/projects-room/wall-scrolls.webp', lambda route: prints.append(route))
+    page.get_by_role('button', name='进入 3D', exact=True).click()
+    canvas = page.locator('[data-world-canvas]')
+    expect(page.locator('[data-room-status]')).to_have_attribute('data-room-status', 'ready', timeout=12000)
+    assert prints, 'The optional scroll must start without holding the first draw'
+    for route in prints: route.continue_()
+    page.locator('[data-room-hotspot="rumor"]').click()
+    expect(page.get_by_role('dialog')).to_be_visible()
+    page.wait_for_timeout(400)
+    frames = canvas.get_attribute('data-render-frames')
+    mark = page.locator('header [data-rotor]')
+    rotation = mark.get_attribute('transform')
+    page.wait_for_timeout(600)
+    assert canvas.get_attribute('data-render-frames') == frames, 'Rendering behind the project detail'
+    assert mark.get_attribute('transform') == rotation, 'Hidden navigation kept animating'
+    page.keyboard.press('Escape')
+    expect(canvas).not_to_have_attribute('data-render-frames', frames)
+    expect(mark).not_to_have_attribute('transform', rotation)
+    results.append('study/single-download/manual-retry/nonblocking-artwork/detail-pause')
+    context.close()
+
+    context = browser.new_context(viewport={'width':1440, 'height':900})
+    context.add_init_script("localStorage.setItem('home-sounds','off')")
+    context.route('**/api/music?*', lambda route: route.fulfill(json=[]))
+    photos = []
+    context.route('**/home-window/studio-print.webp', lambda route: photos.append(route))
+    page = context.new_page()
+    watch(page)
+    page.goto(args.url, wait_until='domcontentloaded')
+    canvas = page.locator('[data-world-canvas]')
+    expect(canvas).to_have_attribute('data-home-artwork', 'ready', timeout=12000)
+    assert photos
+    for route in photos: route.continue_()
+    expect(page.locator('[data-home-photo]')).to_have_attribute('data-printed', '')
+    page.wait_for_timeout(9500)
+    frames = canvas.get_attribute('data-render-frames')
+    page.evaluate("""() => {
+        const root = document.getElementById('app-scroll-root')
+        root.addEventListener('home-sound', e => window.breeze = e.detail, {once: true})
+        root.dispatchEvent(new CustomEvent('home-interact', {detail: 'breeze'}))
+    }""")
+    assert page.evaluate("window.breeze") == 'chime'
+    page.wait_for_timeout(800)
+    assert canvas.get_attribute('data-render-frames') == frames, 'Idle window kept drawing'
+    page.mouse.move(550,420)
+    expect(canvas).not_to_have_attribute('data-render-frames', frames)
+    results.append('window/nonblocking-print/idle-sleep/pointer-resume')
+    context.close()
+
     # A reversal during the first study download should move immediately,
     # and a failed study must be recoverable without remounting the window.
     context = browser.new_context(viewport={'width':1440, 'height':900}, reduced_motion='reduce')
@@ -996,14 +1065,15 @@ def loading_checks(browser):
             pattern = '**/home-river/' + asset
             context.route(pattern, lambda route: held.append(route))
             page = context.new_page()
+            # Match both camera and sun. Loading can take several real seconds.
+            page.clock.set_fixed_time(camera_time)
             watch(page)
             page.goto(args.url + path, wait_until='domcontentloaded')
             canvas = page.locator('[data-world-canvas]')
-            request_outdoors(page)
+            with page.expect_request(pattern, timeout=10000):
+                request_outdoors(page)
             page.wait_for_function("document.documentElement.dataset.startupPhase==='ready'")
             page.wait_for_function("document.querySelector('[data-world-canvas]')?.dataset.riverState==='loading'")
-            page.wait_for_timeout(300)
-            assert held, 'Outdoor preload did not start'
             identity = canvas.element_handle()
             expect(page.locator('canvas[data-world-canvas]')).to_have_count(1)
             name = ('home' if path == '/' else 'projects') + ('-model' if asset == '*.glb' else '-texture')
@@ -1036,6 +1106,7 @@ def loading_checks(browser):
             page.mouse.move(1,1)
             page.wait_for_timeout(200)
             canvas.screenshot(path=str(before))
+            assert held, 'Outdoor preload did not start'
             context.unroute(pattern)
             for route in held: route.continue_()
             expect(canvas).to_have_attribute('data-river-state', 'ready', timeout=60000)
@@ -1078,19 +1149,18 @@ def loading_checks(browser):
 
     context = browser.new_context(viewport={'width':1440, 'height':900})
     held = []
+    context.route('**/api/music?*', music_route)
     context.route('**/home-river/*.glb', lambda route: held.append(route))
     page = context.new_page()
     watch(page)
     page.goto(args.url, wait_until='domcontentloaded')
-    request_outdoors(page)
-    page.wait_for_timeout(3000)
-    assert held
-    page.evaluate("document.querySelector('a[href=\"/about\"]').click()")
+    with page.expect_request('**/home-river/*.glb') as download:
+        request_outdoors(page)
+    with page.expect_event('requestfailed', predicate=lambda request: request == download.value, timeout=10000):
+        page.evaluate("document.querySelector('a[href=\"/about\"]').click()")
     page.wait_for_url(args.url+'/about')
-    for route in held: route.continue_()
-    page.wait_for_timeout(2000)
     expect(page.locator('[data-world-canvas]')).to_have_count(0)
-    results.append('late-outdoor-result-after-navigation/disposed')
+    results.append('outdoor-download/aborted-on-navigation')
     context.close()
 
     context = browser.new_context(viewport={'width':1440, 'height':900})

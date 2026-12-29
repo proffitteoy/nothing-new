@@ -516,7 +516,8 @@
   outline-color: #fff;
 }
 :global(body:has([data-home-project-track] dialog[open])) :is(.header[data-room], .mobile) {
-  visibility: hidden;
+  /* Take the animated mark out of the viewport while the dialog owns it. */
+  display: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .visualScope a,

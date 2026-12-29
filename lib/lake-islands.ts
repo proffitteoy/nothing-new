@@ -114,6 +114,7 @@ export async function lakeIslands(
   atlas: { value: THREE.Texture | null },
   light: OutdoorLight,
   depth: THREE.DataTexture,
+  cancelled: () => boolean,
 ) {
   const islands = new THREE.Group()
   islands.name = "lake-islands"
@@ -183,6 +184,7 @@ export async function lakeIslands(
   ]) {
     // Yield between headlands so the opening can continue to animate.
     await new Promise((resolve) => setTimeout(resolve, 0))
+    if (cancelled()) break
     const points: number[] = [],
       colors: number[] = [],
       faces: number[] = []

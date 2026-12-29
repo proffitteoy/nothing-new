@@ -954,10 +954,12 @@ export async function buildCabinWorld(
   scene: THREE.Scene,
   invalidate = () => {},
   options: {
-    isCancelled?: () => boolean
+    signal?: AbortSignal
     onInteract?: (target: "bird" | "water" | "chime") => void
   } = {},
 ) {
+  const signal = options.signal ?? new AbortController().signal
+  signal.throwIfAborted()
   let river: Awaited<ReturnType<typeof import("./river-world").buildRiverWorld>> | undefined
   let riverReady = false
   const world = new THREE.Group()
@@ -1120,19 +1122,19 @@ export async function buildCabinWorld(
   let reflectedAt = -Infinity
   lake.onBeforeRender = (...args) => {
     const camera = args[2]
-    const age = clock.value - reflectedAt
+    // Local light advances even when the animation clock is parked.
+    const now = performance.now()
     if (
       !lake.forceUpdate &&
       clock.value > 0 &&
-      age >= 0 &&
-      age < 0.125 &&
+      now - reflectedAt < 350 &&
       reflectedEye.distanceToSquared(camera.position) < 0.02 ** 2 &&
       reflectedLook.equals(camera.quaternion) &&
       reflectedProjection.equals(camera.projectionMatrix)
     )
       return
     reflect.apply(lake, args)
-    reflectedAt = clock.value
+    reflectedAt = now
     reflectedEye.copy(camera.position)
     reflectedLook.copy(camera.quaternion)
     reflectedProjection.copy(camera.projectionMatrix)
@@ -1263,7 +1265,6 @@ export async function buildCabinWorld(
     const printWidth = 2 * (photoPoint(left, top, photoDepth).x - centre.x)
     photo.position.copy(centre)
     photo.scale.set(printWidth, printWidth * 0.8, printWidth)
-    photo.updateMatrixWorld()
     const architecture: number[] = [],
       architectureIndices: number[] = []
     const section = [
@@ -1283,6 +1284,9 @@ export async function buildCabinWorld(
     // Keep both tail tips inside the jamb when a narrow viewport shrinks the opening.
     sillBird.scale.setScalar(0.001 * Math.min(1, opening[2].distanceTo(opening[3]) / 1.85))
     sillBird.rotation.x = -Math.atan2(opening[3].y - lip[3].y, opening[3].z - lip[3].z)
+    // Ink hit testing runs before renderer.render. All potential occluders
+    // (including the bell's millimetre-scale parts) need their world pose.
+    interior.updateMatrixWorld(true)
     for (let ring = 1; ring < section.length; ring++) {
       const a = section[ring - 1],
         b = section[ring]
@@ -1347,18 +1351,23 @@ export async function buildCabinWorld(
   ] as const
   const loader = new THREE.TextureLoader()
   async function loadPrint(url: string, ...prints: (typeof photo)[]) {
-    const map = await sceneTexture(loader, url).catch(() => null)
-    if (failed || !map) {
-      map?.dispose()
-      for (const print of prints) print.visible = false
-      return
-    }
+    // Optional prints must not hold a first draw or render as white cards.
+    for (const print of prints) print.visible = false
+    const map = await sceneTexture(loader, url, signal).catch(() => null)
+    if (!map) return
+    if (failed || signal.aborted) return map.dispose()
     map.colorSpace = THREE.SRGBColorSpace
     loaded.add(map)
-    for (const print of prints) print.material.map = map
+    for (const print of prints) {
+      print.material.map = map
+      print.material.needsUpdate = true
+      print.visible = true
+    }
+    if (prints.includes(photo)) ink?.refresh()
+    else invalidate()
   }
   async function loadTexture(uniform: { value: THREE.Texture | null }, file: string) {
-    const texture = await sceneTexture(loader, "/home-window/" + file)
+    const texture = await sceneTexture(loader, "/home-window/" + file, signal)
     if (failed) {
       texture.dispose()
       return
@@ -1508,11 +1517,11 @@ export async function buildCabinWorld(
       details.add(pane)
     }
     const animateDesk = perchMotion(deskBird, 1)
-    await Promise.all([
-      deskWall && loadPrint("/projects-room/wall-scrolls.webp", frieren, eightySix),
-      deskWall && loadPrint("/projects-room/shikishi.webp", liz, bloom),
-      terrace && loadTexture(homeUniforms.uCove, "wooded-cove.webp"),
-    ])
+    if (deskWall) {
+      void loadPrint("/projects-room/wall-scrolls.webp", frieren, eightySix)
+      void loadPrint("/projects-room/shikishi.webp", liz, bloom)
+    }
+    if (terrace) await loadTexture(homeUniforms.uCove, "wooded-cove.webp")
     function resize(w: number, h: number) {
       // Keep the cords below the fixed header and the side print in frame.
       const drop = THREE.MathUtils.clamp((800 - h) * 0.00065, 0, 0.21)
@@ -1548,16 +1557,19 @@ export async function buildCabinWorld(
     return { resize, update, deskWall }
   }
   try {
+    void loadPrint(STUDIO_PRINT, photo)
     await Promise.all([
-      loadPrint(STUDIO_PRINT, photo),
       // Start the downloads alongside the island mesh jobs, before compilation.
-      lakeIslands(homeUniforms.uWorldTime, homeUniforms.uBoughs, outdoor, depth).then((group) => {
-        islands = group
-        if (failed) disposeModel(group)
-        else world.add(group)
-      }),
+      lakeIslands(clock, homeUniforms.uBoughs, outdoor, depth, () => failed || signal.aborted).then(
+        (group) => {
+          islands = group
+          if (failed) disposeModel(group)
+          else world.add(group)
+        },
+      ),
       ...textures.map(([uniform, file]) => loadTexture(uniform, file)),
     ])
+    signal.throwIfAborted()
   } catch (error) {
     dispose()
     throw error
@@ -1723,19 +1735,23 @@ export async function buildCabinWorld(
     interact,
     async loadRiver(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
       if (failed || riverReady) return
-      const cancelled = () => failed || options.isCancelled?.() === true
+      const cancelled = () => failed || signal.aborted
       const { buildRiverWorld } = await import("./river-world")
       if (cancelled()) return
       try {
-        river = await buildRiverWorld(outside, lake, homeUniforms.uBoughs, cancelled)
+        river = await buildRiverWorld(outside, lake, homeUniforms.uBoughs, signal)
         if (cancelled()) return river.dispose()
         river.place(homeUniforms.uRiverEntry.value)
         await river.prepare(renderer, camera)
         if (cancelled()) return river.dispose()
         // Attach the corridor and its shader atomically after staging succeeds.
-        riverReady = true
-        resize(width, height)
+        // Extend just the water. Rebuilding the window here would also
+        // replace the geometry registered for picking and repaint the ink.
+        lake.geometry.dispose()
+        river.resizeWater(lake.geometry)
         river.activate()
+        riverReady = true
+        reflectedAt = -Infinity
         invalidate()
       } catch (error) {
         riverReady = false

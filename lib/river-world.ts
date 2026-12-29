@@ -9,7 +9,7 @@ import { woodland, valleySite, canopyShader, stoneShader, rockBelt, depositAt } 
 import { spectralParameterAt } from "./spectral-field"
 import { riverPool } from "./cabin-wildlife"
 import manifest from "../public/home-river/manifest.json"
-import { compileScene, riverModel, sceneTexture } from "./scene-preload"
+import { compileScene, loadRiverModel, sceneTexture } from "./scene-preload"
 
 // Follow the actual triangulated surface, including the two low delta
 // lobes. Soil moisture controls the succession from willow to alder to
@@ -111,7 +111,7 @@ export async function buildRiverWorld(
   outside: THREE.Group,
   water: Reflector,
   foliage: { value: THREE.Texture | null },
-  isCancelled = () => false,
+  signal: AbortSignal,
 ) {
   const resources = new Set<{ dispose: () => void }>()
   let closed = false
@@ -154,13 +154,13 @@ export async function buildRiverWorld(
   }
   const loader = new THREE.TextureLoader()
   const texture = async (name: string) => {
-    const image = own(await sceneTexture(loader, "/home-river/" + name))
+    const image = own(await sceneTexture(loader, "/home-river/" + name, signal))
     image.wrapS = image.wrapT = THREE.RepeatWrapping
     image.anisotropy = 2
     return image
   }
   const loadWorld = async () => {
-    const gltf = await riverModel.parse(isCancelled, (loader) => {
+    const gltf = await loadRiverModel(signal, (loader) => {
       performance.mark("river:decode")
       // The authoring GLB includes photographic PBR maps. Only the two
       // cutouts are used here. Skip decoding and uploading the others.
@@ -197,7 +197,7 @@ export async function buildRiverWorld(
       texture(manifest.textures.soilHeight),
     ])
     root = asset
-    if (isCancelled()) throw Error("River loading cancelled")
+    if (signal.aborted) throw Error("River loading cancelled")
     const template = root.getObjectByName("river-water-template") as THREE.Mesh
     const bed = root.getObjectByName("submerged-rock-bed") as THREE.Mesh
     if (!template || !bed) throw Error("River asset has no water corridor")
@@ -209,7 +209,7 @@ export async function buildRiverWorld(
       // A normal task lets the startup fade timer and input run between
       // chunks. Repeated boosted scheduler.yield continuations can starve it.
       await new Promise((resolve) => setTimeout(resolve, 0))
-      if (closed || isCancelled()) throw Error("River loading cancelled")
+      if (closed || signal.aborted) throw Error("River loading cancelled")
       lastYield = performance.now()
     }
     performance.mark("river:shore")
@@ -1003,14 +1003,14 @@ export async function buildRiverWorld(
         const staging = new THREE.Scene()
         staging.children.push(root!, water)
         const compile = async (reflected: boolean) => {
-          if (closed || isCancelled()) throw Error("River loading cancelled")
+          if (closed || signal.aborted) throw Error("River loading cancelled")
           const previous = renderer.getRenderTarget()
           root!.visible = true
           water.material = waterMaterial
           try {
             renderer.setRenderTarget(reflected ? water.getRenderTarget() : previous)
             // Restore the live scene before waiting for the GPU.
-            return compileScene(renderer, staging, camera, () => closed || isCancelled(), pause)
+            return compileScene(renderer, staging, camera, () => closed || signal.aborted, pause)
           } finally {
             renderer.setRenderTarget(previous)
             root!.visible = false
@@ -1026,7 +1026,7 @@ export async function buildRiverWorld(
         // terrain maps. Spread first use across frames while the cabin is live.
         for (const resource of resources) {
           if (!(resource instanceof THREE.Texture)) continue
-          if (closed || isCancelled() || renderer.getContext().isContextLost())
+          if (closed || signal.aborted || renderer.getContext().isContextLost())
             throw Error("River loading cancelled")
           renderer.initTexture(resource)
           await pause()
