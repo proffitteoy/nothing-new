@@ -62,6 +62,14 @@ test("the forecast changes at local midnight and favours short showers over long
       density = climate.weather.value.y
     }
   }
+  // The animation clock can be parked during the midnight change.
+  const wetMidnight = new Date(2000, 0, 7).getTime()
+  climate.update(wetMidnight - 1)
+  assert.equal(climate.weather.value.y, 0)
+  climate.update(wetMidnight + 3000)
+  assert.equal(climate.weather.value.y, 0.23 / 2)
+  climate.update(wetMidnight + 60000)
+  assert.equal(climate.weather.value.y, 0.23)
   clock.value = 0
   climate.update(new Date(2000, 0, 66).getTime())
   assert.equal(climate.precipitation.visible, false)

@@ -20,7 +20,6 @@ import {
   LAKE_LOADING_LIMIT,
   LAKE_SCREENS,
 } from "../lib/home-scene"
-import { roomModel, preloadRoomLight } from "../lib/scene-preload"
 import type { RoomTarget } from "../app/projects/projects"
 import {
   HomeProjectContext,
@@ -106,8 +105,6 @@ export default function HomeProjectNavigator({
   const syncStatus = useRef<() => void>(null)
   const requestRoom = useCallback(() => {
     if (roomRef.current === "loading" || roomRef.current === "ready") return
-    void roomModel.preload().catch(() => {})
-    void preloadRoomLight().catch(() => {})
     setRoomStatus("loading")
   }, [])
   const requestScene = useCallback(() => {
@@ -278,6 +275,7 @@ export default function HomeProjectNavigator({
     const oldOverflow = root.style.overflowY
     let motionFrame = 0,
       previousTime = 0
+    let publishedProgress: number | undefined
     const reduced = matchMedia("(prefers-reduced-motion: reduce)")
     let savedRiverProgress = Math.max(0, progress.current)
     let pendingScroll = 0
@@ -313,6 +311,27 @@ export default function HomeProjectNavigator({
       }
       updateLock()
     }
+    function publish(p: number) {
+      if (p === publishedProgress) return
+      publishedProgress = p
+      const stage: Stage =
+        p <= -0.999
+          ? "room"
+          : p >= 0.999
+            ? "landscape"
+            : Math.abs(p) < 0.002
+              ? "window"
+              : "transition"
+      root.dataset.homeProjectStage = stage
+      root.dataset.homeProjectProgress = p.toFixed(5)
+      root.dataset.homeProjectMode = modeRef.current
+      root.toggleAttribute("data-home-outdoor", p >= HOME_UI_END)
+      const outside = smooth(Math.abs(p) / HOME_UI_END)
+      root.style.setProperty("--home-navigation-opacity", String(1 - outside))
+      const controls = root.querySelector<HTMLElement>("[data-home-ui]")
+      if (controls && controls.inert !== (outside === 1)) controls.inert = outside === 1
+      root.dispatchEvent(new Event("home-project-frame"))
+    }
     const sync = (now = performance.now()) => {
       motionFrame = 0
       // A Link owns the next URL once clicked, including while its RSC response is pending.
@@ -339,39 +358,23 @@ export default function HomeProjectNavigator({
       previousTime = now
       // A checkpoint in the valley can be restored before the GLB arrives.
       const current = ready ? progress.current : Math.min(progress.current, LAKE_LOADING_LIMIT)
-      const p = blocked()
-        ? current
-        : reduced.matches
-          ? target
-          : dampWorldProgress(current, target, dt)
+      const locked = blocked()
+      const p = locked ? current : reduced.matches ? target : dampWorldProgress(current, target, dt)
       progress.current = p
-      const stage: Stage =
-        p <= -0.999
-          ? "room"
-          : p >= 0.999
-            ? "landscape"
-            : Math.abs(p) < 0.002
-              ? "window"
-              : "transition"
-      root.dataset.homeProjectStage = stage
-      root.dataset.homeProjectProgress = p.toFixed(5)
-      root.dataset.homeProjectMode = modeRef.current
-      root.toggleAttribute("data-home-outdoor", p >= HOME_UI_END)
-      const outside = smooth(Math.abs(p) / HOME_UI_END)
-      root.style.setProperty("--home-navigation-opacity", String(1 - outside))
-      const controls = root.querySelector<HTMLElement>("[data-home-ui]")
-      if (controls) controls.inert = outside === 1
-      root.dispatchEvent(new Event("home-project-frame"))
+      publish(p)
       if (
         p === target &&
         !savedRiverProgress &&
         location.pathname === currentPath.current &&
         automatic.current === null
-      )
-        history.replaceState(
-          { ...history.state, homeProjectCheckpoint: { path: location.pathname, progress: p } },
-          "",
-        )
+      ) {
+        const checkpoint = history.state?.homeProjectCheckpoint
+        if (checkpoint?.path !== location.pathname || checkpoint.progress !== p)
+          history.replaceState(
+            { ...history.state, homeProjectCheckpoint: { path: location.pathname, progress: p } },
+            "",
+          )
+      }
       const destination = p === -1 ? "/projects" : p > -0.999 ? "/" : currentPath.current
       if (
         destination !== currentPath.current &&
@@ -381,7 +384,7 @@ export default function HomeProjectNavigator({
         automatic.current = destination
         router.replace(destination, { scroll: false })
       }
-      if (p !== target && !blocked() && !document.hidden) motionFrame = requestAnimationFrame(sync)
+      if (p !== target && !locked && !document.hidden) motionFrame = requestAnimationFrame(sync)
       else previousTime = 0
     }
     const scroll = () => {
@@ -513,21 +516,25 @@ export default function HomeProjectNavigator({
         "data-home-music-dragging",
       ],
     })
-    root.addEventListener("toggle", updateLock, true)
-    root.addEventListener("scroll", scroll, { passive: true })
-    root.addEventListener("click", navigate)
-    root.addEventListener("wheel", wheel, { passive: false })
-    root.addEventListener("home-project-mode", updateLock)
+    const lifetime = new AbortController()
+    const { signal } = lifetime
+    root.addEventListener("toggle", updateLock, { capture: true, signal })
+    root.addEventListener("scroll", scroll, { passive: true, signal })
+    root.addEventListener("click", navigate, { signal })
+    root.addEventListener("wheel", wheel, { passive: false, signal })
+    root.addEventListener("home-project-mode", updateLock, { signal })
     syncStatus.current = statusChanged
-    root.addEventListener("home-river-ready", outdoorReady)
-    window.addEventListener("keydown", keyboard)
-    window.addEventListener("resize", resize)
-    window.addEventListener("site-startup-phase", updateLock)
-    document.addEventListener("visibilitychange", visibility)
+    root.addEventListener("home-river-ready", outdoorReady, { signal })
+    window.addEventListener("keydown", keyboard, { signal })
+    window.addEventListener("resize", resize, { signal })
+    window.addEventListener("site-startup-phase", updateLock, { signal })
+    document.addEventListener("visibilitychange", visibility, { signal })
     root.scrollTop = homeProjectScroll(progress.current, height.current)
     sync()
     updateLock()
     return () => {
+      lifetime.abort()
+      syncStatus.current = null
       observer.disconnect()
       cancelReturn()
       cancelAnimationFrame(motionFrame)
@@ -537,17 +544,6 @@ export default function HomeProjectNavigator({
       delete root.dataset.homeProjectProgress
       delete root.dataset.homeProjectMode
       root.removeAttribute("data-home-outdoor")
-      root.removeEventListener("toggle", updateLock, true)
-      root.removeEventListener("scroll", scroll)
-      root.removeEventListener("click", navigate)
-      root.removeEventListener("wheel", wheel)
-      root.removeEventListener("home-project-mode", updateLock)
-      syncStatus.current = null
-      root.removeEventListener("home-river-ready", outdoorReady)
-      window.removeEventListener("keydown", keyboard)
-      window.removeEventListener("resize", resize)
-      window.removeEventListener("site-startup-phase", updateLock)
-      document.removeEventListener("visibilitychange", visibility)
     }
   }, [active, router, cancelReturn, requestScene, requestRoom])
   const value = useMemo(

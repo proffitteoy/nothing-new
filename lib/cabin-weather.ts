@@ -147,11 +147,12 @@ export function cabinWeather(seconds: { value: number }) {
       if (today !== day) {
         day = today
         state = weatherForDay(today)
-        changedAt = seconds.value
+        // A sleeping scene may first draw well after local midnight.
+        changedAt = local.setHours(0, 0, 0, 0)
         from.copy(weather.value)
       }
-      if (seconds.value === 0 || seconds.value < changedAt) changedAt = -Infinity
-      const blend = THREE.MathUtils.smoothstep(seconds.value - changedAt, 0, 6)
+      if (seconds.value === 0) changedAt = -Infinity
+      const blend = THREE.MathUtils.smoothstep(now - changedAt, 0, 6000)
       weather.value.lerpVectors(from, levels[state], blend)
       precipitation.visible = seconds.value > 0 && weather.value.y + weather.value.z > 0
       return weatherNames[state]

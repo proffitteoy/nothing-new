@@ -93,6 +93,9 @@ export default function EulerBridgeMark({
     let visible = false
 
     function render(now: number) {
+      frame = requestAnimationFrame(render)
+      // At navbar size, do not rewrite all particle coordinates at display refresh rate.
+      if (previousTime !== undefined && now - previousTime < 1000 / 30 - 0.5) return
       if (previousTime !== undefined) elapsed += now - previousTime
       previousTime = now
       rotor!.setAttribute(
@@ -124,7 +127,6 @@ export default function EulerBridgeMark({
           }
         })
       }
-      frame = requestAnimationFrame(render)
     }
 
     function syncAnimation() {
@@ -136,12 +138,11 @@ export default function EulerBridgeMark({
         rotor!.setAttribute("transform", "rotate(0 50 50)")
       }
       for (const { group } of sections) {
-        group.querySelector("[data-particles]")!.setAttribute(
-          "visibility",
-          paused ? "hidden" : "visible",
-        )
+        group
+          .querySelector("[data-particles]")!
+          .setAttribute("visibility", paused ? "hidden" : "visible")
       }
-      if (!paused) frame = requestAnimationFrame(render)
+      if (!paused && document.hasFocus()) frame = requestAnimationFrame(render)
     }
 
     // Hidden mobile/desktop navigation instances should consume no animation frames.
@@ -156,12 +157,16 @@ export default function EulerBridgeMark({
     else visible = true
 
     motion.addEventListener("change", syncAnimation)
+    window.addEventListener("focus", syncAnimation)
+    window.addEventListener("blur", syncAnimation)
     document.addEventListener("visibilitychange", syncAnimation)
     syncAnimation()
     return () => {
       cancelAnimationFrame(frame)
       observer?.disconnect()
       motion.removeEventListener("change", syncAnimation)
+      window.removeEventListener("focus", syncAnimation)
+      window.removeEventListener("blur", syncAnimation)
       document.removeEventListener("visibilitychange", syncAnimation)
     }
   }, [compact, particleCount])
@@ -196,13 +201,7 @@ export default function EulerBridgeMark({
           </g>
         ))}
         {nodes.map((node, i) => (
-          <circle
-            key={i}
-            cx={node.x}
-            cy={node.y}
-            r={compact ? 4 : 3.1}
-            fill={node.color}
-          />
+          <circle key={i} cx={node.x} cy={node.y} r={compact ? 4 : 3.1} fill={node.color} />
         ))}
       </g>
     </svg>

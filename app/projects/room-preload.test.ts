@@ -3,9 +3,9 @@ import test from "node:test"
 import * as THREE from "three"
 import {
   compileScene,
-  roomModel,
-  riverModel,
-  preloadRoomLight,
+  loadRoomModel,
+  loadRiverModel,
+  loadRoomLight,
   sceneImageUrl,
   sceneTexture,
 } from "../../lib/scene-preload"
@@ -81,7 +81,24 @@ test("route cancellation stops the shader poll before disposed programs are quer
   assert.equal(polls, 1)
 })
 
-test("room prewarm shares compressed assets across visits and retries a failed download", async (t) => {
+test("leaving a scene retires its pending image and disposes any late texture", async (t) => {
+  const lifetime = new AbortController()
+  const loader = new THREE.TextureLoader()
+  const image = new THREE.Texture()
+  const dispose = t.mock.method(image, "dispose")
+  let finish!: (value: THREE.Texture) => void
+  t.mock.method(loader, "loadAsync", () => new Promise((resolve) => (finish = resolve)))
+  const url = "/home-window/late.webp"
+  const pending = sceneTexture(loader, url, lifetime.signal)
+  lifetime.abort()
+  await assert.rejects(pending, { name: "AbortError" })
+  assert.notEqual(sceneImageUrl(url), url)
+  finish(image)
+  await Promise.resolve()
+  assert.equal(dispose.mock.callCount(), 1)
+})
+
+test("room downloads share bytes and only retry a failed attempt on demand", async (t) => {
   let fail = true
   let calls = 0
   t.mock.method(globalThis, "fetch", async (_: string, options: RequestInit) => {
@@ -91,44 +108,68 @@ test("room prewarm shares compressed assets across visits and retries a failed d
     assert.equal(options.cache, "reload")
     return new Response(JSON.stringify({ asset: { version: "2.0" }, scenes: [{}] }))
   })
-  const failed = roomModel.preload()
-  assert.equal(roomModel.preload(), failed)
-  await assert.rejects(failed)
+  const visit = new AbortController()
+  await Promise.all([
+    assert.rejects(loadRoomModel(visit.signal), /unavailable/),
+    assert.rejects(loadRoomModel(visit.signal), /unavailable/),
+  ])
+  assert.equal(calls, 1)
   fail = false
-  await assert.rejects(roomModel.parse(() => false))
-  const pending = roomModel.preload()
-  assert.equal(roomModel.preload(), pending)
-  await assert.rejects(
-    roomModel.parse(() => true),
-    /cancelled/,
-  )
-  const first = await roomModel.parse(() => false)
-  const second = await roomModel.parse(() => false)
+  await assert.rejects(loadRoomModel(visit.signal))
+  const first = await loadRoomModel(visit.signal)
+  visit.abort()
+  await assert.rejects(loadRoomModel(visit.signal), { name: "AbortError" })
+  const second = await loadRoomModel(new AbortController().signal)
   assert.notEqual(first.scene, second.scene)
-  assert.equal(roomModel.preload(), pending)
   assert.equal(calls, 3, "retry bad bytes but share a successful download")
 })
 
-test("a failed river prefetch can retry without invalidating the room lighting", async (t) => {
-  const timeout = Object.getOwnPropertyDescriptor(AbortSignal, "timeout")!
-  Object.defineProperty(AbortSignal, "timeout", { value: undefined, configurable: true })
-  t.after(() => Object.defineProperty(AbortSignal, "timeout", timeout))
+test("a stalled or truncated studio light cannot poison the next visit", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] })
+  let calls = 0
+  t.mock.method(globalThis, "fetch", async (_: string, options: RequestInit) => {
+    calls++
+    if (calls === 1)
+      return new Promise((_, reject) => {
+        options.signal!.addEventListener("abort", () => reject(options.signal!.reason))
+      })
+    if (calls === 2) return new Response(new ArrayBuffer(20))
+    assert.equal(options.cache, "reload")
+    return new Response(new ArrayBuffer(384 * 512 * 2))
+  })
+  const visit = new AbortController()
+  const pending = loadRoomLight(visit.signal)
+  t.mock.timers.tick(3500)
+  await assert.rejects(pending, { name: "AbortError" })
+  assert.equal(await loadRoomLight(visit.signal), null)
+  const light = await loadRoomLight(visit.signal)
+  assert.ok(light)
+  visit.abort()
+  assert.equal(await loadRoomLight(new AbortController().signal), light)
+  assert.equal(calls, 3)
+})
+
+test("leaving during a river download lets the next visit start immediately", async (t) => {
   const calls: string[] = []
   t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
-    const river = url.startsWith("/home-river/")
+    assert.ok(url.startsWith("/home-river/"))
     assert.ok(options.signal instanceof AbortSignal)
-    if (river) assert.equal(options.priority, "low")
+    assert.equal(options.priority, "low")
     calls.push(url)
-    if (river && calls.length === 1) throw new Error("offline")
-    return new Response(new Uint8Array([1, 2]))
+    if (calls.length === 1)
+      return new Promise((_, reject) => {
+        options.signal!.addEventListener("abort", () => reject(options.signal!.reason))
+      })
+    return new Response(JSON.stringify({ asset: { version: "2.0" }, scenes: [{}] }))
   })
-  const river = riverModel.preload()
-  const light = preloadRoomLight()
-  assert.equal(riverModel.preload(), river)
-  await assert.rejects(river, /offline/)
-  await riverModel.preload()
-  assert.equal(await preloadRoomLight(), await light)
-  assert.equal(calls.length, 3)
-  assert.equal(calls[0], calls[2])
+  const first = new AbortController()
+  const river = loadRiverModel(first.signal)
+  first.abort()
+  const { signal } = new AbortController()
+  const next = loadRiverModel(signal)
+  await assert.rejects(river, { name: "AbortError" })
+  await next
+  await loadRiverModel(signal)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0], calls[1])
 })

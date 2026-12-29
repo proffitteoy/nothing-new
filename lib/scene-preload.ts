@@ -1,62 +1,80 @@
 import type * as THREE from "three"
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import manifest from "../public/home-river/manifest.json"
-import { requestTimeout } from "./request-timeout"
 
-async function download(url: string, priority: RequestPriority, timeout: number, reload = false) {
-  const response = await fetch(url, {
-    signal: requestTimeout(timeout),
-    priority,
-    cache: reload ? "reload" : "default",
-  })
-  if (!response.ok) throw new Error(`Scene asset unavailable: ${url}`)
-  return response.arrayBuffer()
-}
-
-// Share bytes, never decoded resources. A successful HTTP response can still
-// contain a truncated model. Only discard the attempt that failed to decode.
-function modelLoader(url: string, priority: RequestPriority) {
+// Only the current canvas owns in-flight work. Keep completed bytes across
+// visits, never the GLTF objects or a rejected/aborted download.
+function sceneAsset(url: string, priority: RequestPriority, timeout: number) {
   let pending: Promise<ArrayBuffer> | null = null
   let reload = false
-  function preload() {
-    pending ??= download(url, priority, 60000, reload).catch((error) => {
-      pending = null
-      throw error
+  function load(signal: AbortSignal) {
+    signal.throwIfAborted()
+    if (pending) return pending
+    const controller = new AbortController()
+    const cancel = () => {
+      if (pending === attempt) pending = null
+      controller.abort()
+    }
+    const timer = setTimeout(cancel, timeout)
+    signal.addEventListener("abort", cancel, { once: true })
+    const attempt: Promise<ArrayBuffer> = fetch(url, {
+      signal: controller.signal,
+      priority,
+      cache: reload ? "reload" : "default",
     })
-    return pending
+      .then((response) => {
+        if (!response.ok) throw Error(`Scene asset unavailable: ${url}`)
+        return response.arrayBuffer()
+      })
+      .catch((error) => {
+        if (pending === attempt) pending = null
+        throw error
+      })
+      .finally(() => {
+        clearTimeout(timer)
+        signal.removeEventListener("abort", cancel)
+      })
+    pending = attempt
+    return attempt
   }
-  async function parse(cancelled: () => boolean, configure?: (loader: GLTFLoader) => void) {
-    const attempt = preload()
+  function invalidate(attempt: Promise<ArrayBuffer>) {
+    if (pending !== attempt) return
+    pending = null
+    reload = true
+  }
+  return { load, invalidate }
+}
+
+function modelLoader(url: string, priority: RequestPriority) {
+  const asset = sceneAsset(url, priority, 60000)
+  return async (signal: AbortSignal, configure?: (loader: GLTFLoader) => void) => {
+    const attempt = asset.load(signal)
     const [bytes, { GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
       attempt,
       import("three/addons/loaders/GLTFLoader.js"),
       import("three/addons/libs/meshopt_decoder.module.js"),
     ])
-    if (cancelled()) throw Error("Model loading cancelled")
+    signal.throwIfAborted()
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
     configure?.(loader)
     try {
       return await loader.parseAsync(bytes, url.slice(0, url.lastIndexOf("/") + 1))
     } catch (error) {
-      if (pending === attempt) {
-        pending = null
-        reload = true
-      }
+      asset.invalidate(attempt)
       throw error
     }
   }
-  return { preload, parse }
 }
 
-export const roomModel = modelLoader("/projects-room/study.glb", "high")
-export const riverModel = modelLoader("/home-river/" + manifest.world, "low")
-let light: Promise<ArrayBuffer> | null = null
-export function preloadRoomLight() {
-  light ??= download("/projects-room/light-r184.bin", "auto", 3500).catch((error) => {
-    light = null
-    throw error
-  })
-  return light
+export const loadRoomModel = modelLoader("/projects-room/study.glb", "high")
+export const loadRiverModel = modelLoader("/home-river/" + manifest.world, "low")
+const roomLight = sceneAsset("/projects-room/light-r184.bin", "auto", 3500)
+export async function loadRoomLight(signal: AbortSignal) {
+  const attempt = roomLight.load(signal)
+  const bytes = await attempt
+  if (bytes.byteLength === 384 * 512 * 2) return bytes
+  roomLight.invalidate(attempt)
+  return null
 }
 
 // A scene can time out before its TextureLoader does. Let both the poster
@@ -68,25 +86,33 @@ export function sceneImageUrl(url: string, posterRetry = 0) {
   return retry ? `${url}?retry=${retry}` : url
 }
 
-export function sceneTexture(loader: THREE.TextureLoader, url: string) {
+export function sceneTexture(loader: THREE.TextureLoader, url: string, signal?: AbortSignal) {
+  signal?.throwIfAborted()
   const retry = textureRetries.get(url) ?? 0
   const pending = loader.loadAsync(sceneImageUrl(url))
   textureRetries.set(url, retry + 1)
   return new Promise<THREE.Texture>((resolve, reject) => {
-    let expired = false
-    const timeout = setTimeout(() => {
-      expired = true
-      reject(Error(`Scene texture timed out: ${url}`))
-    }, 15000)
+    let abandoned = false
+    const timeout = setTimeout(expire, 15000)
+    signal?.addEventListener("abort", expire, { once: true })
+    function stop() {
+      clearTimeout(timeout)
+      signal?.removeEventListener("abort", expire)
+    }
+    function expire() {
+      stop()
+      abandoned = true
+      reject(signal?.reason ?? Error(`Scene texture timed out: ${url}`))
+    }
     pending.then(
       (texture) => {
-        clearTimeout(timeout)
-        if (expired) return texture.dispose()
+        stop()
+        if (abandoned) return texture.dispose()
         if (textureRetries.get(url) === retry + 1) textureRetries.set(url, retry)
         resolve(texture)
       },
       (error) => {
-        clearTimeout(timeout)
+        stop()
         reject(error)
       },
     )
