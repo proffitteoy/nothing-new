@@ -119,6 +119,24 @@ export function sceneTexture(loader: THREE.TextureLoader, url: string, signal?: 
   })
 }
 
+// Submitting every shader at once can stall a live canvas even when linking
+// is asynchronous. The staging scene borrows the objects without reparenting.
+export function shaderBatches(root: THREE.Object3D) {
+  const batches: THREE.Object3D[][] = []
+  function collect(object: THREE.Object3D) {
+    // compile() already traverses children of a mesh in the batch.
+    if (!("material" in object)) {
+      for (const child of object.children) collect(child)
+      return
+    }
+    const batch = batches.at(-1)
+    if (!batch || batch.length === 16) batches.push([object])
+    else batch.push(object)
+  }
+  collect(root)
+  return batches
+}
+
 // Three's compileAsync keeps polling mutable material properties even after
 // dispose. Snapshot this pass synchronously and check cancellation before
 // touching its programs again, including after a route change.

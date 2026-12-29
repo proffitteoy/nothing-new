@@ -27,7 +27,7 @@ import {
 import * as THREE from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
 import { MeshBVH } from "three-mesh-bvh"
-import { compileScene, loadRoomModel, loadRoomLight } from "../../lib/scene-preload"
+import { compileScene, loadRoomModel, loadRoomLight, shaderBatches } from "../../lib/scene-preload"
 import { lifeObjects, projects, roomTargets, type RoomTarget } from "./projects"
 import { coffeeSteam, deskHit, findBooks, takeFromDesk, whiteboardInk, windowLights } from "./desk"
 import { bindBooks, bookshelf, dressArchive, subject } from "./books"
@@ -63,12 +63,53 @@ const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 
 async function prepareRoom(signal: AbortSignal) {
   const { scene: model } = await loadRoomModel(signal)
   try {
+    await yieldToBrowser()
     signal.throwIfAborted()
     clearRearWindow(model)
     return model
   } catch (error) {
     disposeModel(model)
     throw error
+  }
+}
+
+// The two 4K study atlases each expand to 64 MiB. Reserve their full storage,
+// then upload strips from the decoded bitmap while the window keeps drawing.
+async function uploadRoomTexture(
+  renderer: THREE.WebGLRenderer,
+  texture: THREE.Texture,
+  signal: AbortSignal,
+) {
+  const image = texture.image
+  if (
+    typeof ImageBitmap === "undefined" ||
+    !(image instanceof ImageBitmap) ||
+    image.width < 4096 ||
+    Math.max(image.width, image.height) > renderer.capabilities.maxTextureSize
+  ) {
+    renderer.initTexture(texture)
+    return
+  }
+  const source = new THREE.Texture(image)
+  const mipmaps = texture.generateMipmaps
+  try {
+    texture.source.dataReady = false
+    renderer.initTexture(texture)
+    texture.source.dataReady = true
+    for (let y = 0; y < image.height; y += 256) {
+      await yieldToBrowser()
+      signal.throwIfAborted()
+      const end = Math.min(y + 256, image.height)
+      const start = new THREE.Vector2(0, y)
+      const strip = new THREE.Box2(start, new THREE.Vector2(image.width, end))
+      // Generate the mip chain once, when the last strip is in place.
+      texture.generateMipmaps = mipmaps && end === image.height
+      renderer.copyTextureToTexture(source, texture, strip, start)
+    }
+  } finally {
+    texture.source.dataReady = true
+    texture.generateMipmaps = mipmaps
+    source.dispose()
   }
 }
 
@@ -375,7 +416,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       return null
     }
 
-    function visible(mesh: THREE.Mesh) {
+    function visible(mesh: THREE.Object3D) {
       for (let node: THREE.Object3D | null = mesh; node; node = node.parent)
         if (!node.visible) return false
       return true
@@ -1266,6 +1307,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           pmrem.dispose()
           lighting = environment.texture
         }
+        await yieldToBrowser()
+        if (signal.aborted) return
         await world.mountStudy(model)
         if (signal.aborted) return
         model.updateMatrixWorld(true)
@@ -1385,6 +1428,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             })
           }
         }
+        await yieldToBrowser()
+        if (signal.aborted) return
         scene.getObjectByName("anime-collection")?.traverse(register)
         for (const material of sourceMaterials) material.dispose()
         for (const id of roomTargets) {
@@ -1396,6 +1441,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           anchors.set(id, anchor)
         }
         if (library) {
+          await yieldToBrowser()
+          if (signal.aborted) return
           const bindings = bindBooks(library, books)
           if (bindings.material.map) bakedTextures.add(bindings.material.map)
           register(bindings)
@@ -1424,14 +1471,14 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         await yieldToBrowser()
         if (signal.aborted) return
         performance.mark("site:room-compile")
-        // Upload the maps while the shader compiler is working, not during
-        // the first visible frame. Don't re-upload the live fallback PMREM.
+        // Include the new window views before the first shadow pass.
+        const textures = [...bakedTextures, ...world.textures]
         const upload = async () => {
           await yieldToBrowser()
           let slice = performance.now()
-          for (const texture of bakedTextures) {
+          for (const texture of textures) {
             if (signal.aborted) return
-            renderer.initTexture(texture)
+            await uploadRoomTexture(renderer, texture, signal)
             if (performance.now() - slice > 6) {
               await yieldToBrowser()
               slice = performance.now()
@@ -1439,13 +1486,46 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
           }
         }
         if (bakedLight) renderer.initTexture(bakedLight)
-        // Compile against the study lights, then restore the visible window while linking.
-        scene.environment = lighting
-        daylight.visible = taskLight.visible = true
-        const compiled = compileScene(renderer, scene, camera, () => signal.aborted)
-        scene.environment = null
-        daylight.visible = taskLight.visible = false
-        await Promise.all([compiled, upload()])
+        const compile = async () => {
+          const staging = new THREE.Scene()
+          staging.environment = lighting
+          // compile() skips the depth and blur passes. Warm them with one
+          // receiver and the window mask before uploading all the geometry.
+          const target = new THREE.WebGLRenderTarget(1, 1)
+          const previous = renderer.getRenderTarget()
+          staging.children.push(daylight, taskLight)
+          const receiver = scene.getObjectByName("oak-plinth")
+          const mask = scene.getObjectByName("lake-window-mask")
+          if (receiver && mask instanceof THREE.Mesh) {
+            staging.children.push(receiver, mask)
+            staging.overrideMaterial = mask.material
+          }
+          try {
+            daylight.visible = taskLight.visible = true
+            renderer.setRenderTarget(target)
+            renderer.render(staging, camera)
+          } finally {
+            renderer.setRenderTarget(previous)
+            daylight.visible = taskLight.visible = false
+            staging.overrideMaterial = null
+            target.dispose()
+          }
+          await yieldToBrowser()
+          const windowScene = new THREE.Scene()
+          for (const batch of shaderBatches(scene)) {
+            if (signal.aborted) return
+            staging.children.length = windowScene.children.length = 0
+            staging.children.push(daylight, taskLight, ...batch)
+            daylight.visible = taskLight.visible = true
+            const compiled = compileScene(renderer, staging, camera, () => signal.aborted)
+            daylight.visible = taskLight.visible = false
+            // Reselect cached programs for any window meshes still on screen.
+            windowScene.children.push(...batch.filter(visible))
+            if (windowScene.children.length) renderer.compile(windowScene, camera)
+            await Promise.all([compiled, yieldToBrowser()])
+          }
+        }
+        await Promise.all([compile(), upload()])
         if (signal.aborted) return
         study = "built"
         daylight.shadow.needsUpdate = true
