@@ -288,7 +288,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       homeLook = new THREE.Vector2()
     const parallax = new THREE.Vector3()
     let visibleTime = 0
-    let idleTimer: ReturnType<typeof setTimeout> | undefined
+    let clockTimer: ReturnType<typeof setTimeout> | undefined
     let previousFree = false
     let returnStarted = 0
     const returnPosition = new THREE.Vector3()
@@ -306,7 +306,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     let sampleStart = 0,
       sampleFrames = 0,
       lastProgress = 0
-    let lastInteraction = performance.now()
     let highlighted: RoomTarget | null = null
     let paintedTarget: RoomTarget | null | undefined
     let mobile = false
@@ -359,17 +358,12 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
 
     function schedule() {
       if (frame || signal.aborted || windowPhase === "loading" || document.hidden) return
-      clearTimeout(idleTimer)
+      clearTimeout(clockTimer)
       frame = requestAnimationFrame(render)
     }
 
-    function wake() {
-      lastInteraction = performance.now()
-      schedule()
-    }
-
     function stopFrames() {
-      clearTimeout(idleTimer)
+      clearTimeout(clockTimer)
       cancelAnimationFrame(frame)
       frame = lastFrame = sampleStart = sampleFrames = 0
     }
@@ -507,7 +501,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       frame = 0
       if (signal.aborted || !world || windowPhase === "loading" || document.hidden) return
       if (navigationRef.current.progress.current < 0 && study !== "built") return
-      if (lastFrame && !isReduced() && now - lastFrame < 1000 / 60 - 0.5) {
+      if (lastFrame && !isReduced() && now - lastFrame < 1000 / 60 - 1) {
         schedule()
         return
       }
@@ -517,7 +511,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       const pixelRatio = targetPixelRatio()
       if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio)
       const narrative = navigationRef.current.mode !== "free"
-      const moved = controls.enabled && controls.update()
+      if (controls.enabled) controls.update()
       const progress = navigationRef.current.progress.current
       const moving = Math.abs(lastProgress - progress) > 0.00001
       if (narrative) {
@@ -712,7 +706,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       renderer.render(scene, view)
       if (windowPhase === "compiled") {
         windowPhase = "drawn"
-        lastInteraction = now
         canvas!.dataset.homeArtwork = "ready"
         latest.current.onReady()
       }
@@ -753,22 +746,16 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         }
       } else sampleStart = sampleFrames = 0
       lastProgress = progress
-      // A redraw (ink, clock, asset) is not user activity. Park the visible
-      // clock as well as the GPU so the next gesture cannot skip an animation.
-      const interacting = moved || returnStarted > 0 || (looking && !homeLook.equals(homePointer))
-      if (moving || interacting) lastInteraction = now
-      const idle = now - lastInteraction
-      if (latest.current.paused || pad.current?.open || !document.hasFocus()) {
+      // Water, weather and wildlife keep moving while the page is visible,
+      // even when the pointer leaves or another window has keyboard focus.
+      if (latest.current.paused || pad.current?.open) {
         lastFrame = 0
-      } else if (changing || interacting) {
+      } else if (changing || (!isReduced() && !carried)) {
         schedule()
-      } else if (isReduced() || carried || idle >= 8000) {
-        lastFrame = 0
-        idleTimer = setTimeout(schedule, 60000)
       } else {
-        const active = idle < 2000 || pose.hopping || pose.rippling || visibleTime - warmedAt < 4.6
-        const delay = active ? 50 : 160
-        idleTimer = setTimeout(schedule, Math.max(0, delay - (performance.now() - now)))
+        // Keep local lighting current in the still pose and during inspection.
+        lastFrame = 0
+        clockTimer = setTimeout(schedule, 60000)
       }
     }
 
@@ -797,7 +784,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       controls.enableZoom = free
       controls.enableDamping = !isReduced()
       canvas!.style.touchAction = mobile && !free ? "pan-y" : "none"
-      wake()
+      schedule()
     }
 
     function highlight(id: RoomTarget | null) {
@@ -933,7 +920,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         } else ink[action]()
         syncInk()
       }
-      wake()
+      schedule()
     }
     function take(mesh: THREE.Mesh, title: string, book?: (typeof books)[number]) {
       if (latest.current.paused) return
@@ -996,17 +983,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function play(event: Event) {
       const view = playableWorld()
       if (!view || !(event instanceof CustomEvent)) return
-      // A breeze can sound while the scene is asleep without restarting its frame loop.
-      const breeze = event.detail === "breeze"
-      if (breeze && !lastFrame) return playSound("chime")
-      const name: unknown = breeze ? "chime" : event.detail
+      const name: unknown = event.detail === "breeze" ? "chime" : event.detail
       const hit = name === "bird" || name === "chime" ? name : view.pick(camera)
       if (hit) {
         if (isReduced()) playSound(typeof hit === "string" ? hit : "water")
-        else {
-          view.interact(hit)
-          if (!breeze) wake()
-        }
+        else view.interact(hit)
       }
     }
     let pointerDown: {
@@ -1056,10 +1037,6 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function move(event: PointerEvent) {
       setPointer(event)
       homePointer.set(pointer.x, -pointer.y)
-      if (!isReduced()) {
-        lastInteraction = performance.now()
-        if (!lastFrame || Math.abs(navigationRef.current.progress.current) < 0.25) schedule()
-      }
       const view = playableWorld()
       if (pointerDown && pointerDown.id === event.pointerId) {
         if (pointerDown.gesture === "draw") {
@@ -1139,7 +1116,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         else if (item && item.action !== "draw") activateDesk(item.action)
       }
       finishGesture()
-      wake()
+      schedule()
     }
     function finishGesture() {
       if (pointerDown?.gesture === "draw") {
@@ -1157,17 +1134,11 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     }
     function leave() {
       homePointer.set(0, 0)
-      if (
-        !isReduced() &&
-        !homeLook.equals(homePointer) &&
-        Math.abs(navigationRef.current.progress.current) < 0.25
-      )
-        schedule()
       cancel()
     }
     function visibility() {
       stopFrames()
-      if (!document.hidden) wake()
+      if (!document.hidden) schedule()
     }
     function setRiverStatus(state: SceneStatus) {
       navigationRef.current.riverStatus.current = state
@@ -1242,14 +1213,13 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       lift: liftPen,
     }
     window.addEventListener("keydown", editBoard, { signal })
-    controls.addEventListener("change", wake)
+    controls.addEventListener("change", schedule)
     const scrollRoot = document.getElementById("app-scroll-root")
     scrollRoot?.addEventListener("home-project-frame", schedule, { signal })
     scrollRoot?.addEventListener("home-interact", play, { signal })
     scrollRoot?.addEventListener("home-river-request", startRiver, { signal })
     window.addEventListener("online", retryRiver, { signal })
-    window.addEventListener("site-startup-phase", wake, { signal })
-    window.addEventListener("focus", wake, { signal })
+    window.addEventListener("site-startup-phase", schedule, { signal })
     reduceMedia.addEventListener("change", update, { signal })
     canvas.addEventListener("pointerdown", down, { capture: true, signal })
     canvas.addEventListener("pointermove", move, { signal })
@@ -1530,7 +1500,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       stopFrames()
       observer.disconnect()
       world?.dispose()
-      controls.removeEventListener("change", wake)
+      controls.removeEventListener("change", schedule)
       controls.dispose()
       controller.current = null
       carried?.putBack()

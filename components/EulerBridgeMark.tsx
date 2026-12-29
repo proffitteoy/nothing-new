@@ -41,6 +41,10 @@ const nodes = [
 const durationMs = 4600
 const rotationDurationMs = 20000
 const trailSpan = 0.16
+// All marks use the same viewBox. Sample the fixed paths once across
+// desktop and mobile headers, including on return visits to the study.
+const segments = 64
+const curveSamples: DOMPoint[][] = []
 
 export default function EulerBridgeMark({
   size = 32,
@@ -69,9 +73,9 @@ export default function EulerBridgeMark({
         const sectionLength = path.getTotalLength()
         const offset = totalLength
         totalLength += sectionLength
-        const samples = Array.from({ length: 257 }, (_, i) =>
-          path.getPointAtLength((sectionLength * i) / 256),
-        )
+        const samples = (curveSamples[index] ??= Array.from({ length: segments + 1 }, (_, i) =>
+          path.getPointAtLength((sectionLength * i) / segments),
+        ))
         const color = curves[index].color
         const particles = Array.from(group.querySelectorAll("circle"), (node, particleIndex) => {
           const tail = particleIndex / (particleCount - 1)
@@ -112,9 +116,9 @@ export default function EulerBridgeMark({
             sections[sections.length - 1]
           const sample = Math.max(
             0,
-            Math.min(256, ((distance - section.offset) / section.length) * 256),
+            Math.min(segments, ((distance - section.offset) / section.length) * segments),
           )
-          const start = Math.min(255, Math.floor(sample))
+          const start = Math.min(segments - 1, Math.floor(sample))
           const weight = sample - start
           const a = section.samples[start]
           const b = section.samples[start + 1]
@@ -142,7 +146,7 @@ export default function EulerBridgeMark({
           .querySelector("[data-particles]")!
           .setAttribute("visibility", paused ? "hidden" : "visible")
       }
-      if (!paused && document.hasFocus()) frame = requestAnimationFrame(render)
+      if (!paused) frame = requestAnimationFrame(render)
     }
 
     // Hidden mobile/desktop navigation instances should consume no animation frames.
@@ -157,16 +161,12 @@ export default function EulerBridgeMark({
     else visible = true
 
     motion.addEventListener("change", syncAnimation)
-    window.addEventListener("focus", syncAnimation)
-    window.addEventListener("blur", syncAnimation)
     document.addEventListener("visibilitychange", syncAnimation)
     syncAnimation()
     return () => {
       cancelAnimationFrame(frame)
       observer?.disconnect()
       motion.removeEventListener("change", syncAnimation)
-      window.removeEventListener("focus", syncAnimation)
-      window.removeEventListener("blur", syncAnimation)
       document.removeEventListener("visibilitychange", syncAnimation)
     }
   }, [compact, particleCount])

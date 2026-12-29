@@ -980,11 +980,26 @@ def loading_checks(browser):
     expect(page.locator('[data-room-status]')).to_have_attribute('data-room-status', 'ready', timeout=12000)
     assert prints, 'The optional scroll must start without holding the first draw'
     for route in prints: route.continue_()
+    # A visible window may lose focus to another app without becoming hidden.
+    mark = page.locator('header [data-rotor]')
+    page.evaluate("""() => {
+        Object.defineProperty(document, 'hasFocus', {configurable: true, value: () => false})
+        window.dispatchEvent(new Event('blur'))
+    }""")
+    page.wait_for_timeout(400)
+    frames = canvas.get_attribute('data-render-frames')
+    rotation = mark.get_attribute('transform')
+    expect(canvas).not_to_have_attribute('data-render-frames', frames, timeout=1500)
+    expect(mark).not_to_have_attribute('transform', rotation, timeout=1500)
+    page.evaluate("""() => {
+        delete document.hasFocus
+        window.dispatchEvent(new Event('focus'))
+    }""")
+    results.append('study/visible-without-focus')
     page.locator('[data-room-hotspot="rumor"]').click()
     expect(page.get_by_role('dialog')).to_be_visible()
     page.wait_for_timeout(400)
     frames = canvas.get_attribute('data-render-frames')
-    mark = page.locator('header [data-rotor]')
     rotation = mark.get_attribute('transform')
     page.wait_for_timeout(600)
     assert canvas.get_attribute('data-render-frames') == frames, 'Rendering behind the project detail'
@@ -1008,19 +1023,32 @@ def loading_checks(browser):
     assert photos
     for route in photos: route.continue_()
     expect(page.locator('[data-home-photo]')).to_have_attribute('data-printed', '')
+    page.mouse.move(550,420)
+    page.mouse.move(-5,-5)
+    # Stay past the old eight-second cutoff without any events waking the scene.
     page.wait_for_timeout(9500)
     frames = canvas.get_attribute('data-render-frames')
+    page.wait_for_timeout(800)
+    assert int(canvas.get_attribute('data-render-frames')) - int(frames) >= 8, 'Visible window stalled after pointer leave'
     page.evaluate("""() => {
         const root = document.getElementById('app-scroll-root')
         root.addEventListener('home-sound', e => window.breeze = e.detail, {once: true})
         root.dispatchEvent(new CustomEvent('home-interact', {detail: 'breeze'}))
     }""")
     assert page.evaluate("window.breeze") == 'chime'
+    page.evaluate("""() => {
+        Object.defineProperty(document,'hidden',{configurable:true,value:true})
+        document.dispatchEvent(new Event('visibilitychange'))
+    }""")
+    frames = canvas.get_attribute('data-render-frames')
     page.wait_for_timeout(800)
-    assert canvas.get_attribute('data-render-frames') == frames, 'Idle window kept drawing'
-    page.mouse.move(550,420)
+    assert canvas.get_attribute('data-render-frames') == frames, 'Hidden page kept drawing'
+    page.evaluate("""() => {
+        delete document.hidden
+        document.dispatchEvent(new Event('visibilitychange'))
+    }""")
     expect(canvas).not_to_have_attribute('data-render-frames', frames)
-    results.append('window/nonblocking-print/idle-sleep/pointer-resume')
+    results.append('window/nonblocking-print/continuous-animation/hidden-pause/resume')
     context.close()
 
     # A reversal during the first study download should move immediately,
