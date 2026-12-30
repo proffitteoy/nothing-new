@@ -133,5 +133,10 @@
     "tsx": "^4.20.6",
     "typescript": "^5",
     "wrangler": "4.168.0"
+  },
+  "overrides": {
+    "glob": {
+      "minimatch": "11.0.25"
+    }
   }
 }
