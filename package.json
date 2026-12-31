@@ -74,7 +74,7 @@
     "hast-util-to-string": "^3.0.1",
     "highlight.js": "^11.11.1",
     "is-absolute-url": "^5.0.0",
-    "js-yaml": "^4.1.1",
+    "js-yaml": "^4.3.3",
     "katex": "^0.16.45",
     "lightningcss": "^1.30.2",
     "lucide-react": "^1.7.0",
@@ -136,7 +136,10 @@
   },
   "overrides": {
     "glob": {
-      "minimatch": "11.0.25"
+      "minimatch": "11.0.31"
+    },
+    "miniflare@5.20261123.1-beta": {
+      "ws": "8.23.4"
     }
   }
 }
