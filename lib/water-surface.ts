@@ -12,9 +12,8 @@ export const MAX_SPLASHES = 6
 export function waterSurface(shoal: THREE.DataTexture) {
   const field = () => new Float32Array(size * size)
   const depth = field(),
-    eta = field(),
-    fluxX = field(),
-    fluxZ = field()
+    eta = field()
+  const rowFlux = new Float32Array(size)
   let u = field(),
     v = field(),
     nextU = field(),
@@ -176,16 +175,30 @@ export function waterSurface(shoal: THREE.DataTexture) {
     )
   }
 
+  // Split first-order upwinding into centred transport and numerical
+  // diffusion. This keeps all neighbour reads at fixed offsets.
+  function upwind(speed: number, left: number, center: number, right: number) {
+    return 0.5 * (speed * (right - left) - Math.abs(speed) * (right + left - 2 * center))
+  }
+
+  // Equivalent to speed times the total depth on the upstream side.
+  function flow(speed: number, h: number, left: number, right: number) {
+    return speed * (h + 0.5 * (left + right)) + 0.5 * Math.abs(speed) * (left - right)
+  }
+
   function step(dt: number) {
     const ratio = dt / dx
     const viscosity = (0.004 * ratio) / dx
     const drag = 1 - 0.26 * dt
+    rowFlux.fill(0)
     for (let j = 1; j < size - 1; j++) {
       const z = (originZ + j + 0.5) * dx * scale - inlet
       const fall = (riverLevel(z + dx * scale) - riverLevel(z)) / scale
-      for (let i = j * size + 1; i < (j + 1) * size - 1; i++) {
+      let leftFlux = 0
+      for (let k = 1; k < size - 1; k++) {
+        const i = j * size + k
         if (!depth[i]) {
-          nextU[i] = nextV[i] = fluxX[i] = fluxZ[i] = 0
+          nextU[i] = nextV[i] = leftFlux = rowFlux[k] = 0
           continue
         }
         const r = i + 1,
@@ -196,10 +209,8 @@ export function waterSurface(shoal: THREE.DataTexture) {
         // and bed drag. A dry neighbour closes the shared face.
         const vz = 0.25 * (b + v[r] + v[i - size] + v[r - size])
         const vx = 0.25 * (a + u[t] + u[i - 1] + u[t - 1])
-        const advU =
-          Math.abs(a) * (a - u[a > 0 ? i - 1 : r]) + Math.abs(vz) * (a - u[vz > 0 ? i - size : t])
-        const advV =
-          Math.abs(b) * (b - v[b > 0 ? i - size : t]) + Math.abs(vx) * (b - v[vx > 0 ? i - 1 : r])
+        const advU = upwind(a, u[i - 1], a, u[r]) + upwind(vz, u[i - size], a, u[t])
+        const advV = upwind(b, v[i - size], b, v[t]) + upwind(vx, v[i - 1], b, v[r])
         const lapU = u[r] + u[i - 1] + u[t] + u[i - size] - 4 * a
         const lapV = v[r] + v[i - 1] + v[t] + v[i - size] - 4 * b
         const speedX = a * drag + viscosity * lapU - ratio * (advU + gravity * (eta[r] - eta[i]))
@@ -210,18 +221,18 @@ export function waterSurface(shoal: THREE.DataTexture) {
         const damping = sponge[i]
         nextU[i] = hx ? damping * Math.max(-1, Math.min(1, speedX)) : 0
         nextV[i] = hz ? damping * Math.max(-1, Math.min(1, speedZ)) : 0
-        fluxX[i] = nextU[i] * (hx + eta[nextU[i] > 0 ? i : r])
-        fluxZ[i] = nextV[i] * (hz + eta[nextV[i] > 0 ? i : t])
+        // Both faces read only this height and the two ahead of it. Consume
+        // incoming fluxes now, keeping just one row for the next sweep.
+        const fx = Math.fround(flow(nextU[i], hx, eta[i], eta[r]))
+        const fz = Math.fround(flow(nextV[i], hz, eta[i], eta[t]))
+        const out = fx - leftFlux + fz - rowFlux[k]
+        eta[i] = damping * Math.max(-0.08, Math.min(0.08, eta[i] - ratio * out))
+        leftFlux = fx
+        rowFlux[k] = fz
       }
     }
     ;[u, nextU] = [nextU, u]
     ;[v, nextV] = [nextV, v]
-    // Continuity uses each flux twice with opposite signs. Absorb outgoing
-    // waves at the artificial edges, reflect them at the real shoreline.
-    for (let i = size + 1; i < eta.length - size - 1; i++) {
-      const out = fluxX[i] - fluxX[i - 1] + fluxZ[i] - fluxZ[i - size]
-      eta[i] = sponge[i] * Math.max(-0.08, Math.min(0.08, eta[i] - ratio * out))
-    }
   }
 
   return {
