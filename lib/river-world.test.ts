@@ -9,6 +9,134 @@ import { buildIrises } from "./river-irises"
 import { streamBanks } from "./river-world"
 import { depositAt, valleySite } from "./valley"
 import { mallard, paddle, rainbowTrout, riverPool } from "./cabin-wildlife"
+import { waterSurface } from "./water-surface"
+
+test("surface waves propagate at shallow-water speed, decay and stop at a dry bar", () => {
+  const shoal = new THREE.DataTexture(new Uint8Array(4), 2, 2, THREE.RedFormat)
+  const eye = new THREE.Vector3(0, 2.5, 0)
+  const entry = new THREE.Vector3(0, 0, 80)
+  for (const barrier of [false, true]) {
+    const river = {
+      waterDepth: (x: number) => (barrier && Math.abs(x) < 0.28 ? 0 : 1),
+      wakes: [],
+      ripples: [],
+    }
+    // Subtract the identical wind field to isolate the effect of a single tap.
+    const calm = waterSurface(shoal),
+      hit = waterSurface(shoal)
+    const { surfaceMap, surfacePatch } = hit.uniforms
+    const { data, width } = surfaceMap.value.image
+    const reference = calm.uniforms.surfaceMap.value.image.data
+    assert.ok(data && reference)
+    let peak = 0
+    for (let frame = 1; frame <= 151; frame++) {
+      for (const water of [calm, hit]) water.update(frame / 60, eye, entry, 0, river)
+      if (frame === 1) hit.impact(-1, 11, 1.95)
+      if (![13, 61, 151].includes(frame)) continue
+      const patch = surfacePatch.value,
+        cell = 1 / (width * patch.z)
+      let energy = 0,
+        radius = 0,
+        across = 0
+      for (let i = 0; i < data.length; i += 4) {
+        const x = patch.x + (((i / 4) % width) + 0.5) * cell
+        const z = patch.y + (Math.floor(i / (4 * width)) + 0.5) * cell
+        const power = (data[i] - reference[i]) ** 2 + (data[i + 1] - reference[i + 1]) ** 2
+        energy += power
+        radius += power * Math.hypot(x + 1, z - 11)
+        if (x > 0.28) across += power
+      }
+      if (frame === 13) peak = energy
+      if (frame === 61 && !barrier) {
+        assert.ok(Math.abs(radius / energy - Math.sqrt(9.81 * 0.25)) < 0.25)
+        assert.ok(across > 0)
+      }
+      if (barrier) assert.equal(across, 0)
+      if (frame === 151) assert.ok(energy < 0.25 * peak)
+    }
+  }
+})
+
+test("a tap next to a narrow dry bar only pushes water on the connected side", () => {
+  const shoal = new THREE.DataTexture(new Uint8Array(4), 2, 2, THREE.RedFormat)
+  const eye = new THREE.Vector3(0, 2.5, 0)
+  const entry = new THREE.Vector3(0, 0, 80)
+  const river = { waterDepth: (x: number) => (Math.abs(x) < 0.14 ? 0 : 1), wakes: [], ripples: [] }
+  const still = waterSurface(shoal),
+    hit = waterSurface(shoal)
+  for (const water of [still, hit]) water.update(1 / 60, eye, entry, 0, river)
+  hit.impact(-0.21, 10.99, 1.95)
+  for (const water of [still, hit]) water.update(2 / 60, eye, entry, 0, river)
+  const { data, width } = hit.uniforms.surfaceMap.value.image
+  const reference = still.uniforms.surfaceMap.value.image.data
+  assert.ok(data && reference)
+  assert.ok(
+    data.some((v, i) => v !== reference[i]),
+    "the tap moves the near bank",
+  )
+  assert.ok(
+    data.every((v, i) => (i / 4) % width < width / 2 || v === reference[i]),
+    "far bank stays still",
+  )
+})
+
+test("surface steps agree across frame rates, including a fish crossing and a clock reset", () => {
+  const shoal = new THREE.DataTexture(new Uint8Array(4), 2, 2, THREE.RedFormat)
+  const eye = new THREE.Vector3(0, 2.5, 0)
+  const entry = new THREE.Vector3(0, 0, 80)
+  const run = (stride: number, fish: boolean) => {
+    const water = waterSurface(shoal)
+    const { surfaceMap, surfacePatch } = water.uniforms
+    const ring = new THREE.Vector3(0, -69, -1)
+    const river = { waterDepth: () => 1, wakes: [], ripples: fish ? [ring] : [] }
+    for (let frame = stride; frame <= 30; frame += stride) {
+      ring.z = frame / 60 - 0.24
+      water.update(frame / 60, eye, entry, 0.4, river)
+    }
+    const version = surfaceMap.value.version
+    water.update(0.5, eye, entry, 0.4, river)
+    assert.equal(surfaceMap.value.version, version)
+    assert.equal(surfacePatch.value.w, 1)
+    water.update(0, eye, entry, 0.4, river)
+    assert.equal(surfacePatch.value.w, 0)
+    return surfaceMap.value.image.data
+  }
+  const fast = run(1, true)
+  assert.deepEqual(run(2, true), fast)
+  assert.notDeepEqual(run(1, false), fast)
+})
+
+test("a skipped fish crossing is applied once on the first retained step", () => {
+  const shoal = new THREE.DataTexture(new Uint8Array(4), 2, 2, THREE.RedFormat)
+  const eye = new THREE.Vector3(0, 2.5, 0)
+  const entry = new THREE.Vector3(0, 0, 80)
+  const run = (crossing: number) => {
+    const water = waterSurface(shoal)
+    const ring = new THREE.Vector3(0, -69, -1)
+    const river = { waterDepth: () => 1, wakes: [], ripples: [ring] }
+    for (const frame of [228, 234, 235, 236]) {
+      ring.z = (frame - crossing) / 60
+      water.update(frame / 60, eye, entry, 0, river)
+    }
+    return water.uniforms.surfaceMap.value.image.data!
+  }
+  const quiet = run(300)
+  const delayed = run(229)
+  assert.ok(
+    delayed.some((v, i) => v !== quiet[i]),
+    "the crossing survives a 100 ms frame",
+  )
+  const retained = run(232)
+  assert.ok(
+    delayed.every((v, i) => v === retained[i]),
+    "one impulse on the first retained step",
+  )
+  const expired = run(10)
+  assert.ok(
+    expired.every((v, i) => v === quiet[i]),
+    "expired crossings stay silent",
+  )
+})
 
 test("drainage, sediment transport and bedrock vary through the basin", () => {
   assert.equal(valleySite(14, -43, -0.1, 0).plant, null)
