@@ -2,6 +2,7 @@
 node_modules
 /.next
 /public/quartz-assets
+/public/rss.xml
 tsconfig.tsbuildinfo
 .obsidian
 .quartz-cache

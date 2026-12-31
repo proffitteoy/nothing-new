@@ -22,6 +22,7 @@ import { GitHubFlavoredMarkdown } from "../transformers/gfm"
 import {
   NextContentArtifacts,
   buildNextImageUrl,
+  buildRss,
   getLegacyBlogAliases,
   getDescriptionHtml,
   getNoteRoute,
@@ -112,6 +113,15 @@ it("emits one public search index and resolves aliases, backlinks and paper link
     const article = manifest.artifacts["/chatter/随想"]
     const original = manifest.artifacts["/blog/math/原文"]
     assert.equal(manifest.aliases["/blog/旧名"], "/blog/math/原文")
+    const rss = await readFile("public/rss.xml", "utf8")
+    assert.ok(paths.includes(path.join("public", "rss.xml")))
+    assert.equal(rss.match(/<item>/g)?.length, 2)
+    for (const route of Object.keys(manifest.artifacts)) {
+      const url = new URL(route, "https://nothing-new.cn").href
+      assert.ok(rss.includes(`<link>${url}</link>`))
+      assert.ok(rss.includes(`<guid isPermaLink="true">${url}</guid>`))
+    }
+    assert.doesNotMatch(rss, /旧名|搜索正文|paperRefs|<pubDate>|Invalid Date/)
     assert.equal(article.hasPaperRefs, true)
     assert.equal(original.hasPaperRefs, false)
     const body = await read(path.join(".quartz-cache/next", article.file))
@@ -178,6 +188,41 @@ it("emits one public search index and resolves aliases, backlinks and paper link
     process.chdir(cwd)
     await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }
+})
+
+it("RSS preserves plain text in HTML readers, explicit publication dates and entire update batches", () => {
+  const note = {
+    section: "blog" as const,
+    route: "/blog/math/新文章",
+    title: "A & B < C 📝\u0000",
+    description: "x<y & <b>原文</b> ]]>",
+    dates: { published: "2026-01-01T00:00:00.000Z", modified: "2026-01-03T00:00:00.000Z" },
+  }
+  const batch = Array.from({ length: 30 }, (_, i) => ({
+    ...note,
+    route: "/chatter/" + i,
+    section: "chatter" as const,
+    title: "同批更新 " + i,
+    dates: { modified: "2026-01-02T00:00:00.000Z" },
+  }))
+  const older = { ...note, route: "/blog/old", dates: { created: "2025-01-01T00:00:00.000Z" } }
+  const rss = buildRss([older, ...batch, note])
+  assert.equal(rss, buildRss([note, ...batch.reverse(), older]))
+  assert.ok(
+    rss.includes(
+      '<atom:link href="https://nothing-new.cn/rss.xml" rel="self" type="application/rss+xml" />',
+    ),
+  )
+  assert.ok(rss.includes("<lastBuildDate>Sat, 03 Jan 2026 00:00:00 GMT</lastBuildDate>"))
+  const items = rss.split("<item>").slice(1)
+  assert.equal(items.length, 31)
+  assert.ok(items[0].includes("<title>A &amp; B &lt; C 📝</title>"))
+  assert.ok(items[0].includes("<pubDate>Thu, 01 Jan 2026 00:00:00 GMT</pubDate>"))
+  assert.ok(items[0].includes("<![CDATA[x&lt;y &amp; &lt;b&gt;原文&lt;/b&gt; ]]&gt;]]>"))
+  assert.ok(items[0].includes("<category>笔记</category>"))
+  assert.ok(items[1].includes("<category>杂谈</category>"))
+  assert.doesNotMatch(rss, /\/blog\/old/)
+  assert.doesNotMatch(buildRss([]), /<item>|<lastBuildDate>|Invalid Date/)
 })
 
 function mathPipeline() {

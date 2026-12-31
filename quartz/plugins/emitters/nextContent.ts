@@ -18,7 +18,9 @@ import type {
   NoteTreeNode,
   NoteTocEntry,
 } from "../../../lib/notes/types"
+import { siteConfig } from "../../../siteConfig"
 import type { BuildCtx } from "../../util/ctx"
+import { escapeHTML } from "../../util/escape"
 import { glob } from "../../util/glob"
 import {
   type FilePath,
@@ -400,6 +402,54 @@ async function writeJson(filePath: string, value: unknown) {
   await fs.promises.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8")
 }
 
+export function buildRss(
+  notes: readonly Pick<NoteArtifact, "route" | "section" | "title" | "description" | "dates">[],
+) {
+  // Keep XML 1.0 characters, including supplementary Unicode, even in truncated excerpts.
+  const xml = (text: string) =>
+    escapeHTML(text.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, ""))
+  const entries = notes
+    .map((note) => ({
+      note,
+      updated: note.dates.modified ?? note.dates.published ?? note.dates.created ?? "",
+    }))
+    .sort(
+      (a, b) =>
+        b.updated.localeCompare(a.updated) || a.note.route.localeCompare(b.note.route, "zh-CN"),
+    )
+  const latest = entries[0]?.updated
+  // Notes synced in a single commit can share a timestamp. Keep the entire last batch.
+  const limit = 30
+  const items = entries
+    .filter(({ updated }, i) => i < limit || updated === entries[limit - 1].updated)
+    .map(({ note, updated }) => {
+      const url = xml(new URL(note.route, siteConfig.url).href)
+      const published = note.dates.published ?? updated
+      // Readers interpret descriptions as HTML. Preserve literal inequalities and code as text.
+      return `    <item>
+      <title>${xml(note.title)}</title>
+      <link>${url}</link>
+      <guid isPermaLink="true">${url}</guid>
+      <category>${note.section === "blog" ? "笔记" : "杂谈"}</category>
+      ${published ? `<pubDate>${new Date(published).toUTCString()}</pubDate>` : ""}
+      <description><![CDATA[${xml(note.description)}]]></description>
+    </item>`
+    })
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>${xml(siteConfig.title)}</title>
+    <link>${xml(siteConfig.url)}/</link>
+    <atom:link href="${xml(new URL(siteConfig.rssPath, siteConfig.url).href)}" rel="self" type="application/rss+xml" />
+    <description>${xml(siteConfig.bio)}</description>
+    <language>zh-CN</language>
+    ${latest ? `<lastBuildDate>${new Date(latest).toUTCString()}</lastBuildDate>` : ""}
+${items.join("\n")}
+  </channel>
+</rss>
+`
+}
+
 async function copyContentAssets(ctx: BuildCtx) {
   const files = await glob("**", ctx.argv.directory, [
     "**/*.md",
@@ -502,6 +552,10 @@ export const NextContentArtifacts: QuartzEmitterPlugin = () => ({
       await writeJson(searchPath, searchRecords[section])
       yield searchPath as FilePath
     }
+
+    const rssPath = path.join("public", siteConfig.rssPath)
+    await fs.promises.writeFile(rssPath, buildRss(artifacts.filter((note) => note !== null)))
+    yield rssPath as FilePath
 
     const manifestPath = path.join(artifactRoot, "manifest.json")
     await writeJson(manifestPath, manifest)
