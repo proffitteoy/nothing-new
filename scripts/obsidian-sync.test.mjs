@@ -119,7 +119,7 @@ async function blogFixture(t) {
   return { cwd, env, git }
 }
 
-test("upload fast-forwards main, keeps feature work out and retries a failed push", async (t) => {
+test("upload targets main, retries pushes and merges only conflict-free changes", async (t) => {
   const { cwd, env, git } = await blogFixture(t)
   const remote = await syncFixture(t)
   const windows = process.platform === "win32"
@@ -179,19 +179,42 @@ test("upload fast-forwards main, keeps feature work out and retries a failed pus
   assert.equal(git("--git-dir", remote, "rev-parse", "main"), git("rev-parse", "main"))
   assert.equal(git("--git-dir", remote, "branch", "--format=%(refname:short)"), "main")
 
-  // The remote and local main have both advanced. Never merge or force-push.
+  // A merged feature on the remote must not block a local article revision.
   git("switch", "-qc", "remote-update")
-  git("commit", "-qm", "remote change", "--allow-empty")
+  await write("upstream.txt", "another upstream update")
+  git("commit", "-qam", "remote change")
   git("push", "-q", "origin", "remote-update:main")
   const remoteTip = git("rev-parse", "remote-update")
   git("switch", "-q", "main")
-  git("commit", "-qm", "local change", "--allow-empty")
+  await write("content/note.md", "article revision")
+  git("commit", "-qam", "local change")
   const localTip = git("rev-parse", "main")
-  await write("content/note.md", "keep this draft")
-  assert.equal(upload().status, 1)
-  assert.equal(git("rev-parse", "main"), localTip)
-  assert.equal(git("--git-dir", remote, "rev-parse", "main"), remoteTip)
-  assert.equal(git("diff", "--name-only"), "content/note.md")
+  const merged = upload()
+  assert.equal(merged.status, 0, merged.stderr)
+  assert.equal(git("log", "-1", "--format=%P"), `${localTip} ${remoteTip}`)
+  assert.equal(git("--git-dir", remote, "rev-parse", "main"), git("rev-parse", "main"))
+  assert.equal(git("show", "main:content/note.md"), "article revision")
+  assert.equal(git("show", "main:upstream.txt"), "another upstream update")
+
+  // A real conflict must not leave a merge in progress or touch unsaved drafts.
+  git("switch", "-qc", "remote-conflict")
+  await write("content/note.md", "remote version")
+  git("commit", "-qam", "remote edit")
+  git("push", "-q", "origin", "remote-conflict:main")
+  git("switch", "-q", "main")
+  await write("content/note.md", "local version")
+  git("commit", "-qam", "local edit")
+  const beforeConflict = git("rev-parse", "main")
+  await write("content/draft.md", "keep this draft")
+  execFileSync(process.execPath, ["scripts/blog-main.mjs"], { cwd, env, windowsHide: true })
+  const conflict = upload()
+  assert.equal(conflict.status, 1)
+  assert.match(conflict.stderr, /合并冲突[\s\S]*content\/note\.md/)
+  assert.equal(git("rev-parse", "main"), beforeConflict)
+  assert.equal(git("--git-dir", remote, "rev-parse", "main"), git("rev-parse", "remote-conflict"))
+  assert.equal(git("status", "--porcelain"), "?? content/draft.md")
+  assert.equal(await fs.readFile(path.join(cwd, "content/draft.md"), "utf8"), "keep this draft")
+  await assert.rejects(fs.access(path.join(cwd, ".git/MERGE_HEAD")), { code: "ENOENT" })
 })
 
 test(

@@ -30,9 +30,34 @@ try {
     git("switch", "main")
   }
 
-  // Local sync works offline. Upload always uses the freshly fetched main.
+  // Offline sync may fast-forward, but only upload should create a merge commit.
   if (upload || readGit("branch", "--remotes", "--list", "origin/main")) {
-    git("merge", "--ff-only", "--no-autostash", "refs/remotes/origin/main")
+    const remote = readGit("rev-parse", "refs/remotes/origin/main")
+    const [ahead, behind] = readGit("rev-list", "--left-right", "--count", `HEAD...${remote}`)
+      .split(/\s+/)
+      .map(Number)
+    if (behind && !ahead) {
+      git("merge", "--ff-only", "--no-autostash", remote)
+    } else if (behind && upload) {
+      // Check the exact commits without leaving conflict markers in the user's files.
+      try {
+        readGit(
+          "-c",
+          "core.quotePath=false",
+          "merge-tree",
+          "--write-tree",
+          "--name-only",
+          "--no-messages",
+          "HEAD",
+          remote,
+        )
+      } catch (error) {
+        if (error.status !== 1) throw error
+        const files = error.stdout.trimEnd().split(/\r?\n/).slice(1)
+        throw new Error(`本地和远端 main 有合并冲突，未合并或推送。\n${files.join("\n")}\n`)
+      }
+      git("merge", "--ff", "--no-edit", "--no-autostash", "-m", "合并远端 main 的更新", remote)
+    }
   }
 
   if (upload) {
