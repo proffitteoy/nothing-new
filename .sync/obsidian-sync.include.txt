@@ -203,3 +203,4 @@ ai/ManiMind/多agent阶段/阶段一/worker的POC实现.md
 ai/ManiMind/harness阶段/长期治理/从一次性修 Bug，转向可复用的工程治理机制.md
 ai/ManiMind/harness阶段/准备阶段/从多agent转向harness工程.md
 math/同调、上同调与障碍.md
+misc/在这温柔的月光下，在这漆黑的悬崖边.md
