@@ -30,7 +30,8 @@ import {
   redSquirrel,
   xuanling,
 } from "./cabin-wildlife"
-import { lakeIslands, lakeWaves, MAX_SPLASHES } from "./lake-islands"
+import { lakeIslands, lakeWaves } from "./lake-islands"
+import { waterSurface } from "./water-surface"
 import { aperture, cabinTerrace, coveProjection } from "./valley"
 
 export function disposeModel(root: THREE.Object3D, extraTextures: Iterable<THREE.Texture> = []) {
@@ -1096,8 +1097,11 @@ export async function buildCabinWorld(
         ${lakeWaves}
         void main() {
           if(waterPoint.z<2.6) discard;
-          vec2 gradient=waveSlope();
-          float glint=splashWaves(gradient);
+          float resolved;
+          vec2 gravitySlope;
+          vec2 gradient=waveSlope(resolved,gravitySlope);
+          gradient+=gravitySlope;
+          float glint=splashWaves(gradient,resolved);
           vec3 normal=normalize(vec3(-gradient.x,1.,-gradient.y));
           vec3 view=normalize(cameraPosition-waterPoint);
           float incidence=clamp(dot(normal,view),0.,1.);
@@ -1105,9 +1109,9 @@ export async function buildCabinWorld(
           float fresnel=.02037+.97963*pow(1.-incidence,5.);
           vec2 uv=reflectionUv.xy/reflectionUv.w;
           float distanceToEye=length(cameraPosition-waterPoint);
-          uv+=reflectionOffset(gradient,distanceToEye);
+          uv+=reflectionOffset(normal,view,distanceToEye);
           vec3 reflected=texture2D(tDiffuse,clamp(uv,vec2(.001),vec2(.999))).rgb;
-          vec3 water=waterColour(lakeLight(gradient),reflected,fresnel,glint,view,gradient);
+          vec3 water=waterColour(lakeLight(gradient),reflected,fresnel,glint,view,gradient,gravitySlope);
           gl_FragColor=linearToOutputTexel(vec4(water,1.));
         }`,
     },
@@ -1148,15 +1152,15 @@ export async function buildCabinWorld(
   depth.magFilter = depth.minFilter = THREE.LinearFilter
   depth.needsUpdate = true
   waterMaterial.uniforms.shoalDepth = { value: depth }
-  Object.assign(waterMaterial.uniforms, outdoor)
+  const surface = waterSurface(depth)
+  Object.assign(waterMaterial.uniforms, outdoor, surface.uniforms)
   const sunRay = new THREE.Vector3(),
     moonRay = new THREE.Vector3()
   waterMaterial.uniforms.sunRay = { value: sunRay }
   waterMaterial.uniforms.moonRay = { value: moonRay }
   waterMaterial.uniforms.uLandscapeBlend = homeUniforms.uLandscapeBlend
   waterMaterial.uniforms.islandScale = { value: 1 }
-  const splashes = Array.from({ length: MAX_SPLASHES }, () => new THREE.Vector4(0, 0, 0, 0))
-  waterMaterial.uniforms.splashes = { value: splashes }
+  const splashes = surface.uniforms.splashes.value
   // Keep the whole panorama on a fixed plane behind the valley. Only the lake
   // reaches a different distance when the viewport changes.
   const farZ = 10000 / LAKE_SCALE
@@ -1632,9 +1636,8 @@ export async function buildCabinWorld(
       greetedAt = now
     } else {
       // Fix the scale at impact so both distant and nearby rings are legible.
-      const drop = splashes.pop()!
       const radius = Math.max(0.42, hit.distance * 0.063) * (trail ? 0.64 : 1)
-      splashes.unshift(drop.set(hit.point.x, hit.point.z, now, radius))
+      surface.splash(hit.point.x, hit.point.z, now, radius, trail ? 0.84 : 1.95)
     }
     invalidate()
     // A drag can add many ripples, but only its first impact gets a sound.
@@ -1674,6 +1677,14 @@ export async function buildCabinWorld(
       viewBounds.max.set(1, 1, 1)
       lake.visible = viewBounds.applyMatrix4(inverseView).intersectsBox(lakeBounds)
     }
+    if (camera && lake.visible)
+      surface.update(
+        seconds,
+        camera.position,
+        entry,
+        climate.weather.value.y,
+        riverReady ? river : undefined,
+      )
     // The photographed interior is a one-sided wall assembly, like the shipped
     // room's wall cutaways. Cull its whole rear, including bevels, when the eye
     // is outside. While crossing the aperture the frame is out of view already;

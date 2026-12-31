@@ -230,6 +230,7 @@ export async function buildRiverWorld(
       contact,
       cast,
       barHeight,
+      waterDepth,
       marsh,
       banks,
     } = await buildShore(template, bed, pause)
@@ -674,13 +675,16 @@ export async function buildRiverWorld(
         float flow=sin(travel*1.8+2.8*sin(local.x*1.32+travel*.34)+1.2*sin(local.x*3.1+travel*.4));
         float riffle=sin(travel*5.2+3.*sin(local.x*1.86+travel*.69));
         float rapid=smoothstep(.35,.93,sin(local.z*.145+sin(local.x*.62)));
-        vec2 gradient=waveSlope();
+        float resolved;
+        vec2 gravitySlope;
+        vec2 gradient=waveSlope(resolved,gravitySlope);
         float detail=1.-smoothstep(.6,3.,fwidth(travel));
         vec2 rippled=texture2D(siltMap,local.xz*vec2(.09,.23)+vec2(seconds*.014,seconds*.11)).rg;
         gradient+=vRiverPart*(.009+.019*rapid)*detail*vec2(flow+riffle*.42,riffle-.24);
         gradient+=vRiverPart*.135*detail*(rippled-.46);
         gradient=mix(gradient,gradient*.6+.024*(current-.38)*vec2(1.,-.65),plain);
-        float glint=splashWaves(gradient);
+        gradient+=gravitySlope;
+        float glint=splashWaves(gradient,resolved);
         // Perturb the live reflection along both arms of each wake.
         float crest=0.;
         if(abs(local.z-1009.)<5.){
@@ -699,7 +703,7 @@ export async function buildRiverWorld(
               vec2 radial=local.xz-ripples[i].xy;
               float radius=length(radial);
               float front=radius-1.05*age;
-              float ring=exp(-8.*abs(front))*(1.-smoothstep(.04,1.65,age));
+              float ring=exp(-8.*abs(front))*(1.-smoothstep(.04,1.65,age))*(1.-.91*resolved);
               gradient+=.18*ring*sin(front*52.)*radial/max(radius,.01);
               crest+=ring*(.7+.6*cos(front*52.));
             }
@@ -709,13 +713,13 @@ export async function buildRiverWorld(
         vec3 view=normalize(cameraPosition-waterPoint);
         float fresnel=.02037+.97963*pow(1.-clamp(dot(normal,view),0.,1.),5.);
         vec2 uv=reflectionUv.xy/reflectionUv.w+
-          reflectionOffset(gradient,length(cameraPosition-waterPoint));
+          reflectionOffset(normal,view,length(cameraPosition-waterPoint));
         vec3 reflected=texture2D(tDiffuse,clamp(uv,vec2(.001),vec2(.999))).rgb;
         vec3 water=mix(lakeLight(gradient),
             mix(vec3(.008,.107,.143),vec3(.057,.241,.208),shoal),vRiverPart);
         float shallows=texture2D(siltMap,local.xz*vec2(.009,.005)).r;
         water=mix(water,mix(vec3(.014,.086,.147),vec3(.035,.215,.213),smoothstep(.18,.64,shallows)),plain);
-        vec3 color=waterColour(water,reflected,fresnel,glint,view,gradient);
+        vec3 color=waterColour(water,reflected,fresnel,glint,view,gradient,gravitySlope);
         float silver=smoothstep(.038,.069,gradient.y-.29*gradient.x)+.52*crest;
         color+=vec3(.055,.104,.17)*silver*plain*uTwilight.y*(1.-.82*uWeather.x);
         color=mix(color,outsideColour(vec3(.18,.38,.42)+.08*current),.65*smoothstep(1070.,1220.,local.z));
@@ -1066,6 +1070,9 @@ export async function buildRiverWorld(
         lastTrees.set(Infinity, Infinity, Infinity)
       },
       barHeight,
+      waterDepth,
+      wakes: pool.wakes,
+      ripples: pool.ripples,
       resizeWater(geometry: THREE.BufferGeometry) {
         // The lake ends exactly at the channel's first section. Only the
         // upstream vertices slope; no overlapping transparent water planes.

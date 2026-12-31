@@ -4,31 +4,42 @@ import { acceleratedRaycast, MeshBVH } from "three-mesh-bvh"
 import { LAKE_LEVEL } from "./world-camera"
 import { spectralParameterAt } from "./spectral-field"
 import { weatheredRock } from "./river-shore"
+import { MAX_SPLASHES } from "./water-surface"
 import { lakeMaterial, depositAt, valleySite, woodland, stoneShader } from "./valley"
+
+export { MAX_SPLASHES }
 
 // Both sides of the inlet use the same depth, gravity-wave phases and
 // ruffled surface so activating the river cannot restart the open lake.
-export const MAX_SPLASHES = 6
 export const lakeWaves = `
         uniform sampler2D shoalDepth;
+        uniform sampler2D surfaceMap;
+        uniform vec4 surfacePatch;
         uniform float islandScale;
         ${outdoorLight}
         uniform vec4 splashes[${MAX_SPLASHES}];
+        uniform float simulatedSplashes[${MAX_SPLASHES}];
+        float coverage(vec2 p){
+          vec2 d=abs((p-surfacePatch.xy)*surfacePatch.z-.5);
+          return surfacePatch.w*(1.-smoothstep(.34,.49,max(d.x,d.y)));
+        }
         // Newest first. Each impact stays in world space, even during a dive.
-        float splashWaves(inout vec2 gradient){
+        float splashWaves(inout vec2 gradient,float resolved){
           float glint=0.;
           // World-anchored rain rings fade before they become subpixel.
           if(uWeather.y>0. && distance(cameraPosition,waterPoint)<45.){
-            vec2 tile=waterPoint.xz*1.7;
+            mat2 turn=mat2(.8,.6,-.6,.8);
+            vec2 tile=turn*waterPoint.xz*1.7;
+            tile.x+=fract(sin(floor(tile.y)*37.1)*137.23);
             vec2 cell=floor(tile);
             vec2 seed=fract(sin(vec2(dot(cell,vec2(17.,71.)),dot(cell,vec2(61.,31.))))*4137.23);
-            vec2 offset=fract(tile)-.5-.45*(seed-.5);
+            vec2 offset=(fract(tile)-.5-.56*(seed-.5))*turn;
             float r=length(offset);
             float age=fract(seconds*(1.6+1.4*seed.x)+seed.y);
             float ring=exp(-85.*abs(r-.29*age))*(1.-age)*uWeather.y;
             ring*=1.-smoothstep(18.,45.,distance(cameraPosition,waterPoint));
             gradient+=.097*ring*offset/max(r,.01);
-            glint=.47*ring;
+            glint=.32*ring;
           }
           for(int i=0;i<${MAX_SPLASHES};i++){
             vec4 drop=splashes[i];
@@ -39,6 +50,8 @@ export const lakeWaves = `
             if(front>.14 || front<-.94) continue;
             float packet=smoothstep(-.94,0.,front)*(1.-smoothstep(0.,.14,front));
             packet*=smoothstep(0.,.075,age)*(1.-smoothstep(.12,2.1,age));
+            // Only hand off a ring if this patch still carries its impulse.
+            packet*=1.-simulatedSplashes[i]*min(resolved,coverage(drop.xy));
             vec2 radial=delta/max(r,.01);
             float phase=front*21.+.24*sin(7.*radial.x+4.*radial.y+age*3.);
             gradient+=.16*packet*sin(phase)*radial;
@@ -48,9 +61,8 @@ export const lakeWaves = `
           return glint;
         }
         // Small deep-water gravity waves: omega^2=g*k, metres and seconds.
-        vec2 slope(vec2 d,float wavelength,float amplitude) {
+        vec2 slope(vec2 pos,vec2 d,float wavelength,float amplitude) {
           float k=6.2831853/wavelength;
-          vec2 pos=waterPoint.xz;
           vec2 drift=vec2(sin(.38*pos.x+.19*pos.y+seconds*.4),cos(.43*pos.y-.27*pos.x-seconds*.25));
           // Short ripples refract through several adjacent wind patches.
           // Avoid coherent stripes stretching right across the lake.
@@ -60,12 +72,19 @@ export const lakeWaves = `
           float band=1.-smoothstep(.65,3.,fwidth(phase));
           return d*(amplitude*k*band*cos(phase+2.5*dot(d,drift)));
         }
-        vec2 waveSlope(){
+        vec2 waveSlope(out float resolved,out vec2 gravitySlope){
           vec2 p=waterPoint.xz;
+          resolved=coverage(p);
+          vec4 surface=texture2D(surfaceMap,(p-surfacePatch.xy)*surfacePatch.z);
+          surface=(surface*255.-128.)*resolved/vec4(512.,512.,128.,128.);
+          gravitySlope=surface.xy;
+          // Bend short crests through the local horizontal current.
+          p-=.26*surface.zw;
           float gust=.5+.27*cos(.092*p.x+.15*p.y-seconds*.47)+.23*sin(.42*p.y-.27*p.x+seconds*.64);
-          return slope(vec2(.36,.933),5.3,.011)+slope(vec2(-.27,.963),1.8,.005)
-            +(.46+1.84*gust)*(slope(vec2(-.53,.848),.72,.00164)+slope(vec2(.28,-.96),.31,.00085)
-            +slope(vec2(.84,-.543),.4,.00067)+slope(vec2(.14,.990),.18,.00052));
+          vec2 swell=slope(p,vec2(.36,.933),5.3,.011)+slope(p,vec2(-.27,.963),1.8,.005);
+          return (1.-.65*resolved)*swell
+            +(.46+1.84*gust)*(slope(p,vec2(-.53,.848),.72,.00164)+slope(p,vec2(.28,-.96),.31,.00085)
+            +slope(p,vec2(.84,-.543),.4,.00067)+slope(p,vec2(.14,.990),.18,.00052));
         }
         vec3 lakeLight(vec2 waves){
           vec2 p=waterPoint.xz;
@@ -81,8 +100,12 @@ export const lakeWaves = `
         }
         uniform vec3 sunRay,moonRay;
         uniform float uLandscapeBlend;
-        vec2 reflectionOffset(vec2 waves,float range){
-          return waves*vec2(.05,.26)/(1.+range*.006);
+        vec2 reflectionOffset(vec3 normal,vec3 view,float range){
+          // Project the departure from a flat mirror into the reflected
+          // camera's axes. Fade the deflection in the unresolved distance.
+          vec3 ray=reflect(-view,normal);
+          vec3 delta=mat3(viewMatrix)*(vec3(ray.x,-ray.y,ray.z)+view);
+          return -delta.xy*vec2(.14,.235)/(1.+range*.011);
         }
         // The horizontal spread is much smaller than the spread along the
         // sightline. Integrate the short, unresolved ripples into the lobe.
@@ -94,13 +117,20 @@ export const lakeWaves = `
           float streak=exp(-1080.*across*across-1250.*height*height);
           return (.064*lobe+.65*streak)*smoothstep(.5,.9,-dot(view.xz,source.xz));
         }
-        vec3 waterColour(vec3 water,vec3 reflected,float fresnel,float glint,vec3 view,vec2 waves){
+        vec3 waterColour(vec3 water,vec3 reflected,float fresnel,float glint,vec3 view,vec2 waves,vec2 gravitySlope){
           // The mirrored sky and trees already carry the time of day.
           vec3 colour=mix(outsideColour(water),reflected,fresnel);
           // Slivers of sky break across the lit faces of short wavelets.
           float ripple=dot(waves,vec2(-.29,.957));
           float crest=smoothstep(.047,.095,ripple)*(1.-fresnel)*smoothstep(4.,14.,distance(cameraPosition,waterPoint));
           colour+=outsideColour(vec3(.081,.119,.14))*crest*(1.-.75*uWeather.x);
+          // A steep advancing face catches sky even against a single-colour
+          // reflection. Its opposite flank reveals more of the dark bed.
+          float tilt=dot(view.xz,gravitySlope);
+          float facet=dot(waves,vec2(.32,-.947));
+          float sky=smoothstep(.023,.096,length(gravitySlope))*(.10+.9*exp(-2000.*(facet-.073)*(facet-.073)));
+          colour*=1.+clamp(2.6*tilt,-.25,.14)*(1.-fresnel);
+          colour+=outsideColour(vec3(.16,.24,.28))*sky*(1.-.68*uWeather.x);
           float clear=(1.-uWeather.x)*(1.-uLandscapeBlend)*uTwilight.z;
           if(clear*uTwilight.x>0.) colour+=vec3(1.27,.64,.235)*clear*uTwilight.x*glitter(sunRay,view,waves);
           if(clear*uTwilight.y>0.) colour+=vec3(.32,.52,.74)*clear*uTwilight.y*glitter(moonRay,view,waves);
