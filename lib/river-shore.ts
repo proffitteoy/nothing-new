@@ -330,6 +330,7 @@ export async function buildShore(
   }
   // Gravel fans project into the channel where it slows down on the inside
   // of a bend. The shoal continues under the water, intersecting the bed.
+  const wetSlope = 0.47
   const crossSection = [
     -5, -2.6, -1.2, -0.6, -0.22, 0, 0.22, 0.51, 0.92, 1.5, 2.3, 3.6, 5.5, 9, 16, 28, 50, 90, 165,
     340, 750,
@@ -369,7 +370,7 @@ export async function buildShore(
             13 * bell(mouth - (side > 0 ? 42 : 64), 17) * step(0, 24, mouth))
       const offset = positions.length / 3
       const height = (d: number) => {
-        const beach = d < 0 ? d * 0.47 : Math.min(0.78, d * (0.33 - 0.018 * shoal))
+        const beach = d < 0 ? d * wetSlope : Math.min(0.78, d * (0.33 - 0.018 * shoal))
         const headland =
           cape *
           (1 - Math.exp(-Math.max(d, 0) * 0.055)) *
@@ -446,13 +447,18 @@ export async function buildShore(
   // At the lake the last split spills around two reed-covered lobes. Keep
   // the central distributary and the side cuts on the original lake plane.
   const bankEnd = indices.length
-  const deltaCols = 180
-  for (let row = 0; row <= 184; row++) {
+  const deltaStart = positions.length / 3
+  const bankRows = deltaStart / (2 * crossSection.length)
+  const waterline = crossSection.indexOf(0)
+  const deltaCols = 180,
+    deltaRows = 184,
+    spacing = 0.45
+  for (let row = 0; row <= deltaRows; row++) {
     if (row % 32 === 0) await pause?.()
-    const z = (row - 184) * 0.45
+    const z = (row - deltaRows) * spacing
     const lakeward = -z
     for (let col = 0; col <= deltaCols; col++) {
-      const x = (col - deltaCols / 2) * 0.45
+      const x = (col - deltaCols / 2) * spacing
       const side = x < 0 ? -1 : 1
       const lobe = 7.6 + lakeward * (0.226 + 0.047 * side) + 1.36 * Math.sin(0.14 * lakeward + side)
       const spread = step(0, 25, lakeward) * (1 - step(48 + side * 9, 71 + side * 8, lakeward))
@@ -581,6 +587,42 @@ export async function buildShore(
     const slope = (grid.getY(i + 1) - grid.getY(i)) / (grid.getX(i + 1) - grid.getX(i))
     return y + (x - diagonal) * slope - riverLevel(z)
   }
+  // Positive below the waterline. The highest of the banks, bars and
+  // delta triangles determines whether a simulation cell is wet.
+  function waterDepth(x: number, z: number) {
+    if (z < -95) return Infinity
+    const stride = crossSection.length
+    let row = 0,
+      last = bankRows - 1
+    while (last - row > 1) {
+      const mid = (row + last) >> 1
+      if (grid.getZ(mid * stride) > z) last = mid
+      else row = mid
+    }
+    const t = (z - grid.getZ(row * stride)) / (grid.getZ(last * stride) - grid.getZ(row * stride))
+    const i = row * stride + waterline,
+      j = i + bankRows * stride
+    const left = THREE.MathUtils.lerp(grid.getX(i), grid.getX(i + stride), t)
+    const right = THREE.MathUtils.lerp(grid.getX(j), grid.getX(j + stride), t)
+    let depth = wetSlope * Math.min(x - left, right - x)
+    if (z >= 810) depth = Math.min(depth, -barHeight(x, z))
+    if (z <= 0 && z >= -deltaRows * spacing && Math.abs(x) <= (deltaCols / 2) * spacing) {
+      const col = x / spacing + deltaCols / 2,
+        row = z / spacing + deltaRows
+      const c = Math.min(Math.floor(col), deltaCols - 1),
+        r = Math.min(Math.floor(row), deltaRows - 1)
+      const u = col - c,
+        v = row - r
+      const a = deltaStart + r * (deltaCols + 1) + c
+      // The diagonal runs from (0,0) to (1,1), just as in the index buffer.
+      const y =
+        (1 - Math.max(u, v)) * grid.getY(a) +
+        Math.min(u, v) * grid.getY(a + deltaCols + 2) +
+        Math.abs(u - v) * grid.getY(a + (u > v ? 1 : deltaCols + 1))
+      depth = Math.min(depth, -y)
+    }
+    return depth
+  }
   const shore = new THREE.Mesh(geometry, bed.material)
   shore.name = "gravel-fans"
   shore.userData.riverMaterial = "terrain"
@@ -642,5 +684,17 @@ export async function buildShore(
     }
     updateInstances(pebbles, count, wear)
   }
-  return { shore, pebbles, showStones, headlands, outcrops, contact, cast, barHeight, marsh, banks }
+  return {
+    shore,
+    pebbles,
+    showStones,
+    headlands,
+    outcrops,
+    contact,
+    cast,
+    barHeight,
+    waterDepth,
+    marsh,
+    banks,
+  }
 }

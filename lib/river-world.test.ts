@@ -74,7 +74,9 @@ test("iris roots meet the triangulated bars and leave two open channels at the f
   template.rotation.x = -Math.PI / 2 - Math.atan(0.006)
   template.updateMatrix()
   const bed = new THREE.Mesh(geometry.clone())
-  const { shore, barHeight, marsh, banks } = await buildShore(template, bed)
+  const { shore, barHeight, waterDepth, marsh, banks } = await buildShore(template, bed)
+  assert.ok(waterDepth(-83, 70) > 0 && waterDepth(-60, 70) < 0)
+  assert.ok(waterDepth(-75, 1010) > 0 && waterDepth(-75, 1010) === -barHeight(-75, 1010))
   const water = geometry.getAttribute("position")
   const row = 252 * (RIVER_COLUMNS + 1)
   assert.ok(water.getX(row + RIVER_COLUMNS) - water.getX(row) > 250)
@@ -319,7 +321,17 @@ test("gravel fans meet the sloping water, expose dry ground and sit above a subm
   template.rotation.x = -Math.PI / 2 - Math.atan(0.006)
   template.updateMatrix()
   const bed = new THREE.Mesh(geometry.clone())
-  const { shore, pebbles, showStones, headlands, contact } = await buildShore(template, bed)
+  const { shore, pebbles, showStones, headlands, contact, waterDepth } = await buildShore(
+    template,
+    bed,
+  )
+  // Sample the two sides of the delta's triangle diagonal at the waterline.
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0))
+  for (const x of [12.72, 12.81, 29.47]) {
+    ray.ray.origin.set(x, 5, -46.59)
+    const { point } = ray.intersectObject(shore, false)[0]
+    assert.ok(Math.abs(waterDepth(x, point.z) + point.y) < 1e-5, "depth follows the triangle")
+  }
   const fractured = pebbles.geometry.getAttribute("position")
   const worn = pebbles.geometry.getAttribute("wornPosition")
   assert.equal(fractured.count, worn.count)
