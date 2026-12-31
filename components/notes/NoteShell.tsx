@@ -1,9 +1,10 @@
 import Image from "next/image"
 import Link from "next/link"
-import { CornerUpLeft, Hash, List } from "lucide-react"
+import { CornerUpLeft, Hash, List, Rss } from "lucide-react"
 
 import { getNoteManifest, noteNeighbors } from "@/lib/notes/server"
 import type { NoteArtifact } from "@/lib/notes/types"
+import { siteConfig } from "@/siteConfig"
 import PageTransition from "../PageTransition"
 import NoteExplorer from "./NoteExplorer"
 import ReadingTools, { NoteOutline } from "./ReadingTools"
@@ -88,6 +89,15 @@ export default async function NoteShell({ note }: { note: NoteArtifact }) {
                     </Link>
                   )}
                   <NoteDate dates={note.dates} />
+                  <a
+                    href={siteConfig.rssPath}
+                    type="application/rss+xml"
+                    title="订阅笔记和杂谈"
+                    className="inline-flex items-center gap-1 text-[var(--site-accent)] hover:underline"
+                  >
+                    <Rss size={14} aria-hidden />
+                    RSS 订阅
+                  </a>
                   {note.tags.length > 0 && (
                     <ul className="flex flex-wrap gap-x-3 gap-y-1" aria-label="笔记标签">
                       {note.tags.map((tag) => (
