@@ -4,6 +4,7 @@ import { riverLevel } from "./river-shore"
 const size = 128
 const dx = 0.14
 const gravity = 9.81
+export const MAX_SPLASHES = 6
 
 // Hydrostatic, depth-averaged Navier–Stokes on a staggered grid. The lake's
 // deep-water spectrum still supplies wavelengths shorter than a few cells.
@@ -23,6 +24,8 @@ export function waterSurface(shoal: THREE.DataTexture) {
   texture.magFilter = texture.minFilter = THREE.LinearFilter
   texture.needsUpdate = true
   const patch = new THREE.Vector4(0, 0, 0, 0)
+  const splashes = Array.from({ length: MAX_SPLASHES }, () => new THREE.Vector4(0, 0, 0, 0))
+  const simulatedSplashes = new Float32Array(MAX_SPLASHES)
   const sponge = field()
   for (let i = 0; i < sponge.length; i++) {
     const x = i % size,
@@ -52,7 +55,15 @@ export function waterSurface(shoal: THREE.DataTexture) {
     const reset =
       scale !== unit || inlet !== entry.z || Math.max(Math.abs(sx), Math.abs(sz)) >= size
     if (!reset && Math.max(Math.abs(sx), Math.abs(sz)) < 4) return
-    if (!reset) {
+    if (reset) simulatedSplashes.fill(0)
+    else {
+      // Only retained cells carry a tap. A later return to the same point
+      // must not mute the analytic ring after its impulse has left the grid.
+      for (let i = 0; i < splashes.length; i++) {
+        const x = splashes[i].x / cell - left
+        const z = splashes[i].y / cell - bottom
+        if (x < 1 || z < 1 || x >= size - 1 || z >= size - 1) simulatedSplashes[i] = 0
+      }
       const offset = sx + size * sz
       for (const a of [depth, eta, u, v]) a.copyWithin(Math.max(0, -offset), Math.max(0, offset))
     }
@@ -205,8 +216,19 @@ export function waterSurface(shoal: THREE.DataTexture) {
   }
 
   return {
-    uniforms: { surfaceMap: { value: texture }, surfacePatch: { value: patch } },
+    uniforms: {
+      surfaceMap: { value: texture },
+      surfacePatch: { value: patch },
+      splashes: { value: splashes },
+      simulatedSplashes: { value: simulatedSplashes },
+    },
     impact,
+    splash(x: number, z: number, seconds: number, radius: number, strength: number) {
+      const drop = splashes.pop()!
+      splashes.unshift(drop.set(x, z, seconds, radius))
+      simulatedSplashes.copyWithin(1, 0)
+      simulatedSplashes[0] = impact(x, z, strength) ? 1 : 0
+    },
     update(
       seconds: number,
       eye: THREE.Vector3,
@@ -221,6 +243,7 @@ export function waterSurface(shoal: THREE.DataTexture) {
       const now = Math.floor(seconds * 60 + 1e-7)
       if (!now || now < tick) {
         scale = patch.w = 0
+        simulatedSplashes.fill(0)
         tick = now
         return
       }

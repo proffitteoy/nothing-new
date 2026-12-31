@@ -138,6 +138,29 @@ test("a skipped fish crossing is applied once on the first retained step", () =>
   )
 })
 
+test("a splash falls back to its world-space ring when its wave grid is lost", () => {
+  const shoal = new THREE.DataTexture(new Uint8Array(4), 2, 2, THREE.RedFormat)
+  const water = waterSurface(shoal)
+  const eye = new THREE.Vector3(0, 2.5, 0)
+  const entry = new THREE.Vector3(0, 0, 1430)
+  const { splashes, simulatedSplashes } = water.uniforms
+  water.update(1, eye, entry, 0)
+  water.splash(0, 12, 1, 0.8, 1.95)
+  water.splash(0, 23, 1, 1.5, 1.95)
+  const active = () => Array.from(simulatedSplashes.value.slice(0, 2))
+  assert.deepEqual(active(), [0, 1])
+  water.update(1.1, eye.setZ(5), entry, 0)
+  assert.deepEqual(active(), [0, 1], "overlapping water remains simulated")
+  water.update(1.2, eye.setZ(12), entry, 0)
+  water.update(1.3, eye.setZ(0), entry, 0)
+  assert.deepEqual(active(), [0, 0], "entering the patch does not recreate the impulse")
+  water.splash(0, 14, 1.3, 0.9, 1.95)
+  assert.equal(simulatedSplashes.value[0], 1)
+  water.update(1.4, eye.setY(4.5), entry, 0)
+  assert.equal(simulatedSplashes.value[0], 0)
+  assert.deepEqual(splashes.value[0].toArray(), [0, 14, 1.3, 0.9])
+})
+
 test("drainage, sediment transport and bedrock vary through the basin", () => {
   assert.equal(valleySite(14, -43, -0.1, 0).plant, null)
   assert.equal(valleySite(14, -43, 0.21, 0.93).plant, null)
