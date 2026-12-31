@@ -161,6 +161,21 @@ test("a splash falls back to its world-space ring when its wave grid is lost", (
   assert.deepEqual(splashes.value[0].toArray(), [0, 14, 1.3, 0.9])
 })
 
+test("a newly attached river refreshes the bed even under a stationary camera", () => {
+  const shoal = new THREE.DataTexture(new Uint8Array(4), 2, 2, THREE.RedFormat)
+  const water = waterSurface(shoal)
+  const eye = new THREE.Vector3(0, 2.5, 0)
+  const entry = new THREE.Vector3(0, 0, 80)
+  const river = { waterDepth: (x: number) => (x < 0 ? 0 : 1), wakes: [], ripples: [] }
+  water.update(1, eye, entry, 0)
+  assert.equal(water.impact(-1, 11, 1), true)
+  water.update(2, eye, entry, 0, river)
+  assert.equal(water.impact(-1, 11, 1), false)
+  assert.equal(water.impact(1, 11, 1), true)
+  water.update(3, eye, entry.setX(2), 0, river)
+  assert.equal(water.impact(1, 11, 1), false)
+})
+
 test("drainage, sediment transport and bedrock vary through the basin", () => {
   assert.equal(valleySite(14, -43, -0.1, 0).plant, null)
   assert.equal(valleySite(14, -43, 0.21, 0.93).plant, null)

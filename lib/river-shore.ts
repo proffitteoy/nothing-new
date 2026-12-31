@@ -57,6 +57,7 @@ export function weatheredRock(seed: number, wear: number) {
 // The packed channel has 24 spans across each section. Use its actual edges
 // rather than a second approximation of the kilometre-long camera spline.
 export const RIVER_COLUMNS = 24
+export const RIVER_SHORE_START = -95
 const smooth = THREE.MathUtils.smoothstep
 // Positive z is upstream. The low-gradient outwash plain gives way to a
 // steeper fan, then the meltwater gorge. Keep the camera-side pool level.
@@ -399,7 +400,7 @@ export async function buildShore(
         if (side > 0) indices.push(b, a, b + 1, b + 1, a, a + 1)
         else indices.push(b, b + 1, a, b + 1, a + 1, a)
       }
-      if (z < -95 || z > 1130) continue
+      if (z < RIVER_SHORE_START || z > 1130) continue
       // Group the rushes in sheltered reaches. Interpolate on the actual
       // triangles between this section and the previous one.
       if (
@@ -590,7 +591,7 @@ export async function buildShore(
   // Positive below the waterline. The highest of the banks, bars and
   // delta triangles determines whether a simulation cell is wet.
   function waterDepth(x: number, z: number) {
-    if (z < -95) return Infinity
+    if (z < RIVER_SHORE_START) return Infinity
     const stride = crossSection.length
     let row = 0,
       last = bankRows - 1

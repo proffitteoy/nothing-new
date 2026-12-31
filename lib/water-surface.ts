@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import { riverLevel } from "./river-shore"
+import { RIVER_SHORE_START, riverLevel } from "./river-shore"
 
 const size = 128
 const dx = 0.14
@@ -37,14 +37,12 @@ export function waterSurface(shoal: THREE.DataTexture) {
     scale = 0,
     originX = 0,
     originZ = 0,
-    inlet = 0
+    inlet = 0,
+    inletX = 0
+  let bed: ((x: number, z: number) => number) | undefined
 
   // Shift by whole cells. A travelling camera must not carry water with it.
-  function place(
-    eye: THREE.Vector3,
-    entry: THREE.Vector3,
-    riverDepth?: (x: number, z: number) => number,
-  ) {
+  function place(eye: THREE.Vector3, entry: THREE.Vector3, riverDepth: typeof bed) {
     const height = eye.y - entry.y - riverLevel(eye.z - entry.z)
     const unit = 2 ** Math.round(Math.log2(Math.max(1, height / 2.25)))
     const cell = dx * unit
@@ -52,8 +50,16 @@ export function waterSurface(shoal: THREE.DataTexture) {
     const bottom = Math.round(eye.z / cell) + 18
     const sx = left - originX,
       sz = bottom - originZ
+    // Loading the river can change depths in existing cells at the mouth.
+    // Keep distant lake waves intact when the new bed is out of range.
+    const bedChanged =
+      (originZ + size) * cell > inlet + RIVER_SHORE_START &&
+      (bed !== riverDepth || inletX !== entry.x)
     const reset =
-      scale !== unit || inlet !== entry.z || Math.max(Math.abs(sx), Math.abs(sz)) >= size
+      bedChanged ||
+      scale !== unit ||
+      inlet !== entry.z ||
+      Math.max(Math.abs(sx), Math.abs(sz)) >= size
     if (!reset && Math.max(Math.abs(sx), Math.abs(sz)) < 4) return
     if (reset) simulatedSplashes.fill(0)
     else {
@@ -71,6 +77,8 @@ export function waterSurface(shoal: THREE.DataTexture) {
     originZ = bottom
     scale = unit
     inlet = entry.z
+    inletX = entry.x
+    bed = riverDepth
     pixels.fill(128)
     patch.set(left * cell, bottom * cell, 1 / (size * cell), reset ? 0 : patch.w)
     const islandScale = inlet / 1430
@@ -91,7 +99,8 @@ export function waterSurface(shoal: THREE.DataTexture) {
         let h = Infinity
         if (data && row >= 0 && row < rows && col >= 0 && col < width)
           h = 10 * islandScale * (1 - data[row * width + col] / 255)
-        if (riverDepth && z > inlet - 95) h = Math.min(h, riverDepth(x - entry.x, z - inlet))
+        if (riverDepth && z >= inlet + RIVER_SHORE_START)
+          h = Math.min(h, riverDepth(x - entry.x, z - inlet))
         // Only the mobile surface layer participates in short waves.
         depth[i] = h <= 0 ? 0 : Math.min(0.25, Math.max(0.09, h / scale))
       }
