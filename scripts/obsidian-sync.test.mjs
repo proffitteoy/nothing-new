@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { tmpdir } from "node:os"
-import { execFile } from "node:child_process"
+import { execFile, execFileSync, spawnSync } from "node:child_process"
 import { promisify } from "node:util"
 import { fileURLToPath } from "node:url"
 import { test } from "node:test"
@@ -98,13 +98,109 @@ test("revoking a managed PDF supersedes chatter preservation without removing ed
   assert.equal(await fs.readFile(note, "utf8"), "edited")
 })
 
+async function blogFixture(t) {
+  const cwd = await syncFixture(t)
+  const env = {
+    ...process.env,
+    GIT_ALLOW_PROTOCOL: "file",
+    GIT_AUTHOR_NAME: "Test",
+    GIT_AUTHOR_EMAIL: "test@example.test",
+    GIT_COMMITTER_NAME: "Test",
+    GIT_COMMITTER_EMAIL: "test@example.test",
+  }
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, env, encoding: "utf8", windowsHide: true }).trim()
+  git("init", "-q", "-b", "main")
+  await fs.mkdir(path.join(cwd, "scripts"))
+  await fs.copyFile(
+    path.join(root, "scripts/blog-main.mjs"),
+    path.join(cwd, "scripts/blog-main.mjs"),
+  )
+  return { cwd, env, git }
+}
+
+test("upload fast-forwards main, keeps feature work out and retries a failed push", async (t) => {
+  const { cwd, env, git } = await blogFixture(t)
+  const remote = await syncFixture(t)
+  const windows = process.platform === "win32"
+  const write = (name, value) => fs.writeFile(path.join(cwd, name), value, { mode: 0o755 })
+  if (windows) {
+    await fs.copyFile(path.join(root, "上传.bat"), path.join(cwd, "upload.bat"))
+    await write("gh.cmd", "@echo off\r\necho %TEST_LOGIN%\r\n")
+  } else {
+    env.PATH = cwd + path.delimiter + env.PATH
+    await write("gh", '#!/bin/sh\necho "$TEST_LOGIN"\n')
+  }
+  const upload = (login = "proffitteoy") =>
+    spawnSync(
+      windows ? "cmd.exe" : process.execPath,
+      windows ? ["/d", "/c", "upload.bat"] : ["scripts/blog-main.mjs", "--upload"],
+      {
+        cwd,
+        env: { ...env, TEST_LOGIN: login },
+        input: "更新文章 & 封面\n",
+        encoding: "utf8",
+        windowsHide: true,
+      },
+    )
+  git("init", "--bare", "-q", "-b", "main", remote)
+  git("remote", "add", "origin", remote)
+  git("add", ".")
+  git("commit", "-qm", "base")
+  git("switch", "-qc", "upstream")
+  await write("upstream.txt", "new")
+  git("add", ".")
+  git("commit", "-qm", "upstream")
+  git("push", "-q", "origin", "upstream:main")
+  git("switch", "-qc", "feature", "main")
+  await write("feature.txt", "code")
+  git("add", ".")
+  git("commit", "-qm", "feature")
+  const feature = git("rev-parse", "feature")
+
+  await fs.mkdir(path.join(cwd, "content"))
+  await write("content/note.md", "new article")
+  assert.equal(upload("wrong-account").status, 1)
+  assert.equal(git("branch", "--show-current"), "feature")
+  git("remote", "set-url", "--push", "origin", path.join(remote, "unavailable"))
+  const failed = upload()
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.equal(git("branch", "--show-current"), "main", failed.stderr)
+  assert.equal(git("rev-parse", "main^"), git("rev-parse", "upstream"))
+  assert.equal(git("--git-dir", remote, "rev-parse", "main"), git("rev-parse", "upstream"))
+  assert.equal(git("rev-parse", "feature"), feature)
+  assert.equal(git("status", "--porcelain"), "")
+  assert.equal(git("log", "-1", "--format=%s"), "更新文章 & 封面")
+  assert.equal(git("show", "main:content/note.md"), "new article")
+  assert.equal(git("ls-tree", "--name-only", "main", "feature.txt"), "")
+  git("remote", "set-url", "--push", "origin", remote)
+  const retry = upload()
+  assert.equal(retry.status, 0, retry.stderr)
+  assert.equal(git("--git-dir", remote, "rev-parse", "main"), git("rev-parse", "main"))
+  assert.equal(git("--git-dir", remote, "branch", "--format=%(refname:short)"), "main")
+
+  // The remote and local main have both advanced. Never merge or force-push.
+  git("switch", "-qc", "remote-update")
+  git("commit", "-qm", "remote change", "--allow-empty")
+  git("push", "-q", "origin", "remote-update:main")
+  const remoteTip = git("rev-parse", "remote-update")
+  git("switch", "-q", "main")
+  git("commit", "-qm", "local change", "--allow-empty")
+  const localTip = git("rev-parse", "main")
+  await write("content/note.md", "keep this draft")
+  assert.equal(upload().status, 1)
+  assert.equal(git("rev-parse", "main"), localTip)
+  assert.equal(git("--git-dir", remote, "rev-parse", "main"), remoteTip)
+  assert.equal(git("diff", "--name-only"), "content/note.md")
+})
+
 test(
   "Windows sync restores dependencies and runs both sources independently",
   {
     skip: process.platform !== "win32",
   },
   async (t) => {
-    const directory = await syncFixture(t)
+    const { cwd: directory, git } = await blogFixture(t)
     await fs.copyFile(path.join(root, "同步博客.bat"), path.join(directory, "sync.bat"))
     await fs.copyFile(path.join(root, "审阅未决笔记.bat"), path.join(directory, "review.bat"))
     await fs.writeFile(
@@ -128,10 +224,22 @@ test(
       return result.stdout.split(/\r?\n/).filter((line) => /^(ci|sync:)/.test(line))
     }
     const both = ["sync:obsidian", "sync:zotero"]
+    git("add", ".")
+    git("commit", "-qm", "base")
+    git("switch", "-qc", "feature")
+    const unrelated = path.join(directory, "work-in-progress.txt")
+    await fs.writeFile(unrelated, "unfinished")
+    assert.deepEqual(await run("sync", "branch"), [])
+    assert.equal(git("branch", "--show-current"), "feature")
+    assert.equal(await fs.readFile(unrelated, "utf8"), "unfinished")
+    await fs.unlink(unrelated)
     assert.deepEqual(await run("sync", "ci"), ["ci", "sync:zotero"])
+    assert.equal(git("branch", "--show-current"), "main")
     assert.deepEqual(await run("sync"), ["ci", ...both])
     assert.deepEqual(await run("sync"), both)
     for (const step of both) assert.deepEqual(await run("sync", step), both)
+    git("switch", "-q", "feature")
     assert.deepEqual(await run("review"), ["sync:obsidian:review"])
+    assert.equal(git("branch", "--show-current"), "main")
   },
 )
