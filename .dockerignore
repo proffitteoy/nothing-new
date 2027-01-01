@@ -5,6 +5,7 @@ node_modules
 .quartz-cache
 quartz/.quartz-cache
 public/quartz-assets
+public/rss.xml
 .git
 .github
 .worktrees

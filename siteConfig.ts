@@ -34,6 +34,8 @@ export function resolveNavigationHref(href: string, blogHref: string) {
 
 export const siteConfig = {
   // 1. 网站标题与博主信息
+  url: "https://nothing-new.cn",
+  rssPath: "/rss.xml",
   title: "阿的宝藏之地",
   faviconUrl: "/avatar.jpg",
   authorName: "阿",

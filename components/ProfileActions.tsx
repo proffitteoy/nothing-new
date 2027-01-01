@@ -46,6 +46,14 @@ export default function ProfileActions() {
       >
         GitHub
       </a>
+      <a
+        className={styles.action}
+        href={siteConfig.rssPath}
+        type="application/rss+xml"
+        title="订阅笔记和杂谈"
+      >
+        RSS
+      </a>
       {[
         ["邮箱", siteConfig.social.email],
         ["QQ号", siteConfig.social.qq],

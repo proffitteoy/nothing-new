@@ -14,7 +14,7 @@ import Navbar from "../components/Navbar"
 import MobileBackButton from "../components/MobileBackButton"
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://nothing-new.cn"),
+  metadataBase: new URL(siteConfig.url),
   title: siteConfig.title,
   description: siteConfig.bio,
   icons: {
@@ -28,6 +28,12 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html lang="zh-CN" className="h-full antialiased" suppressHydrationWarning>
       <head>
+        <link
+          rel="alternate"
+          type="application/rss+xml"
+          title={siteConfig.title}
+          href={new URL(siteConfig.rssPath, siteConfig.url).href}
+        />
         <style
           suppressHydrationWarning
           dangerouslySetInnerHTML={{

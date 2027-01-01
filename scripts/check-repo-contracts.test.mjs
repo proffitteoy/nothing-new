@@ -190,6 +190,7 @@ test("generated caches and audit output are not source guidance and must not be 
     ".wrangler/README.md",
     "quartz/.quartz-cache/README.md",
     "public/quartz-assets/README.md",
+    "public/rss.xml",
     ".audit/README.md",
     "tsconfig.tsbuildinfo",
   ]

@@ -9,11 +9,22 @@ const nextConfig: NextConfig = {
   // Site-owned images remain on the static/CDN path.
   // Workers Builds packages OpenNext after Next; both paths need standalone output.
   output: isCloudflareBuild || process.env.HOSTING_STANDALONE === "1" ? "standalone" : undefined,
+  async redirects() {
+    // Quartz used /index.xml before the site moved to Next.
+    return [{ source: "/index.xml", destination: "/rss.xml", permanent: true }]
+  },
   async rewrites() {
     return [{ source: "/avatar", destination: "/avatar.jpg" }]
   },
   async headers() {
     return [
+      {
+        source: "/rss.xml",
+        headers: [
+          { key: "Content-Type", value: "application/rss+xml; charset=utf-8" },
+          { key: "Cache-Control", value: "public, max-age=300, must-revalidate" },
+        ],
+      },
       {
         source: "/avatar",
         headers: [

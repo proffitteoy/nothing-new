@@ -43,6 +43,7 @@ export async function checkContracts(root = repository) {
     ".quartz-cache",
     "quartz/.quartz-cache",
     "public/quartz-assets",
+    "public/rss.xml",
     "tsconfig.tsbuildinfo",
     ".audit",
     ".worktrees",

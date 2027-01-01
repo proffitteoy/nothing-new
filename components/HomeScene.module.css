@@ -312,14 +312,11 @@
 }
 .contactPanel [role="group"] {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 0;
 }
-.contactPanel a {
-  grid-column: span 3;
-}
+.contactPanel a,
 .contactPanel button {
-  grid-column: span 2;
   padding-inline: 2px;
 }
 .windowSill {
