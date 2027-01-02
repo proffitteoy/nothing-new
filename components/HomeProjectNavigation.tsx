@@ -28,10 +28,6 @@ import {
   type SceneStatus,
 } from "./HomeProjectContext"
 
-const UnifiedScene = dynamic(
-  () => import("../app/projects/RoomScene").then((module) => module.UnifiedScene),
-  { ssr: false },
-)
 const RoomDetail = dynamic(
   () => import("../app/projects/ProjectsBoard").then((module) => module.RoomDetail),
   { ssr: false },
@@ -157,6 +153,26 @@ export default function HomeProjectNavigator({
     setRoomStatus("idle")
     setSceneStatus("error")
   }, [setFreeView])
+  // The opening already covers loading. Mount as soon as the chunk arrives
+  // without waiting for a second Suspense fallback to finish displaying.
+  const [UnifiedScene, setScene] = useState<
+    typeof import("../app/projects/RoomScene").UnifiedScene | null
+  >(null)
+  useEffect(() => {
+    if (sceneStatus !== "loading" || UnifiedScene) return
+    let cancelled = false
+    void import("../app/projects/RoomScene").then(
+      (module) => {
+        if (!cancelled) setScene(() => module.UnifiedScene)
+      },
+      () => {
+        if (!cancelled) failed()
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [sceneStatus, UnifiedScene, failed])
   useEffect(() => {
     if (sceneStatus !== "loading" && roomStatus !== "loading") return
     // Allow the study's 60 s download plus first draw. Hidden tabs suspend
@@ -600,7 +616,7 @@ export default function HomeProjectNavigator({
               isolation: "isolate",
             }}
           >
-            {(sceneStatus === "loading" || sceneStatus === "ready") && (
+            {UnifiedScene && (sceneStatus === "loading" || sceneStatus === "ready") && (
               <UnifiedScene
                 paused={!!preview}
                 onReady={ready}

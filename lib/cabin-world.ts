@@ -12,7 +12,13 @@ import {
   mountainEntry,
   lakeRoute,
 } from "./world-camera"
-import { HOME_LAKE, HOME_ROOM, STUDIO_PRINT, homeWindowProjection } from "./home-scene"
+import {
+  HOME_LAKE,
+  HOME_ROOM,
+  HOME_TEXTURES,
+  STUDIO_PRINT,
+  homeWindowProjection,
+} from "./home-scene"
 import {
   windowVertex,
   windowFragment,
@@ -21,7 +27,7 @@ import {
   moonCenter,
 } from "./home-window-shader"
 import { cabinWeather } from "./cabin-weather"
-import { sceneTexture } from "./scene-preload"
+import { sceneBitmap, sceneTexture } from "./scene-preload"
 import {
   dangoFamily,
   flights,
@@ -1345,15 +1351,13 @@ export async function buildCabinWorld(
     world.removeFromParent()
     disposeModel(world, loaded)
   }
-  const textures = [
-    [homeUniforms.uRoom, HOME_ROOM.image],
-    [homeUniforms.uClouds, "ambient-clouds.webp"],
-    [homeUniforms.uSkyRegion, "ambient-sky-region.png"],
-    [homeUniforms.uRoomLight, "ambient-room-light.png"],
-    [homeUniforms.uPanorama, HOME_LAKE.image],
-    [homeUniforms.uBoughs, "boughs.webp"],
-  ] as const
   const loader = new THREE.TextureLoader()
+  // Follow GLTFLoader's compatibility limits for bitmap orientation.
+  const browser = typeof navigator === "undefined" ? "" : navigator.userAgent
+  const bitmapSupported =
+    typeof createImageBitmap === "function" &&
+    Number(browser.match(/Version\/(\d+).*Safari/)?.[1] ?? Infinity) >= 17 &&
+    Number(browser.match(/Firefox\/(\d+)/)?.[1] ?? Infinity) >= 98
   async function loadPrint(url: string, ...prints: (typeof photo)[]) {
     // Optional prints must not hold a first draw or render as white cards.
     for (const print of prints) print.visible = false
@@ -1371,11 +1375,17 @@ export async function buildCabinWorld(
     else invalidate()
   }
   async function loadTexture(uniform: { value: THREE.Texture | null }, file: string) {
-    const texture = await sceneTexture(loader, "/home-window/" + file, signal)
+    const url = "/home-window/" + file
+    const source = bitmapSupported
+      ? await sceneBitmap(url, signal)
+      : await sceneTexture(loader, url, signal)
     if (failed) {
-      texture.dispose()
+      if ("close" in source) source.close()
+      else source.dispose()
       return
     }
+    const texture = "close" in source ? new THREE.Texture(source) : source
+    texture.needsUpdate = true
     texture.colorSpace = THREE.NoColorSpace
     const mipmaps = uniform === homeUniforms.uBoughs
     texture.minFilter = mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter
@@ -1576,7 +1586,7 @@ export async function buildCabinWorld(
           else world.add(group)
         },
       ),
-      ...textures.map(([uniform, file]) => loadTexture(uniform, file)),
+      ...HOME_TEXTURES.map(([key, file]) => loadTexture(homeUniforms[key], file)),
     ])
     signal.throwIfAborted()
   } catch (error) {

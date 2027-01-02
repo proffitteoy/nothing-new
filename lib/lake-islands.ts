@@ -151,7 +151,13 @@ export async function lakeIslands(
   islands.position.y = LAKE_LEVEL
   let seed = 806
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
-  const color = new THREE.Color()
+  const grass = new THREE.Color(0x64834d)
+  const earth = new THREE.Color(0x666f68)
+  const marble = new THREE.Color(0xa59f90)
+  const hornfels = new THREE.Color(0x566069)
+  const stone = new THREE.Color(0x828283)
+  const bounds = new THREE.Box3()
+  const entry = new THREE.Vector3()
   const ledges = Array.from({ length: 6 }, (_, i) => weatheredRock(3.61 * i, 0.04 + 0.075 * i))
   const point = new THREE.Vector3()
   const transform = new THREE.Matrix4(),
@@ -218,9 +224,9 @@ export async function lakeIslands(
     const points: number[] = [],
       colors: number[] = [],
       faces: number[] = []
-    const vertex = (x: number, y: number, z: number, tint: number, brightness: number) => {
+    const vertex = (x: number, y: number, z: number, tint: THREE.Color, brightness: number) => {
       points.push(x, y, z)
-      color.setHex(tint).multiplyScalar(brightness).toArray(colors, colors.length)
+      colors.push(tint.r * brightness, tint.g * brightness, tint.b * brightness)
     }
     const ground = (u: number, v: number) =>
       height *
@@ -239,7 +245,7 @@ export async function lakeIslands(
           v = (i / divisions - 0.5) * 2.4
         const y = ground(u, v),
           k = points.length / 3
-        vertex(rx * u, y, rz * v, y > height * 0.1 ? 0x64834d : 0x666f68, 0.18 + 0.86 * random())
+        vertex(rx * u, y, rz * v, y > height * 0.1 ? grass : earth, 0.18 + 0.86 * random())
         if (i && j) faces.push(k - divisions - 2, k - 1, k, k - divisions - 2, k, k - divisions - 1)
       }
     }
@@ -294,8 +300,7 @@ export async function lakeIslands(
       const footX = rx * lo * dx,
         footZ = rz * lo * dz
       const site = depositAt(east(footX, footZ), north(footX, footZ), 0)
-      const tint =
-        site.rock === "marble" ? 0xa59f90 : site.rock === "hornfels" ? 0x566069 : 0x828283
+      const tint = site.rock === "marble" ? marble : site.rock === "hornfels" ? hornfels : stone
       for (let j = 0; j < 4; j++) {
         const width = w * (j === 0 ? 1.13 : 0.19 + 0.65 * random())
         const depth = width * (0.5 + 0.48 * random())
@@ -421,9 +426,21 @@ export async function lakeIslands(
     geometry.computeVertexNormals()
     geometry.computeBoundingBox()
     const mesh = new THREE.Mesh(geometry, material)
-    // A pointer crossing an island needs only its first hit before the water.
-    geometry.boundsTree = new MeshBVH(geometry, { indirect: true, maxLeafSize: 24 })
-    mesh.raycast = acceleratedRaycast
+    // Only build a picking index when a ray can reach this island before
+    // the water. The world bounds change with the viewport's lake scale.
+    mesh.raycast = (caster, hits) => {
+      bounds.copy(geometry.boundingBox!).applyMatrix4(mesh.matrixWorld)
+      if (!bounds.containsPoint(caster.ray.origin)) {
+        if (
+          !caster.ray.intersectBox(bounds, entry) ||
+          entry.distanceTo(caster.ray.origin) > caster.far
+        )
+          return
+      }
+      geometry.boundsTree = new MeshBVH(geometry, { indirect: true, maxLeafSize: 24 })
+      mesh.raycast = acceleratedRaycast
+      mesh.raycast(caster, hits)
+    }
     mesh.position.set(cx, 0, cz)
     mesh.rotation.y = rotation
     mesh.add(grove.build(rx))

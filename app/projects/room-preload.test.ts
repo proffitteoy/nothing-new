@@ -10,6 +10,36 @@ import {
   sceneTexture,
 } from "../../lib/scene-preload"
 
+test("a bitmap stays cancellable during decode and a failed decode can be retried", async (t) => {
+  const src = "/home-window/decode.webp"
+  const lifetime = new AbortController()
+  const loader = new THREE.Loader<ImageBitmap>()
+  const abort = t.mock.method(loader, "abort")
+  const close = t.mock.fn()
+  let finish!: (image: ImageBitmap) => void
+  const load = t.mock.method(
+    loader,
+    "loadAsync",
+    () => new Promise((resolve) => (finish = resolve)),
+  )
+  const pending = sceneTexture(loader, src, lifetime.signal)
+  lifetime.abort()
+  await assert.rejects(pending, { name: "AbortError" })
+  assert.equal(abort.mock.callCount(), 1)
+  load.mock.mockImplementation(() => Promise.reject(Error("corrupt pixels")))
+  await assert.rejects(sceneTexture(loader, src), /corrupt pixels/)
+  assert.equal(sceneImageUrl(src), src + "?retry=2")
+  const closeReplacement = t.mock.fn()
+  const replacement = { close: closeReplacement } as unknown as ImageBitmap
+  load.mock.mockImplementation(() => Promise.resolve(replacement))
+  assert.equal(await sceneTexture(loader, src), replacement)
+  finish({ close } as unknown as ImageBitmap)
+  await Promise.resolve()
+  assert.equal(close.mock.callCount(), 1)
+  assert.equal(closeReplacement.mock.callCount(), 0)
+  assert.equal(sceneImageUrl(src), src + "?retry=2")
+})
+
 test("a stalled texture fails in finite time and releases the late resource", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] })
   let finish!: (texture: THREE.Texture) => void

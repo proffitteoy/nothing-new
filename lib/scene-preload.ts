@@ -86,12 +86,43 @@ export function sceneImageUrl(url: string, posterRetry = 0) {
   return retry ? `${url}?retry=${retry}` : url
 }
 
-export function sceneTexture(loader: THREE.TextureLoader, url: string, signal?: AbortSignal) {
+// Decode while the island meshes are being built. Chromium can reject
+// response.blob() when a fetch joins an unfinished preload.
+export function sceneBitmap(url: string, signal: AbortSignal) {
+  const controller = new AbortController()
+  return sceneTexture(
+    {
+      abort: () => controller.abort(),
+      async loadAsync(src) {
+        const response = await fetch(src, { signal: controller.signal })
+        if (!response.ok) throw Error(`Scene texture unavailable: ${src}`)
+        const bytes = await response.arrayBuffer()
+        controller.signal.throwIfAborted()
+        return createImageBitmap(
+          new Blob([bytes], { type: response.headers.get("content-type") ?? "" }),
+          {
+            imageOrientation: "flipY",
+            premultiplyAlpha: "none",
+            colorSpaceConversion: "none",
+          },
+        )
+      },
+    },
+    url,
+    signal,
+  )
+}
+
+export function sceneTexture<T extends THREE.Texture | ImageBitmap>(
+  loader: { loadAsync(url: string): Promise<T>; abort(): void },
+  url: string,
+  signal?: AbortSignal,
+) {
   signal?.throwIfAborted()
   const retry = textureRetries.get(url) ?? 0
   const pending = loader.loadAsync(sceneImageUrl(url))
   textureRetries.set(url, retry + 1)
-  return new Promise<THREE.Texture>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     let abandoned = false
     const timeout = setTimeout(expire, 15000)
     signal?.addEventListener("abort", expire, { once: true })
@@ -102,12 +133,13 @@ export function sceneTexture(loader: THREE.TextureLoader, url: string, signal?: 
     function expire() {
       stop()
       abandoned = true
+      loader.abort()
       reject(signal?.reason ?? Error(`Scene texture timed out: ${url}`))
     }
     pending.then(
       (texture) => {
         stop()
-        if (abandoned) return texture.dispose()
+        if (abandoned) return "close" in texture ? texture.close() : texture.dispose()
         if (textureRetries.get(url) === retry + 1) textureRetries.set(url, retry)
         resolve(texture)
       },

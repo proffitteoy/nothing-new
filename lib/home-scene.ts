@@ -49,6 +49,17 @@ export const HOME_LAKE = {
   // The shoreline at y=.625 lands on the same row in both renderers.
   crop: [0.29, 0.15, 0.42, 0.76],
 } as const
+
+// The opening waits for all six maps. Keep the HTML hints and WebGL
+// requests in sync, including the two small lighting masks.
+export const HOME_TEXTURES = [
+  ["uRoom", HOME_ROOM.image],
+  ["uPanorama", HOME_LAKE.image],
+  ["uBoughs", "boughs.webp"],
+  ["uClouds", "ambient-clouds.webp"],
+  ["uSkyRegion", "ambient-sky-region.png"],
+  ["uRoomLight", "ambient-room-light.png"],
+] as const
 export const STUDIO_PRINT = "/home-window/studio-print.webp"
 
 // Source-image coordinates: grow a valley-centred opening along the ridge,

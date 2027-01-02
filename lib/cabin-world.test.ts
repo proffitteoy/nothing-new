@@ -666,7 +666,9 @@ test("window picking follows the moving bird and excludes the frame, sky and isl
     const splashes = (lake.material as THREE.ShaderMaterial).uniforms.splashes
       .value as THREE.Vector4[]
     const head = scene.getObjectByName("window-xuanling")!.getObjectByName("xuanling-head")!
-    const island = scene.getObjectByName("lake-islands")!.children[0]
+    const islands = scene.getObjectByName("lake-islands")!.children as THREE.Mesh[]
+    const island = islands[0]
+    assert.ok(islands.every((mesh) => !mesh.geometry.boundsTree))
     for (const [width, height] of [
       [1440, 900],
       [2560, 1080],
@@ -692,6 +694,11 @@ test("window picking follows the moving bird and excludes the frame, sky and isl
       assert.equal(world.pick(camera, new THREE.Vector2(0, 0.4)), null)
       assert.equal(world.pick(camera, new THREE.Vector2(0, -0.8)), null)
       assert.equal(pick(island), null)
+      const tree = island.geometry.boundsTree
+      assert.ok(tree, "build the index when the ray reaches the island")
+      assert.equal(pick(island), null)
+      assert.equal(island.geometry.boundsTree, tree)
+      assert.ok(islands.some((mesh) => !mesh.geometry.boundsTree))
       const hit = world.pick(camera)
       assert.ok(hit && typeof hit !== "string" && hit.object === lake)
       for (let i = 0; i < 12; i++) world.interact(hit)

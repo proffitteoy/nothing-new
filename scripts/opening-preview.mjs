@@ -42,6 +42,7 @@ async function visit(
     saveData = false,
     twoG = false,
     noWebGL = false,
+    noBitmap = false,
     imageDelay = 0,
     imageFailure = false,
     slow = false,
@@ -90,7 +91,8 @@ async function visit(
       }
     })
   await context.addInitScript(
-    ({ saveData, twoG, noWebGL }) => {
+    ({ saveData, twoG, noWebGL, noBitmap }) => {
+      if (noBitmap) window.createImageBitmap = undefined
       if (saveData || twoG)
         Object.defineProperty(navigator, "connection", {
           configurable: true,
@@ -146,15 +148,18 @@ async function visit(
         /* optional diagnostic */
       }
     },
-    { saveData, twoG, noWebGL },
+    { saveData, twoG, noWebGL, noBitmap },
   )
   const page = await context.newPage(),
     errors = []
   let requestCount = 0
   const models = []
+  const textures = []
   page.on("request", (request) => {
     requestCount++
     if (/\.glb($|\?)/.test(request.url())) models.push(request.url())
+    const path = new URL(request.url()).pathname
+    if (path.startsWith("/home-window/") && /\.(webp|png)$/.test(path)) textures.push(path)
   })
   page.on("pageerror", (error) => errors.push(error.message))
   if (slow) {
@@ -244,6 +249,14 @@ async function visit(
       assert.equal(await page.locator("[data-world-canvas]").count(), 1)
       assert.equal(await page.locator(`[aria-label="站内搜索"]`).count(), 0)
       assert.deepEqual(models, [], "the window does not fetch study or river models")
+      if (frames || slow) {
+        assert.ok(textures.includes("/home-window/summer-lake.webp"))
+        assert.equal(
+          new Set(textures).size,
+          textures.length,
+          "each preloaded texture is fetched once",
+        )
+      }
     }
     await page.screenshot({ path: path.join(output, `${name}-ready.png`) })
     const metrics = javascript
@@ -327,6 +340,7 @@ try {
     await page.waitForFunction(() => performance.getEntriesByName("site:opening").length)
   })
   await visit("slow-network", { slow: true })
+  await visit("no-image-bitmap", { noBitmap: true })
   await visit("delayed-textures", { imageDelay: 3500 }, async (page) => {
     await page.waitForFunction(() => document.documentElement.dataset.startupPhase === "ready")
     assert.equal(await page.locator("[data-home-room]").count(), 0)
