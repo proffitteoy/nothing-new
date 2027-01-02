@@ -27,7 +27,15 @@ import {
 import * as THREE from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
 import { MeshBVH } from "three-mesh-bvh"
-import { compileScene, loadRoomModel, loadRoomLight, shaderBatches } from "../../lib/scene-preload"
+import { getConnection } from "../../lib/image-loading"
+import { HOME_LAKE } from "../../lib/home-scene"
+import {
+  compileScene,
+  loadRoomModel,
+  loadRoomLight,
+  preloadSceneModel,
+  shaderBatches,
+} from "../../lib/scene-preload"
 import { lifeObjects, projects, roomTargets, type RoomTarget } from "./projects"
 import { coffeeSteam, deskHit, findBooks, takeFromDesk, whiteboardInk, windowLights } from "./desk"
 import { bindBooks, bookshelf, dressArchive, subject } from "./books"
@@ -339,7 +347,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     const lifetime = new AbortController()
     const { signal } = lifetime
     let windowPhase: "loading" | "compiled" | "drawn" = "loading"
-    let study: "idle" | "building" | "built" = "idle"
+    let study: "idle" | "building" | "built" | "failed" = "idle"
     let riverTimer: ReturnType<typeof setTimeout> | undefined
     let frame = 0
     let lastFrame = 0
@@ -749,8 +757,9 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         windowPhase = "drawn"
         canvas!.dataset.homeArtwork = "ready"
         latest.current.onReady()
+        scheduleWarmup()
       }
-      if (study === "built" && navigationRef.current.roomStatus === "loading") {
+      if (study === "built" && navigationRef.current.roomStatus !== "ready") {
         latest.current.onRoomStatus("ready")
       }
       if (!outdoors || lastProgress < 0) updateLabels(labelsChanged)
@@ -803,9 +812,13 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function update() {
       if (signal.aborted) return
       paintedTarget = undefined
-      if (study === "idle" && navigationRef.current.roomStatus === "loading") {
-        study = "building"
-        void loadRoom()
+      if (navigationRef.current.roomStatus === "loading") {
+        if (study === "failed") return latest.current.onError()
+        if (study === "idle") {
+          cancelWarmup("room")
+          study = "building"
+          void loadRoom()
+        }
       }
       mobile = media.matches
       const free = navigationRef.current.mode === "free"
@@ -826,6 +839,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       controls.enableDamping = !isReduced()
       canvas!.style.touchAction = mobile && !free ? "pan-y" : "none"
       schedule()
+      scheduleWarmup()
     }
 
     function highlight(id: RoomTarget | null) {
@@ -1180,12 +1194,107 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     function visibility() {
       stopFrames()
       if (!document.hidden) schedule()
+      scheduleWarmup()
+    }
+
+    // Only spend idle bandwidth after the window is interactive. A foreground
+    // journey can take over the same bytes or stop the opposite transfer.
+    const connection = getConnection()
+    const attempted = new Set<string>()
+    let warmup: { target: "room" | "river"; controller: AbortController } | undefined
+    let warmTimer: number | undefined
+    let idle: number | undefined
+    function fastConnection() {
+      if (
+        !navigator.onLine ||
+        connection?.saveData ||
+        (connection?.effectiveType && connection.effectiveType !== "4g") ||
+        (connection?.rtt ?? 0) > 200
+      )
+        return false
+      if (connection?.downlink !== undefined) return connection.downlink >= 5
+      // Without a bandwidth estimate, require a real transfer at >= 5 Mbps.
+      // A local cache hit tells us nothing about the cost of the two models.
+      const url = new URL("/home-window/" + HOME_LAKE.image, location.href)
+      const sample = performance.getEntriesByName(url.href, "resource").at(-1) as
+        | PerformanceResourceTiming
+        | undefined
+      return (
+        sample && sample.transferSize > 256000 && sample.transferSize * 8 >= sample.duration * 5000
+      )
+    }
+    function nextScene() {
+      const navigation = navigationRef.current
+      const river = navigation.riverStatus.current
+      if (
+        signal.aborted ||
+        windowPhase !== "drawn" ||
+        document.documentElement.dataset.startupPhase !== "ready" ||
+        document.hidden ||
+        latest.current.paused ||
+        navigation.mode !== "narrative" ||
+        study === "building" ||
+        river === "loading" ||
+        !fastConnection()
+      )
+        return
+      if (study === "idle" && navigation.roomStatus === "idle" && !attempted.has("room"))
+        return "room"
+      if (river === "idle" && !attempted.has("river")) return "river"
+    }
+    function cancelWarmup(preferred?: "room" | "river") {
+      window.clearTimeout(warmTimer)
+      warmTimer = undefined
+      if (idle !== undefined) window.cancelIdleCallback(idle)
+      idle = undefined
+      if (warmup && warmup.target !== preferred) warmup.controller.abort()
+      warmup = undefined
+    }
+    function scheduleWarmup() {
+      if (!nextScene()) return cancelWarmup()
+      if (warmup || warmTimer !== undefined || idle !== undefined) return
+      warmTimer = window.setTimeout(() => {
+        warmTimer = undefined
+        if (window.requestIdleCallback) idle = window.requestIdleCallback(warmScene)
+        else void warmScene()
+      }, 400)
+    }
+    async function warmScene() {
+      idle = undefined
+      const target = nextScene()
+      if (!target) return
+      const controller = new AbortController()
+      warmup = { target, controller }
+      // A shared transfer still belongs to the canvas after a user takes over.
+      const stop = () => controller.abort()
+      signal.addEventListener("abort", stop, { once: true })
+      try {
+        await preloadSceneModel(target, controller.signal)
+      } catch {
+        if (warmup?.controller === controller) {
+          attempted.add(target)
+          warmup = undefined
+          scheduleWarmup()
+        }
+        return
+      } finally {
+        signal.removeEventListener("abort", stop)
+      }
+      if (warmup?.controller !== controller) return
+      warmup = undefined
+      if (nextScene() !== target) return
+      attempted.add(target)
+      if (target === "room") {
+        study = "building"
+        void loadRoom()
+      } else startRiver(true)
     }
     function setRiverStatus(state: SceneStatus) {
       navigationRef.current.riverStatus.current = state
       canvas!.dataset.riverState = state
+      if (state !== "loading") scheduleWarmup()
     }
-    function startRiver() {
+    function startRiver(background = false) {
       const state = navigationRef.current.riverStatus.current
       if (
         !world ||
@@ -1194,8 +1303,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         (state !== "idle" && state !== "error")
       )
         return
+      cancelWarmup("river")
       setRiverStatus("loading")
-      // Only a journey towards the lake asks for the valley model.
       riverTimer = setTimeout(() => {
         void world?.loadRiver(renderer, camera).then(
           () => {
@@ -1206,7 +1315,10 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
             schedule()
           },
           () => {
-            if (!signal.aborted && !renderer.getContext().isContextLost()) setRiverStatus("error")
+            if (!signal.aborted && !renderer.getContext().isContextLost())
+              setRiverStatus(
+                background && navigationRef.current.progress.current <= 0 ? "idle" : "error",
+              )
           },
         )
       }, 0)
@@ -1258,9 +1370,14 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
     const scrollRoot = document.getElementById("app-scroll-root")
     scrollRoot?.addEventListener("home-project-frame", schedule, { signal })
     scrollRoot?.addEventListener("home-interact", play, { signal })
-    scrollRoot?.addEventListener("home-river-request", startRiver, { signal })
+    scrollRoot?.addEventListener("home-river-request", () => startRiver(), { signal })
     window.addEventListener("online", retryRiver, { signal })
     window.addEventListener("site-startup-phase", schedule, { signal })
+    window.addEventListener("site-startup-phase", scheduleWarmup, { signal })
+    window.addEventListener("online", scheduleWarmup, { signal })
+    window.addEventListener("offline", scheduleWarmup, { signal })
+    connection?.addEventListener?.("change", scheduleWarmup, { signal })
+    signal.addEventListener("abort", () => cancelWarmup(), { once: true })
     reduceMedia.addEventListener("change", update, { signal })
     canvas.addEventListener("pointerdown", down, { capture: true, signal })
     canvas.addEventListener("pointermove", move, { signal })
@@ -1284,8 +1401,8 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
 
     async function loadRoom() {
       try {
-        // Start both transfers while the window is being built. Attach only
-        // after its compile pass so it cannot pick up the study materials.
+        // A direct visit starts both transfers alongside the window. Attach
+        // only after its compile pass so it cannot pick up the study materials.
         const light = loadRoomLight(signal).catch(() => null)
         const room = await prepareRoom(signal)
         await windowReady
@@ -1528,10 +1645,17 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
         await Promise.all([compile(), upload()])
         if (signal.aborted) return
         study = "built"
+        performance.mark("site:room-prepared")
         daylight.shadow.needsUpdate = true
         update()
       } catch (error) {
         if (signal.aborted) return
+        // Never replace a working window or show a retry prompt for idle work.
+        if (navigationRef.current.roomStatus === "idle") {
+          study = model ? "failed" : "idle"
+          scheduleWarmup()
+          return
+        }
         console.error("Study scene could not load", error)
         // A failed download can retry without discarding a working window.
         if (model || windowPhase !== "drawn") latest.current.onError()

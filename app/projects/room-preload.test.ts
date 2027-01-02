@@ -6,6 +6,7 @@ import {
   loadRoomModel,
   loadRiverModel,
   loadRoomLight,
+  preloadSceneModel,
   sceneImageUrl,
   sceneTexture,
 } from "../../lib/scene-preload"
@@ -133,14 +134,18 @@ test("room downloads share bytes and only retry a failed attempt on demand", asy
   let calls = 0
   t.mock.method(globalThis, "fetch", async (_: string, options: RequestInit) => {
     calls++
-    if (fail) return new Response(null, { status: 503 })
+    if (fail) {
+      assert.equal(options.priority, "low")
+      return new Response(null, { status: 503 })
+    }
+    assert.equal(options.priority, "high")
     if (calls === 2) return new Response("<html>partial response</html>")
     assert.equal(options.cache, "reload")
     return new Response(JSON.stringify({ asset: { version: "2.0" }, scenes: [{}] }))
   })
   const visit = new AbortController()
   await Promise.all([
-    assert.rejects(loadRoomModel(visit.signal), /unavailable/),
+    assert.rejects(preloadSceneModel("room", visit.signal), /unavailable/),
     assert.rejects(loadRoomModel(visit.signal), /unavailable/),
   ])
   assert.equal(calls, 1)
@@ -184,7 +189,7 @@ test("leaving during a river download lets the next visit start immediately", as
   t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
     assert.ok(url.startsWith("/home-river/"))
     assert.ok(options.signal instanceof AbortSignal)
-    assert.equal(options.priority, "low")
+    assert.equal(options.priority, calls.length ? "high" : "low")
     calls.push(url)
     if (calls.length === 1)
       return new Promise((_, reject) => {
@@ -193,7 +198,7 @@ test("leaving during a river download lets the next visit start immediately", as
     return new Response(JSON.stringify({ asset: { version: "2.0" }, scenes: [{}] }))
   })
   const first = new AbortController()
-  const river = loadRiverModel(first.signal)
+  const river = preloadSceneModel("river", first.signal)
   first.abort()
   const { signal } = new AbortController()
   const next = loadRiverModel(signal)

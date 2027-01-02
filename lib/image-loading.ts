@@ -59,13 +59,15 @@ type NavigatorWithConnection = Navigator & {
   connection?: EventTarget & {
     effectiveType?: string
     saveData?: boolean
+    downlink?: number
+    rtt?: number
   }
 }
 
 const DESKTOP_QUERY = "(min-width: 1024px)"
 const SERVER_SNAPSHOT = "mobile|normal|"
 
-function getConnection() {
+export function getConnection() {
   try {
     return (navigator as NavigatorWithConnection).connection
   } catch {

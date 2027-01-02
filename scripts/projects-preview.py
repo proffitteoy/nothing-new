@@ -25,6 +25,11 @@ parser.add_argument('--posters', action='store_true', help='Capture day/detail/m
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
 
+# Keep the on-demand tests independent of the host's bandwidth estimate.
+slow_connection = """Object.defineProperty(navigator, 'connection', {
+    value: {effectiveType:'3g', downlink:1.5, rtt:300}
+})"""
+
 
 def capture_canvas(target, name):
     # The lake ripples and birds outside the desk now move with scene time.
@@ -516,6 +521,7 @@ def return_window(page):
 def connection_checks(browser):
     context = browser.new_context(viewport={'width': 1440, 'height': 900}, device_scale_factor=1,
                                   timezone_id='Asia/Shanghai')
+    context.add_init_script(slow_connection)
     context.add_init_script("""(() => {
         window.worldContexts = new Set();
         const original = HTMLCanvasElement.prototype.getContext;
@@ -946,6 +952,91 @@ def recovery_checks(browser):
         context.close()
 
 
+def warmup_checks(browser):
+    for case in ['idle', 'takeover', 'reverse', 'failure', 'hidden']:
+        print('Checking background loading: ' + case, flush=True)
+        context = browser.new_context(viewport={'width':1440, 'height':900}, reduced_motion='reduce')
+        context.add_init_script("""Object.defineProperty(navigator, 'connection', {
+            value: Object.assign(new EventTarget(), {effectiveType:'4g', downlink:10, rtt:40})
+        })""")
+        context.route('**/api/music?*', music_route)
+        page = context.new_page()
+        page.on('pageerror', lambda error: errors.append(error.stack))
+        models, held = [], []
+        def model(route):
+            target = 'room' if route.request.url.endswith('/study.glb') else 'river'
+            models.append(target)
+            if len(models) == 1 and case == 'failure':
+                route.fulfill(status=503)
+            elif len(models) == 1 and case != 'idle':
+                held.append(route)
+            else:
+                route.continue_()
+        context.route('**/*.glb', model)
+        with page.expect_request('**/projects-room/study.glb', timeout=15000) as download:
+            page.goto(args.url, wait_until='domcontentloaded')
+        canvas = page.locator('[data-world-canvas]')
+        assert canvas.get_attribute('data-home-artwork') == 'ready'
+        assert page.locator('html').get_attribute('data-startup-phase') == 'ready'
+        identity = canvas.element_handle()
+        root = page.locator('#app-scroll-root')
+        if case == 'idle':
+            expect(canvas).to_have_attribute('data-river-state', 'ready', timeout=60000)
+            timings = page.evaluate("""() => {
+                const mark = name => performance.getEntriesByName(name)[0].startTime
+                const downloads = performance.getEntriesByType('resource').filter(r=>r.name.endsWith('.glb'))
+                return [mark('site:ready'), downloads[0].startTime, mark('site:room-prepared'),
+                        downloads[1].startTime, mark('river:prepared')]
+            }""")
+            print('Window, study start/ready, river start/ready (ms)', timings, flush=True)
+            assert timings == sorted(timings), timings
+            expect(root).to_have_attribute('data-home-project-stage', 'window')
+            expect(page.get_by_text('正在加载书房…')).to_have_count(0)
+            page.mouse.move(720,450)
+            page.mouse.wheel(0,-5000)
+            ready(page)
+            page.mouse.wheel(0,40000)
+            expect(root).to_have_attribute('data-home-project-stage', 'landscape')
+            assert models == ['room', 'river'], models
+        elif case == 'failure':
+            expect(canvas).to_have_attribute('data-river-state', 'ready', timeout=60000)
+            expect(page.get_by_text('重试 3D')).to_have_count(0)
+            page.mouse.move(720,450)
+            page.mouse.wheel(0,-5000)
+            ready(page)
+            assert models == ['room', 'river', 'room'], models
+        else:
+            expect(page.get_by_text('正在加载书房…')).to_have_count(0)
+            page.mouse.move(720,450)
+            if case == 'takeover':
+                page.mouse.wheel(0,-5000)
+                expect(page.get_by_text('正在加载书房…')).to_be_visible()
+                page.evaluate("navigator.connection.saveData=true; navigator.connection.dispatchEvent(new Event('change'))")
+                held[0].continue_()
+                ready(page)
+                assert models == ['room'], models
+            else:
+                with page.expect_event('requestfailed', predicate=lambda request: request == download.value, timeout=10000):
+                    if case == 'reverse':
+                        page.mouse.wheel(0,240)
+                    else:
+                        page.evaluate("""Object.defineProperty(document,'hidden',{configurable:true,value:true})
+                            document.dispatchEvent(new Event('visibilitychange'))""")
+                held[0].abort()
+                if case == 'reverse':
+                    expect(canvas).to_have_attribute('data-river-state', 'ready', timeout=60000)
+                    assert models[:2] == ['room', 'river'], models
+                else:
+                    page.wait_for_timeout(1000)
+                    assert models == ['room'], models
+                    page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+                    page.wait_for_function("performance.getEntriesByName('site:room-prepared').length")
+                    assert models == ['room', 'room'], models
+        assert canvas.evaluate('(c,old)=>c===old', identity)
+        results.append('warmup/' + case)
+        context.close()
+
+
 def loading_checks(browser):
     from PIL import Image, ImageChops
     def request_outdoors(page):
@@ -957,6 +1048,7 @@ def loading_checks(browser):
         expect(canvas).not_to_have_attribute('data-river-state', 'idle')
 
     def watch(page):
+        page.add_init_script(slow_connection)
         page.on('pageerror', lambda error: errors.append(error.stack))
         page.on('console', lambda msg: errors.append(msg.text) if msg.type=='error' and re.search(r'WebGL|Shader Error|GL_INVALID|VALIDATE_STATUS',msg.text) else None)
 
@@ -1231,6 +1323,7 @@ def loading_checks(browser):
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True, executable_path=args.browser)
     if args.loading_only:
+        warmup_checks(browser)
         loading_checks(browser)
         recovery_checks(browser)
         browser.close()

@@ -1394,8 +1394,8 @@ export async function buildCabinWorld(
     loaded.add(texture)
     uniform.value = texture
   }
-  // The study faces away from the lake. Add its geometry to this world only
-  // when the camera needs it. The window, water and clock stay alive.
+  // The study faces away from the lake. It can be prepared out of sight
+  // while the window, water and clock stay alive.
   let study: Awaited<ReturnType<typeof attachStudy>> | undefined
   async function attachStudy(model: THREE.Group) {
     const details = new THREE.Group()

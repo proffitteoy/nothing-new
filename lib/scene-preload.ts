@@ -7,7 +7,7 @@ import manifest from "../public/home-river/manifest.json"
 function sceneAsset(url: string, priority: RequestPriority, timeout: number) {
   let pending: Promise<ArrayBuffer> | null = null
   let reload = false
-  function load(signal: AbortSignal) {
+  function load(signal: AbortSignal, requestPriority = priority) {
     signal.throwIfAborted()
     if (pending) return pending
     const controller = new AbortController()
@@ -19,7 +19,7 @@ function sceneAsset(url: string, priority: RequestPriority, timeout: number) {
     signal.addEventListener("abort", cancel, { once: true })
     const attempt: Promise<ArrayBuffer> = fetch(url, {
       signal: controller.signal,
-      priority,
+      priority: requestPriority,
       cache: reload ? "reload" : "default",
     })
       .then((response) => {
@@ -42,11 +42,21 @@ function sceneAsset(url: string, priority: RequestPriority, timeout: number) {
     pending = null
     reload = true
   }
-  return { load, invalidate }
+  return { url, load, invalidate }
 }
 
-function modelLoader(url: string, priority: RequestPriority) {
-  const asset = sceneAsset(url, priority, 60000)
+const models = {
+  room: sceneAsset("/projects-room/study.glb", "high", 60000),
+  river: sceneAsset("/home-river/" + manifest.world, "high", 60000),
+}
+
+// These large transfers can yield to a change of direction until decoding starts.
+export function preloadSceneModel(target: keyof typeof models, signal: AbortSignal) {
+  return models[target].load(signal, "low")
+}
+
+function modelLoader(asset: ReturnType<typeof sceneAsset>) {
+  const { url } = asset
   return async (signal: AbortSignal, configure?: (loader: GLTFLoader) => void) => {
     const attempt = asset.load(signal)
     const [bytes, { GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
@@ -66,8 +76,8 @@ function modelLoader(url: string, priority: RequestPriority) {
   }
 }
 
-export const loadRoomModel = modelLoader("/projects-room/study.glb", "high")
-export const loadRiverModel = modelLoader("/home-river/" + manifest.world, "low")
+export const loadRoomModel = modelLoader(models.room)
+export const loadRiverModel = modelLoader(models.river)
 const roomLight = sceneAsset("/projects-room/light-r184.bin", "auto", 3500)
 export async function loadRoomLight(signal: AbortSignal) {
   const attempt = roomLight.load(signal)

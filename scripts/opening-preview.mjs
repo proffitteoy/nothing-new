@@ -163,7 +163,7 @@ async function visit(
   const textures = []
   page.on("request", (request) => {
     requestCount++
-    if (/\.glb($|\?)/.test(request.url())) models.push(request.url())
+    if (/\.glb($|\?)/.test(request.url())) models.push(Date.now())
     const path = new URL(request.url()).pathname
     if (path.startsWith("/home-window/") && /\.(webp|png)$/.test(path)) textures.push(path)
   })
@@ -248,7 +248,10 @@ async function visit(
       })
       assert.equal(await page.locator("[data-world-canvas]").count(), 1)
       assert.equal(await page.locator(`[aria-label="站内搜索"]`).count(), 0)
-      assert.deepEqual(models, [], "the window does not fetch study or river models")
+      if (saveData || twoG) {
+        await page.waitForTimeout(1200)
+        assert.equal(models.length, 0, "constrained connections wait for a gesture")
+      }
       if (frames || slow) {
         assert.ok(textures.includes("/home-window/summer-lake.webp"))
         assert.equal(
@@ -282,11 +285,17 @@ async function visit(
             artwork: evidence.artwork,
             longTasks: evidence.longTasks,
             unlocked: evidence.unlocked,
+            timeOrigin: performance.timeOrigin,
           }
         })
       : {}
     assert.equal(errors.length, 0, errors.join("\n"))
     if (liveHome) {
+      for (const start of models)
+        assert.ok(
+          start >= metrics.timeOrigin + Math.max(metrics.firstFrame, metrics.ready),
+          "background models wait for the first draw and the end of the reveal",
+        )
       assert.ok(
         !metrics.artwork.some(({ kind }) => kind === "static-fallback"),
         "no temporary poster",
