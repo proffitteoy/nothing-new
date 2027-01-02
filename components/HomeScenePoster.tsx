@@ -1,7 +1,7 @@
 "use client"
 
 import Image from "next/image"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { homeWindowProjection, HOME_LAKE, HOME_ROOM } from "../lib/home-scene"
 import { sceneImageUrl } from "../lib/scene-preload"
 import { useHomeProjectState } from "./HomeProjectContext"
@@ -38,7 +38,8 @@ export default function HomeScenePoster() {
     }
   }, [retry, fallback])
   const status = fallback ? posterStatus : sceneStatus === "ready" ? "ready" : "loading"
-  useEffect(() => {
+  // Release the overlay in the same paint that exposes the live scene.
+  useLayoutEffect(() => {
     if (status !== "loading") window.dispatchEvent(new Event("home-artwork-change"))
   }, [status])
   useEffect(() => {

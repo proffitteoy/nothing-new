@@ -574,7 +574,7 @@ export const UnifiedScene = memo(function UnifiedScene(props: RoomSceneProps) {
       if (isReduced()) {
         visibleTime = 0
         warmedAt = -Infinity
-      } else if (document.documentElement.dataset.startupPhase === "ready") visibleTime += elapsed
+      } else if (document.documentElement.classList.contains("splash-seen")) visibleTime += elapsed
       steam?.(visibleTime - warmedAt, camera)
       const looking = narrative && !isReduced() && Math.abs(progress) < 0.25
       if (looking) {

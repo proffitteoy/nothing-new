@@ -118,12 +118,18 @@ async function visit(
         if (document.documentElement.dataset.startupPhase !== "ready") requestAnimationFrame(sample)
       }
       requestAnimationFrame(sample)
-      window.addEventListener("site-startup-phase", () =>
-        evidence.phases.push({
-          phase: document.documentElement.dataset.startupPhase,
-          at: performance.now(),
-        }),
-      )
+      window.addEventListener("site-startup-phase", () => {
+        const phase = document.documentElement.dataset.startupPhase
+        evidence.phases.push({ phase, at: performance.now() })
+        if (phase !== "exiting") return
+        const link = document.querySelector('[data-edge-trigger="blog"]')
+        if (!link) return
+        const box = link.getBoundingClientRect()
+        evidence.unlocked =
+          document.documentElement.classList.contains("splash-seen") &&
+          !link.closest("[inert]") &&
+          link.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+      })
       new MutationObserver(() => {
         if (document.querySelector("[data-world-canvas][data-home-artwork=ready]"))
           evidence.firstFrame ??= performance.now()
@@ -207,11 +213,6 @@ async function visit(
               signature: signature.toJSON(),
               original: original.toJSON(),
               markers: overlay.querySelectorAll("[data-opening-ridge]").length,
-              interactionLocked:
-                document.documentElement.dataset.startupPhase !== "exiting" ||
-                [...document.querySelectorAll("[data-site-ui]")].every(
-                  (element) => element.inert || element.closest("[data-startup-inert]"),
-                ),
             }
           })
           assert.equal(layout.embeddedContent, 0, "intro colour comes from the existing scene")
@@ -230,14 +231,13 @@ async function visit(
             Math.abs(layout.signature.y - layout.original.y) < 2,
             "signature keeps its final vertical position",
           )
-          assert.ok(layout.interactionLocked)
         }
       }
     }
     await verify(page, context)
     if (javascript)
       await page.waitForFunction(
-        () => document.documentElement.classList.contains("splash-seen"),
+        () => document.documentElement.dataset.startupPhase === "ready",
         null,
         { timeout: 15000 },
       )
@@ -281,12 +281,11 @@ async function visit(
             phases: evidence.phases,
             artwork: evidence.artwork,
             longTasks: evidence.longTasks,
-            inert: document.querySelectorAll("[data-startup-inert]").length,
+            unlocked: evidence.unlocked,
           }
         })
       : {}
     assert.equal(errors.length, 0, errors.join("\n"))
-    if (javascript) assert.equal(metrics.inert, 0, "startup restores input")
     if (liveHome) {
       assert.ok(
         !metrics.artwork.some(({ kind }) => kind === "static-fallback"),
@@ -294,7 +293,8 @@ async function visit(
       )
       if (metrics.exit !== undefined) {
         assert.ok(metrics.exit >= metrics.firstFrame, "reveal follows the first real draw")
-        assert.ok(metrics.crossfadeMs < 900, "the reveal does not impose a long animation")
+        assert.ok(metrics.unlocked, "notes accept input as soon as the reveal begins")
+        assert.ok(metrics.crossfadeMs < 320, "the reveal finishes within the old input lock")
       }
       if (metrics.opening !== undefined) assert.ok(metrics.presentationMs < 4000, "bounded wait")
     }
@@ -365,9 +365,15 @@ try {
   await visit("delayed-poster", { noWebGL: true, imageDelay: 2500 }, async (page) => {
     await page.waitForFunction(() => performance.getEntriesByName("site:opening").length)
     await page.waitForFunction(
-      () => performance.now() - performance.getEntriesByName("site:opening")[0].startTime > 1800,
+      () => performance.now() - performance.getEntriesByName("site:opening")[0].startTime > 800,
     )
     assert.notEqual(await page.locator("html").getAttribute("data-startup-phase"), "ready")
+    await page.waitForFunction(() => document.documentElement.dataset.startupPhase === "ready")
+    assert.equal(
+      await page.locator("[data-home-artwork-kind]").getAttribute("data-home-artwork"),
+      "loading",
+    )
+    await page.getByRole("link", { name: "笔记", exact: true }).click({ trial: true })
   })
   await visit(
     "failed-images-retry",
@@ -385,7 +391,7 @@ try {
       )
     },
   )
-  await visit("skip", {}, async (page) => {
+  await visit("skip", { imageDelay: 800 }, async (page) => {
     await page.waitForSelector("[data-started]")
     await page.getByRole("button", { name: "跳过开场" }).click()
     await page.waitForFunction(() => document.documentElement.classList.contains("splash-seen"))
@@ -398,7 +404,7 @@ try {
       ),
     )
   })
-  await visit("skip-keyboard", {}, async (page) => {
+  await visit("skip-keyboard", { imageDelay: 800 }, async (page) => {
     await page.keyboard.press("Tab")
     assert.ok(
       await page

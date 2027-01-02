@@ -270,7 +270,7 @@ test("the pre-hydration guard redirects both scenes for touch iPads and keeps de
 
 test("no startup route prefetch on desktop or mobile", async () => {
   const h = await startup({ artwork: "loading" })
-  await h.advance(2000)
+  await h.advance(1000)
   assert.deepEqual(h.prefetched, [])
   h.settleArtwork()
   await h.advance(3000)
@@ -303,13 +303,14 @@ test("opening follows the scroll viewport projection and releases its resize obs
   assert.equal(h.isObservingViewport(), false)
 })
 
-test("a rendered window starts its reveal immediately without a minimum delay", async () => {
+test("the first draw unlocks input before the 140 ms reveal finishes", async () => {
   const h = await startup()
   assert.equal(h.dataset.startupPhase, "exiting")
-  assert.equal(h.ui.inert, true)
-  await h.advance(319)
-  assert.equal(h.classes.has("splash-seen"), false)
-  await h.advance(320)
+  assert.equal(h.ui.inert, false)
+  assert.equal(h.classes.has("splash-seen"), true)
+  await h.advance(139)
+  assert.equal(h.dataset.startupPhase, "exiting")
+  await h.advance(140)
   assert.equal(h.dataset.startupPhase, "ready")
   assert.equal(h.ui.inert, false)
   assert.equal(h.marks.filter((mark) => mark.name === "site:ready").length, 1)
@@ -318,7 +319,7 @@ test("a rendered window starts its reveal immediately without a minimum delay", 
 
 test("home waits for usable artwork independently of stalled background preloads", async () => {
   const h = await startup({ artwork: "loading" })
-  await h.advance(2000)
+  await h.advance(1000)
   assert.equal(h.dataset.startupPhase, "loading")
   h.settleArtwork()
   assert.equal(h.dataset.startupPhase, "exiting", "first draw wakes the opening immediately")
@@ -338,7 +339,7 @@ test("failed artwork exposes retry as soon as the normal opening ends", async ()
 test("the layout watchdog can unlock a stalled scene or a missing SVG", async () => {
   for (const missingSvg of [false, true]) {
     const h = await startup({ artwork: "loading", missingSvg })
-    await h.advance(2900)
+    await h.advance(1900)
     assert.equal(h.dataset.startupPhase, "loading")
     assert.equal(h.timers.size, 0, "one deadline belongs to the layout")
     h.dataset.startupPhase = "ready"
@@ -350,8 +351,8 @@ test("the layout watchdog can unlock a stalled scene or a missing SVG", async ()
   }
 })
 
-test("skip works on the first frame and midway through the crossfade", async () => {
-  for (const at of [0, 160]) {
+test("skip and a late repeated click can finish the opening only once", async () => {
+  for (const at of [0, 70]) {
     const h = await startup({ artwork: at ? "ready" : "loading" })
     await h.advance(at)
     h.skip()
@@ -437,7 +438,6 @@ test("the pre-hydration watchdog releases input even if the crossfade is interru
       events: string[] = [],
       timers: (() => void)[] = []
     const dataset: Record<string, string> = {}
-    const ui = { inert: true, removeAttribute() {} }
     runInNewContext(bootstrap, {
       document: {
         documentElement: {
@@ -447,13 +447,12 @@ test("the pre-hydration watchdog releases input even if the crossfade is interru
             add: (key: string) => classes.add(key),
           },
         },
-        querySelectorAll: () => [ui],
       },
       location: { pathname },
       Event,
       window: {
         setTimeout: (fn: () => void, delay: number) => {
-          assert.equal(delay, 3000)
+          assert.equal(delay, 2000)
           timers.push(fn)
         },
         dispatchEvent: (event: Event) => events.push(event.type),
@@ -463,8 +462,10 @@ test("the pre-hydration watchdog releases input even if the crossfade is interru
     if (pathname === "/") {
       assert.equal(timers.length, 1)
       assert.equal(classes.has("splash-seen"), false)
+      classes.add("splash-seen")
+      dataset.startupPhase = "exiting"
       timers[0]()
-      assert.ok(classes.has("splash-seen"))
+      assert.equal(dataset.startupPhase, "ready")
       timers.at(-1)!()
       timers.at(-1)!()
     } else {
@@ -472,7 +473,6 @@ test("the pre-hydration watchdog releases input even if the crossfade is interru
       assert.equal(dataset.startupPhase, "ready")
     }
     assert.ok(classes.has("splash-seen"))
-    assert.equal(ui.inert, false)
     assert.deepEqual(events, ["site-startup-phase"])
   }
   assert.match(layout, /<noscript>/)
@@ -529,6 +529,7 @@ test("only a failed scene admits the static fallback and its decode retry", asyn
             },
           }),
           useEffect: (fn: () => () => void) => effects.push(fn),
+          useLayoutEffect: (fn: () => () => void) => effects.push(fn),
           useState: (value: unknown) => {
             const i = stateIndex++
             if (!(i in states)) states[i] = value

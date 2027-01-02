@@ -39,10 +39,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: `
-              html.splash-seen [data-startup-overlay] { display: none; }
-              html:not(.splash-seen):not([data-startup-phase="exiting"]) [data-site-ui] { opacity: 0; visibility: hidden; pointer-events: none; }
-              html[data-startup-phase="exiting"] [data-site-ui] { pointer-events: none; }
-              html:not(.splash-seen) :is([data-home-rail], [data-home-sill], [data-home-project-controls]) { visibility: hidden; }
+              html.splash-seen:not([data-startup-phase="exiting"]) [data-startup-overlay] { display: none; }
+              html:not(.splash-seen) [data-site-ui] { opacity: 0; visibility: hidden; pointer-events: none; }
+              html[data-startup-phase="exiting"] [data-startup-overlay] { pointer-events: none; }
             `,
           }}
         />
@@ -55,11 +54,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               document.documentElement.dataset.startupEntry = location.pathname === '/' ? 'home' : 'page';
               function revealSite() {
                 var root = document.documentElement;
-                if (root.classList.contains('splash-seen')) return;
-                document.querySelectorAll('[data-startup-inert]').forEach(function (element) {
-                  element.inert = false;
-                  element.removeAttribute('data-startup-inert');
-                });
+                if (root.dataset.startupPhase === 'ready') return;
                 root.classList.add('splash-seen');
                 root.dataset.startupPhase = 'ready';
                 window.dispatchEvent(new Event('site-startup-phase'));
@@ -67,7 +62,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               // Native links in the server HTML work even while React is downloading.
               if (location.pathname === '/') {
                 document.documentElement.dataset.startupPhase = 'loading';
-                window.setTimeout(revealSite, 3000);
+                window.setTimeout(revealSite, 2000);
               } else revealSite();
             `,
           }}

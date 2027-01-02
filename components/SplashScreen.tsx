@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useId, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react"
 import { usePathname } from "next/navigation"
 import {
   HOME_LAKE,
@@ -14,6 +14,7 @@ import styles from "./SplashScreen.module.css"
 import homeStyles from "./HomeScene.module.css"
 
 type Phase = "loading" | "preparing" | "exiting" | "ready"
+const REVEAL_MS = 140
 
 // Contours use the existing artwork's 1672×877 coordinates. Display them through
 // the same window projection as the homepage; colour comes from that live scene.
@@ -41,10 +42,6 @@ export default function SplashScreen() {
   }, [])
   const reveal = useCallback(() => {
     document.documentElement.classList.add("splash-seen")
-    document.querySelectorAll<HTMLElement>("[data-startup-inert]").forEach((element) => {
-      element.inert = false
-      element.removeAttribute("data-startup-inert")
-    })
     if (document.documentElement.dataset.startupPhase !== "ready") changePhase("ready")
     else setPhase("ready")
   }, [changePhase])
@@ -117,11 +114,8 @@ export default function SplashScreen() {
       cancelAnimationFrame(frame)
       window.clearTimeout(timelineTimer)
       window.removeEventListener("home-artwork-change", checkHome)
-      document.querySelectorAll<HTMLElement>("#app-mount-root").forEach((element) => {
-        if (element.inert) return
-        element.inert = true
-        element.setAttribute("data-startup-inert", "")
-      })
+      // Unlock navigation and picking on the first draw. Only the ink keeps fading.
+      root.classList.add("splash-seen")
       changePhase("exiting")
       const wash = surface.current?.querySelector<SVGPathElement>("[data-opening-wash]")
       if (wash) {
@@ -132,14 +126,14 @@ export default function SplashScreen() {
             finish()
             return
           }
-          const progress = animateHome ? Math.min(1, (now - started) / 320) : 1
+          const progress = animateHome ? Math.min(1, (now - started) / REVEAL_MS) : 1
           wash.setAttribute("d", homeOpeningRevealPath(progress, ridgePoints))
           wash.setAttribute("data-reveal-progress", String(progress))
           if (progress < 1) frame = requestAnimationFrame(advance)
         }
         advance(started)
       }
-      if (animateHome) timelineTimer = window.setTimeout(finish, 320)
+      if (animateHome) timelineTimer = window.setTimeout(finish, REVEAL_MS)
       else finish()
     }
     function checkHome() {
@@ -177,6 +171,7 @@ export default function SplashScreen() {
           data-startup-overlay
           data-startup-loading
           data-opening-mode={opening ?? undefined}
+          style={{ "--outro-duration": `${REVEAL_MS}ms` } as CSSProperties}
           className={styles.opening}
         >
           {opening && (
@@ -259,7 +254,7 @@ export default function SplashScreen() {
           )}
         </div>
       )}
-      {phase !== "ready" && (
+      {phase !== "ready" && phase !== "exiting" && (
         <div data-startup-overlay className={styles.actions}>
           <button type="button" onClick={() => finishOpening.current()}>
             跳过开场

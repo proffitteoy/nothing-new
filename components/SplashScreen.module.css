@@ -4,7 +4,6 @@
   z-index: 100000;
   overflow: hidden;
   color: var(--journal-lake);
-  --outro-duration: 320ms;
 }
 .opening:not([data-opening-mode]) {
   background: var(--journal-canvas);
@@ -70,42 +69,24 @@
   stroke-dashoffset: 1;
 }
 .opening[data-opening-mode="animated"][data-started] .ridge {
-  animation: draw 650ms 120ms ease-out both;
+  animation: draw 280ms ease-out both;
 }
 .opening[data-opening-mode="animated"][data-started] :is(.fold, .shore) {
-  animation: draw 500ms 350ms ease-out both;
+  animation: draw 220ms 70ms ease-out both;
 }
 :global(html[data-startup-phase="exiting"]) .wash {
   opacity: 1;
 }
-:global(html[data-startup-phase="exiting"]) .paper {
-  animation: paper var(--outro-duration) ease-in-out both;
-}
-:global(html[data-startup-phase="exiting"]) .lines {
-  animation: lines var(--outro-duration) ease-out both;
+:global(html[data-startup-phase="exiting"]) :is(.paper, .lines) {
+  animation: fade var(--outro-duration) ease-out both;
 }
 @keyframes draw {
   to {
     stroke-dashoffset: 0;
   }
 }
-@keyframes paper {
+@keyframes fade {
   0% {
-    opacity: 1;
-  }
-  35% {
-    opacity: 0.96;
-  }
-  70% {
-    opacity: 0.88;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes lines {
-  0%,
-  65% {
     opacity: 1;
   }
   to {
