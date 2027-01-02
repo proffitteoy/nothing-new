@@ -596,7 +596,7 @@ test("published river is self-contained, content-addressed and within the static
     assert.ok(!/atlas\.bin|source|8k/.test(file.file))
     total += data.length
   }
-  assert.ok(total < 16 * 1024 * 1024)
+  assert.ok(total < 12 * 1024 * 1024)
   const notice = readFileSync(new URL("NOTICE.txt", assetRoot), "utf8")
   assert.ok(notice.includes("Maksymilian Dendura") && notice.includes("CC0"))
   assert.ok(notice.includes("CC BY-SA 3.0"))
@@ -619,9 +619,13 @@ test("packed tree instances decode correctly and retain real placements on both 
     }[]
     meshes: { primitives: { material: number }[] }[]
     materials: {
+      alphaMode?: string
       extensions?: { KHR_materials_unlit?: object }
-      pbrMetallicRoughness?: { baseColorTexture?: object }
+      pbrMetallicRoughness?: { baseColorTexture?: { index: number } }
     }[]
+    textures: { sampler: number; extensions: { EXT_texture_webp: { source: number } } }[]
+    samplers: object[]
+    images: { mimeType: string; bufferView: number }[]
     accessors: {
       bufferView: number
       byteOffset?: number
@@ -645,6 +649,27 @@ test("packed tree instances decode correctly and retain real placements on both 
     }[]
     scenes: { nodes: number[] }[]
   }
+  assert.equal(asset.images.length, 2)
+  assert.equal(asset.textures.length, 2)
+  const cutouts = new Set<number>()
+  for (const material of asset.materials) {
+    assert.ok(!("normalTexture" in material))
+    const pbr = material.pbrMetallicRoughness
+    if (!pbr) continue
+    assert.ok(!("metallicRoughnessTexture" in pbr))
+    if (!pbr.baseColorTexture) continue
+    assert.equal(material.alphaMode, "MASK")
+    const texture = asset.textures[pbr.baseColorTexture.index]
+    assert.ok(asset.samplers[texture.sampler])
+    const image = asset.images[texture.extensions.EXT_texture_webp.source]
+    assert.equal(image.mimeType, "image/webp")
+    const view = asset.bufferViews[image.bufferView]
+    const offset = view.byteOffset ?? 0
+    assert.ok(offset + view.byteLength <= binary.length)
+    assert.equal(binary.toString("ascii", offset + 8, offset + 12), "WEBP")
+    cutouts.add(image.bufferView)
+  }
+  assert.equal(cutouts.size, 2)
   const decoded = new Map<number, Uint8Array>()
   function buffer(index: number) {
     if (decoded.has(index)) return decoded.get(index)!

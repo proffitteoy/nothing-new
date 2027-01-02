@@ -171,18 +171,9 @@ export async function buildRiverWorld(
   const loadWorld = async () => {
     const gltf = await loadRiverModel(signal, (loader) => {
       performance.mark("river:decode")
-      // The authoring GLB includes photographic PBR maps. Only the two
-      // cutouts are used here. Skip decoding and uploading the others.
       loader.register((parser) => ({
-        name: "RiverSilhouettes",
+        name: "RiverCells",
         async beforeRoot() {
-          for (const material of parser.json.materials) {
-            delete material.normalTexture
-            const pbr = material.pbrMetallicRoughness
-            if (!pbr) continue
-            delete pbr.metallicRoughnessTexture
-            if (material.alphaMode !== "MASK") delete pbr.baseColorTexture
-          }
           // Cache the hundreds of tree and rock cells incrementally. Otherwise
           // parsing the root expands all their instances in a single task.
           const nodes = parser.json.nodes

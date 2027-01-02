@@ -227,6 +227,36 @@ await save(
 await writeFile(resolve(output, "manifest.json"), JSON.stringify(manifest, null, 2))
 console.log(`Prepared ${manifest.files.length} local preview files in ${output}`)
 
+// The runtime shades rocks and branches procedurally. Keep only the twig
+// and distant canopy cutouts, including their original sampler settings.
+function pruneRiverTextures(gltf) {
+  const masks = []
+  for (const material of gltf.materials) {
+    delete material.normalTexture
+    const pbr = material.pbrMetallicRoughness
+    if (!pbr) continue
+    delete pbr.metallicRoughnessTexture
+    if (material.alphaMode !== "MASK") delete pbr.baseColorTexture
+    else if (pbr.baseColorTexture) masks.push(pbr.baseColorTexture)
+  }
+
+  // The river export embeds all images and uses dense accessors. Compact
+  // references before packing so omitted views never enter the binary.
+  function retain(table, references, field) {
+    const indices = [...new Set(references.map((ref) => ref[field]))].sort((a, b) => a - b)
+    const remap = new Map(indices.map((index, i) => [index, i]))
+    gltf[table] = indices.map((index) => gltf[table][index])
+    for (const ref of references) ref[field] = remap.get(ref[field])
+  }
+  retain("textures", masks, "index")
+  retain("samplers", gltf.textures, "sampler")
+  const sources = gltf.textures.map((texture) => texture.extensions?.EXT_texture_webp ?? texture)
+  retain("images", sources, "source")
+  retain("bufferViews", [...gltf.accessors, ...gltf.images], "bufferView")
+  if (!masks.some((mask) => mask.extensions?.KHR_texture_transform))
+    gltf.extensionsUsed = gltf.extensionsUsed.filter((name) => name !== "KHR_texture_transform")
+}
+
 async function packRiver() {
   const sourcePath = resolve(root, ".sync/tmp-home-river-export/river.raw.glb")
   const raw = await readFile(sourcePath)
@@ -234,6 +264,7 @@ async function packRiver() {
   const jsonLength = raw.readUInt32LE(12)
   const gltf = JSON.parse(raw.subarray(20, 20 + jsonLength).toString("utf8"))
   const binary = raw.subarray(28 + jsonLength)
+  pruneRiverTextures(gltf)
   const imageViews = new Map(gltf.images.map((image) => [image.bufferView, image]))
   const accessors = new Map(gltf.accessors.map((accessor) => [accessor.bufferView, accessor]))
   const pieces = []

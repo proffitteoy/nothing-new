@@ -1,15 +1,15 @@
 {
   "version": 1,
-  "world": "river-eb3ee4e17ba2.glb",
+  "world": "river-69bb05373fbf.glb",
   "textures": {
     "rockHeight": "rockHeight-6f7259661f48.webp",
     "soilHeight": "soilHeight-9ae5d39feb22.webp"
   },
   "files": [
     {
-      "file": "river-eb3ee4e17ba2.glb",
-      "bytes": 12883504,
-      "sha256": "eb3ee4e17ba2830c910a85fa10712768b0d32c882b24134011f1aeb2610da0bc"
+      "file": "river-69bb05373fbf.glb",
+      "bytes": 11298840,
+      "sha256": "69bb05373fbfd337456ac32971eadd1d9a0bdf0d1197310ac0066bb91b1ac652"
     },
     {
       "file": "rockHeight-6f7259661f48.webp",
