@@ -1,6 +1,7 @@
 import "katex/dist/katex.min.css"
 import { getBlogEntryRoute } from "../lib/notes/server"
 import type { Metadata } from "next"
+import { getImageProps } from "next/image"
 import "./globals.css"
 import { paletteBootstrap } from "../lib/site-palette"
 import { MusicProvider } from "../components/MusicProvider"
@@ -18,7 +19,7 @@ export const metadata: Metadata = {
   title: siteConfig.title,
   description: siteConfig.bio,
   icons: {
-    icon: siteConfig.faviconUrl,
+    icon: getImageProps({ src: siteConfig.faviconUrl, width: 32, height: 32, alt: "" }).props.src,
     apple: siteConfig.faviconUrl,
   },
 }

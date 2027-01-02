@@ -19,6 +19,14 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: "/home-river/:asset([a-zA-Z]+-[a-f0-9]{12}\\.(?:glb|webp))",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
+        source: "/home-window/:asset(.+\\.(?:webp|png))",
+        headers: [{ key: "Cache-Control", value: "public, max-age=3600" }],
+      },
+      {
         source: "/rss.xml",
         headers: [
           { key: "Content-Type", value: "application/rss+xml; charset=utf-8" },
